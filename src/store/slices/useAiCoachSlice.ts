@@ -232,16 +232,27 @@ export function useAiCoachSlice({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    try {
-      const compact = aiThreads.slice(0, 30).map((t) => ({
+    const serialize = (maxThreads: number, maxMsgs: number, stripRich: boolean) =>
+      aiThreads.slice(0, maxThreads).map((t) => ({
         ...t,
-        messages: t.messages.slice(-60).map((m) => ({
+        messages: t.messages.slice(-maxMsgs).map((m) => ({
           ...m,
           status: m.status === 'streaming' ? 'cancelled' : m.status,
+          ...(stripRich ? { surfaces: [], toolTraces: [] } : {}),
         })),
       }));
-      window.localStorage.setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(compact));
-    } catch {
+    const tiers: Array<[number, number, boolean]> = [
+      [30, 60, false],
+      [15, 25, true],
+      [6, 12, true],
+    ];
+    for (const [maxT, maxM, stripRich] of tiers) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(serialize(maxT, maxM, stripRich)));
+        break;
+      } catch {
+        // QuotaExceededError or storage limit: progressively trim older messages/surfaces and retry.
+      }
     }
   }, [aiThreads]);
 
@@ -250,15 +261,20 @@ export function useAiCoachSlice({
     try {
       window.localStorage.setItem(STORAGE_KEY_AI_SETTINGS, JSON.stringify(aiSettings));
     } catch {
+      // Ignore restricted/full storage
     }
   }, [aiSettings]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    try {
-      const compact = aiProposals.slice(0, 25).map(({ simulatedState: _sim, ...rest }) => rest);
-      window.localStorage.setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
-    } catch {
+    for (const cap of [25, 10, 5]) {
+      try {
+        const compact = aiProposals.slice(0, cap).map(({ simulatedState: _sim, ...rest }) => rest);
+        window.localStorage.setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
+        break;
+      } catch {
+        // Retry with smaller proposal slice on QuotaExceededError
+      }
     }
   }, [aiProposals]);
 
@@ -267,10 +283,22 @@ export function useAiCoachSlice({
     try {
       window.localStorage.setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
     } catch {
+      // Ignore restricted/full storage
     }
   }, [aiModels]);
 
   const currentBuildFingerprint = useMemo(() => fingerprintBuildState(pob2State), [pob2State]);
+
+  // Reconcile lastAppliedProposalUndo when Ctrl+Z / History restores the build back to beforeFingerprint.
+  useEffect(() => {
+    const tracked = lastAppliedProposalUndoRef.current;
+    if (!tracked || currentBuildFingerprint !== tracked.beforeFingerprint) return;
+    lastAppliedProposalUndoRef.current = null;
+    setLastAppliedProposalUndo(null);
+    setAiProposals((prev) =>
+      prev.map((p) => (p.id === tracked.proposalId && p.status === 'applied' ? { ...p, status: 'pending' } : p)),
+    );
+  }, [currentBuildFingerprint]);
 
   const canUndoProposalId = useMemo(() => {
     if (!lastAppliedProposalUndo) return null;
@@ -503,18 +531,30 @@ export function useAiCoachSlice({
 
   const deleteAiThread = useCallback(
     (threadId: string) => {
-      setAiThreads((prev) => {
-        const remaining = prev.filter((t) => t.id !== threadId);
-        if (remaining.length === 0) {
-          const fresh = createEmptyAiThread(pob2StateRef.current.buildName);
-          setActiveAiThreadId(fresh.id);
-          return [fresh];
-        }
-        if (activeAiThreadIdRef.current === threadId) {
-          setActiveAiThreadId(remaining[0].id);
-        }
-        return remaining;
-      });
+      const target = aiThreadsRef.current.find((t) => t.id === threadId);
+      const isStreamingDeleted =
+        Boolean(aiAbortRef.current) &&
+        (activeAiThreadIdRef.current === threadId || Boolean(target?.messages.some((m) => m.status === 'streaming')));
+      if (isStreamingDeleted && aiAbortRef.current) {
+        aiAbortRef.current.abort();
+        aiAbortRef.current = null;
+        setAiStreaming(false);
+      }
+      const remaining = aiThreadsRef.current.filter((t) => t.id !== threadId);
+      if (remaining.length === 0) {
+        const fresh = createEmptyAiThread(pob2StateRef.current.buildName);
+        aiThreadsRef.current = [fresh];
+        activeAiThreadIdRef.current = fresh.id;
+        setAiThreads([fresh]);
+        setActiveAiThreadId(fresh.id);
+        return;
+      }
+      aiThreadsRef.current = remaining;
+      setAiThreads(remaining);
+      if (activeAiThreadIdRef.current === threadId) {
+        activeAiThreadIdRef.current = remaining[0].id;
+        setActiveAiThreadId(remaining[0].id);
+      }
     },
     [pob2StateRef],
   );

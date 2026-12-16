@@ -15,7 +15,7 @@ import { INITIAL_TRADE_WATCHLIST } from '../data/tradeData';
 import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
 import { appendCampaignSessionEvent, isCampaignSessionEventDuplicate, parseClientLogLine } from '../engine/clientLogParser';
-import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
+import { analyzeDeaths, migrateDeathLogs } from '../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildPoe2Regex } from '../engine/regexEngine';
@@ -48,7 +48,6 @@ import type {
   ViewId,
 } from '../types/poe2';
 import {
-  CHAOS_RES_CAP_PCT,
   createCleanCampaignSteps,
   createCleanCommanders,
   DEATH_MOD_LABELS,
@@ -67,7 +66,7 @@ import { useAiCoachSlice } from './slices/useAiCoachSlice';
 import { useMarketSlice } from './slices/useMarketSlice';
 import { usePlayLedgerSlice } from './slices/usePlayLedgerSlice';
 import { usePob2BuildSlice } from './slices/usePob2BuildSlice';
-import { useSquadSlice } from './slices/useSquadSlice';
+import { createEmptyDatasetPayload, useSquadSlice } from './slices/useSquadSlice';
 
 export type { DatasetPayload } from './slices/storePersistence';
 
@@ -241,9 +240,16 @@ export function useAppStore() {
     [selectedBuildId],
   );
   const parsedItem = useMemo(() => parsePoe2ItemText(activeItemText, selectedBuild), [activeItemText, selectedBuild]);
+  const effectiveMarkedModId = useMemo(
+    () => (markedModId && parsedItem?.mods.some((m) => m.id === markedModId) ? markedModId : null),
+    [markedModId, parsedItem],
+  );
+  useEffect(() => {
+    if (markedModId !== null && effectiveMarkedModId === null) setMarkedModId(null);
+  }, [markedModId, effectiveMarkedModId]);
   const reforgeEval = useMemo(
-    () => (parsedItem ? evaluateReforge(parsedItem, markedModId, selectedBuild, selectedBloodvial) : null),
-    [parsedItem, markedModId, selectedBuild, selectedBloodvial],
+    () => (parsedItem ? evaluateReforge(parsedItem, effectiveMarkedModId, selectedBuild, selectedBloodvial) : null),
+    [parsedItem, effectiveMarkedModId, selectedBuild, selectedBloodvial],
   );
   const buildCalcResult = useMemo(
     () => calculateBuildStats(buildCalc, allocatedNodes),
@@ -309,6 +315,8 @@ export function useAppStore() {
   const playLedger = usePlayLedgerSlice({
     saved,
     currentZone,
+    isDemoDataActive,
+    isDemoDataActiveRef,
     logCharacterRef,
     selectedLeagueRef: market.selectedLeagueRef,
     marketRatesRef: market.marketRatesRef,
@@ -414,22 +422,16 @@ export function useAppStore() {
   slicesRef.current = { market, playLedger, pob2 };
 
   const applyDatasetPayload = useCallback(
-    (rawPayload: Partial<DatasetPayload>, options?: { resetEmpty?: boolean }) => {
+    (rawPayload: Partial<DatasetPayload>, options?: { resetEmpty?: boolean; skipHydrationSuppress?: boolean }) => {
       const { market: m, playLedger: pl, pob2: p2 } = slicesRef.current;
       const gen = ++hydratingGenRef.current;
-      hydratingRef.current = true;
+      hydratingRef.current = !options?.skipHydrationSuppress;
       isDemoDataActiveRef.current = false;
       setIsDemoDataActive(false);
       demoBackupRef.current = null;
+      p2.presetApplyGenRef.current += 1;
       const p: Partial<DatasetPayload> =
-        options?.resetEmpty && Object.keys(rawPayload).length === 0
-          ? {
-              commanders: createCleanCommanders(), ledger: [], fortressGoldReserve: 0,
-              campaignSteps: createCleanCampaignSteps(), campaignSessions: [], mapRuns: [],
-              deathLogs: [], activeItemText: '', markedModId: null, priceAlerts: [],
-              cheatNotes: {}, cheatPins: [], buildProfile: [],
-            }
-          : rawPayload;
+        options?.resetEmpty && Object.keys(rawPayload).length === 0 ? createEmptyDatasetPayload() : rawPayload;
       if (Array.isArray(p.commanders)) {
         const nextCmds = normalizeCommanders(p.commanders, Date.now());
         pl.commandersRef.current = nextCmds;
@@ -438,8 +440,11 @@ export function useAppStore() {
       if (Array.isArray(p.ledger)) pl.setLedger(p.ledger);
       if (typeof p.fortressGoldReserve === 'number') pl.setFortressGoldReserve(p.fortressGoldReserve);
       if (Array.isArray(p.campaignSteps)) pl.setCampaignSteps(p.campaignSteps);
-      if (Array.isArray(p.campaignSessions)) pl.setCampaignSessions(p.campaignSessions);
-      if (Array.isArray(p.mapRuns)) pl.setMapRuns(p.mapRuns);
+      if (Array.isArray(p.campaignSessions)) {
+        pl.campaignSessionsRef.current = p.campaignSessions;
+        pl.setCampaignSessions(p.campaignSessions);
+      }
+      if (Array.isArray(p.mapRuns)) pl.replaceMapRunsFromCloud(p.mapRuns);
       if (p.mapRunPlan && typeof p.mapRunPlan === 'object') pl.setMapRunPlan(p.mapRunPlan);
       if (Array.isArray(p.mapRunPlanPresets)) pl.setMapRunPlanPresets(p.mapRunPlanPresets);
       if (Array.isArray(p.deathLogs)) setDeathLogs(migrateDeathLogs(p.deathLogs));
@@ -457,6 +462,7 @@ export function useAppStore() {
       if (p.pob2State) {
         // React skips the update when the payload is the object already in state, and the flag would then swallow the next edit.
         if (p.pob2State !== p2.pob2StateRef.current) p2.baselineNextRef.current = true;
+        p2.pob2StateRef.current = p.pob2State;
         p2.setPob2State(p.pob2State);
       }
       if (Array.isArray(p.savedBuilds)) p2.setSavedBuilds(p.savedBuilds);
@@ -467,9 +473,11 @@ export function useAppStore() {
       if (p.cheatNotes && typeof p.cheatNotes === 'object') pl.setCheatNotes(p.cheatNotes);
       if (Array.isArray(p.cheatPins)) pl.setCheatPins(p.cheatPins);
       if (Array.isArray(p.buildProfile)) pl.setBuildProfile(p.buildProfile);
-      window.setTimeout(() => {
-        if (hydratingGenRef.current === gen) hydratingRef.current = false;
-      }, 300);
+      if (!options?.skipHydrationSuppress) {
+        window.setTimeout(() => {
+          if (hydratingGenRef.current === gen) hydratingRef.current = false;
+        }, 300);
+      }
     },
     [],
   );
@@ -489,11 +497,17 @@ export function useAppStore() {
     }
   }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled, isDemoDataActive]);
 
+  const getRealSnapshotPayload = useCallback(
+    () => demoBackupRef.current?.payload ?? snapshotPayload(),
+    [snapshotPayload],
+  );
+
   // Domain Slice 5: Squad Auth, Cloud Datasets, Shared Board & Public Short Links
   const squad = useSquadSlice({
     serverUrl,
     setServerUrlState,
     snapshotPayload,
+    getRealSnapshotPayload,
     applyDatasetPayload,
     hydratingRef,
     isDemoDataActive,
@@ -502,8 +516,6 @@ export function useAppStore() {
     characterLevel,
     pob2State: pob2.pob2State,
     pob2Bundle: pob2.pob2Bundle,
-    setPob2State: pob2.setPob2State,
-    baselineNextRef: pob2.baselineNextRef,
     createBlankBuildInVault: pob2.createBlankBuildInVault,
     cheatNotes: playLedger.cheatNotes,
     setCampaignSteps: playLedger.setCampaignSteps,
@@ -541,7 +553,9 @@ export function useAppStore() {
     setActiveItemText(SAMPLE_CLIPBOARD_ITEMS[0].text);
     setMarkedModId('mod-5');
     playLedger.setCampaignSteps(INITIAL_CAMPAIGN_STEPS);
+    playLedger.campaignSessionsRef.current = [];
     playLedger.setCampaignSessions([]);
+    observedZoneEntry.current = null;
     playLedger.setMapRunPlanPresets([]);
     playLedger.setMapRunPlan({ id: 'next-run', name: '다음 회차', costs: [], strategyTags: [], note: '', updatedAt: '' });
     playLedger.setMapRuns(INITIAL_MAP_RUNS);
@@ -576,7 +590,7 @@ export function useAppStore() {
     setPendingHideoutSec(0);
 
     if (backup) {
-      applyDatasetPayload(backup.payload);
+      applyDatasetPayload(backup.payload, { skipHydrationSuppress: true });
       playLedger.setWatchlist(backup.watchlist);
       if (!squad.squadUser) {
         squad.setSquadMembers(backup.squadMembers);
@@ -621,24 +635,8 @@ export function useAppStore() {
     pushToast('jade', '예시 데이터 초기화 완료', '모든 체험용 가상 기록을 비웠습니다.');
   }, [applyDatasetPayload, playLedger, squad, market, logWatchActive, pushToast]);
 
-  // Defence snapshot & death analytics
-  const defenceNow = useMemo<DeathDefenceNow | null>(
-    () =>
-      pob2.pob2Report?.calculation.completeDpsAvailable
-        ? {
-            eleResPct: pob2.pob2Report.eleResPct,
-            eleResCapPct: pob2.pob2Report.maxEleResPct,
-            chaosResPct: pob2.pob2Report.chaosResPct,
-            chaosResCapPct: CHAOS_RES_CAP_PCT,
-            physMitigationPct: Math.round(pob2.pob2Report.physMitigationPct),
-            physMaxHit: pob2.pob2Report.physMaxHit,
-            eleMaxHit: pob2.pob2Report.eleMaxHit,
-            life: pob2.pob2Report.totalLife,
-            es: pob2.pob2Report.totalEs,
-          }
-        : null,
-    [pob2.pob2Report],
-  );
+  // Defence snapshot & death analytics (computed in usePob2BuildSlice with 1.0 PoB2 priority)
+  const defenceNow = pob2.defenceNow;
   defenceRef.current = defenceNow
     ? {
         eleResPct: defenceNow.eleResPct,
@@ -1009,14 +1007,19 @@ export function useAppStore() {
   }, []);
 
   const toggleLogWatcher = useCallback(async (pathOverride?: string): Promise<boolean> => {
-    if (logWatchActive) {
+    const cleanOverride = pathOverride?.trim();
+    if (logWatchActive && !cleanOverride) {
       await stopLogWatcher();
       setLogWatchActive(false);
       return true;
     }
-    let targetPath = (pathOverride ?? clientLogPath).trim();
-    if (pathOverride && pathOverride.trim() && pathOverride.trim() !== clientLogPath) {
-      setClientLogPath(pathOverride.trim());
+    if (logWatchActive && cleanOverride) {
+      await stopLogWatcher();
+      setLogWatchActive(false);
+    }
+    let targetPath = cleanOverride || clientLogPath.trim();
+    if (cleanOverride && cleanOverride !== clientLogPath) {
+      setClientLogPath(cleanOverride);
     }
     let res = targetPath ? await startLogWatcher(targetPath) : { ok: false, error: '' };
     if (!res.ok && isDesktop) {
@@ -1064,6 +1067,7 @@ export function useAppStore() {
     loginSquad: squad.loginSquad,
     registerSquad: squad.registerSquad,
     logoutSquad: squad.logoutSquad,
+    squadSession: { refreshSquadData: squad.refreshSquadData },
     squadRoom: squad.squadRoom,
     createSquadRoom: squad.createSquadRoom,
     joinSquadRoom: squad.joinSquadRoom,
@@ -1129,7 +1133,7 @@ export function useAppStore() {
     setSelectedBloodvial,
     activeItemText,
     setActiveItemText,
-    markedModId,
+    markedModId: effectiveMarkedModId,
     setMarkedModId,
     parsedItem,
     reforgeEval,

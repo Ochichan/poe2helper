@@ -35,6 +35,8 @@ import {
   resolveEffectiveGear,
 } from '../engine/pob2Engine';
 import { readClipboard } from '../services/nativeBridge';
+import { NumericInput } from '../components/NumericInput';
+import { isImeComposing } from '../utils/ime';
 import { PobItemEditor } from './build/PobItemEditor';
 import { fmtCompact, fmtInt, fmtSigned, headlineDps, pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
@@ -89,12 +91,30 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const [uniqueSlotFilter, setUniqueSlotFilter] = useState<'all' | GearSlotId>('all');
 
   const [gearSetNameDraft, setGearSetNameDraft] = useState<string>('');
+  const [confirmDeleteGearSetId, setConfirmDeleteGearSetId] = useState<string | null>(null);
+  const [confirmDeleteStashId, setConfirmDeleteStashId] = useState<string | null>(null);
 
   const [editingConsumableId, setEditingConsumableId] = useState<string | null>(null);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
+
+  useEffect(() => {
+    setGearPasteDraft('');
+    setGearPasteOpen(false);
+    setBatchPasteDraft('');
+    setBatchLastSummary(null);
+    setBatchEquippedSlots([]);
+    setGearSetNameDraft('');
+    setEditingConsumableId(null);
+    setConfirmDeleteGearSetId(null);
+    setConfirmDeleteStashId(null);
+  }, [store.activeSavedBuildId, pob.buildName, pob.activeGearSetId]);
+
+  useEffect(() => {
+    setGearPasteDraft('');
+  }, [selectedGearSlot]);
   const precisePlayer = store.pobPrecise.view.outputs?.player ?? null;
   const activeWeaponSet = activeGearSet(pob);
   const setLabel = ['I', 'II', 'III'][activeWeaponSet - 1];
@@ -348,7 +368,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               value={gearSetNameDraft}
               onChange={(e) => setGearSetNameDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleSaveGearSet();
+                if (e.key === 'Enter' && !isImeComposing(e)) handleSaveGearSet();
               }}
             />
             <button type="button" className="btn btn-sm" onClick={handleSaveGearSet}>
@@ -356,14 +376,37 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               세트 저장
             </button>
             {pob.activeGearSetId && gearSets.some((gs) => gs.id === pob.activeGearSetId) && (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                aria-label="선택 장비 세트 삭제"
-                onClick={() => store.deletePob2GearSet(pob.activeGearSetId!)}
-              >
-                <Trash2 size={12} />
-              </button>
+              confirmDeleteGearSetId === pob.activeGearSetId ? (
+                <span style={{ display: 'inline-flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => {
+                      const targetId = pob.activeGearSetId!;
+                      setConfirmDeleteGearSetId(null);
+                      store.deletePob2GearSet(targetId);
+                    }}
+                  >
+                    세트 삭제 확인
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => setConfirmDeleteGearSetId(null)}
+                  >
+                    취소
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  aria-label="선택 장비 세트 삭제"
+                  onClick={() => setConfirmDeleteGearSetId(pob.activeGearSetId!)}
+                >
+                  <Trash2 size={12} />
+                </button>
+              )
             )}
           </div>
         </div>
@@ -616,7 +659,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   <span className="num">원소 {report.eleResPct}% / 카오스 {report.chaosResPct}%</span>
                 </>
               ) : (
-                <span>방어 · 회피 · 룬 수호 · 저항은 1.0 전체 의미론 검증 범위 외</span>
+                <span>방어 · 회피 · 룬 수호 · 저항은 1.0 데스크톱 PoB2 필요</span>
               )}
             </div>
           </section>
@@ -963,16 +1006,15 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 </label>
                 <label className="calc-field">
                   소켓 (0~4)
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={0}
                     max={4}
+                    emptyFallback={0}
                     className="input num"
                     value={activeGear.maxSockets}
-                    onChange={(e) =>
-                      store.updatePob2GearSlot(selectedGearSlot, {
-                        maxSockets: Math.max(0, Math.min(4, Number(e.target.value) || 0)),
-                      })
+                    onChangeValue={(maxSockets) =>
+                      store.updatePob2GearSlot(selectedGearSlot, { maxSockets })
                     }
                   />
                 </label>
@@ -985,59 +1027,49 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   <>
                     <label className="calc-field">
                       최소 물리 피해
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.physMin ?? 48}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, {
-                            physMin: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
-                          })
+                        onChangeValue={(physMin) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { physMin })
                         }
                       />
                     </label>
                     <label className="calc-field">
                       최대 물리 피해
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.physMax ?? 84}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, {
-                            physMax: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
-                          })
+                        onChangeValue={(physMax) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { physMax })
                         }
                       />
                     </label>
                     <label className="calc-field">
                       초당 공격
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0.1}
-                        step="0.05"
+                        emptyFallback={1.5}
                         className="input num"
                         value={activeGear.attacksPerSec ?? 1.5}
-                        onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          if (!Number.isFinite(raw) || raw <= 0) return;
-                          store.updatePob2GearSlot(selectedGearSlot, { attacksPerSec: Math.max(0.1, raw) });
-                        }}
+                        onChangeValue={(attacksPerSec) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { attacksPerSec })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       기본 치확 (%)
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
-                        step="0.5"
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.weaponCritPct ?? 10}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, {
-                            weaponCritPct: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
-                          })
+                        onChangeValue={(weaponCritPct) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { weaponCritPct })
                         }
                       />
                     </label>
@@ -1046,58 +1078,50 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   <>
                     <label className="calc-field">
                       방어도
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.armour ?? 0}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, {
-                            armour: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
-                          })
+                        onChangeValue={(armour) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { armour })
                         }
                       />
                     </label>
                     <label className="calc-field">
                       회피
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.evasion ?? 0}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, {
-                            evasion: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
-                          })
+                        onChangeValue={(evasion) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { evasion })
                         }
                       />
                     </label>
                     <label className="calc-field">
                       에너지 보호막
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.energyShield ?? 0}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, {
-                            energyShield: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
-                          })
+                        onChangeValue={(energyShield) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { energyShield })
                         }
                       />
                     </label>
                     {(store.displayPrefs?.uiMode === 'expert' || (activeGear.runicWard ?? 0) > 0) && (
                       <label className="calc-field">
                         룬 수호
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
+                          emptyFallback={0}
                           className="input num"
                           value={activeGear.runicWard ?? 0}
-                          onChange={(e) =>
-                            store.updatePob2GearSlot(selectedGearSlot, {
-                              runicWard: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
-                            })
+                          onChangeValue={(runicWard) =>
+                            store.updatePob2GearSlot(selectedGearSlot, { runicWard })
                           }
                         />
                       </label>
@@ -1536,14 +1560,37 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                         >
                           장착
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          aria-label="보관함 아이템 삭제"
-                          onClick={() => store.deletePob2StashItem(entry.id)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {confirmDeleteStashId === entry.id ? (
+                          <span style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              aria-label="보관함 아이템 삭제 확인"
+                              onClick={() => {
+                                setConfirmDeleteStashId(null);
+                                store.deletePob2StashItem(entry.id);
+                              }}
+                            >
+                              삭제 확인
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => setConfirmDeleteStashId(null)}
+                            >
+                              취소
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            aria-label="보관함 아이템 삭제"
+                            onClick={() => setConfirmDeleteStashId(entry.id)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>

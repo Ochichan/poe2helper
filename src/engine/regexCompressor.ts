@@ -76,45 +76,97 @@ export interface ImportedRegexResult {
   minWaystoneDrop: number;
 }
 
+/** Splits a regex alternation on `|` ONLY at parenthesis/bracket depth 0 (ignoring escaped chars). */
+export function splitTopLevelPipes(expr: string): string[] {
+  const parts: string[] = [];
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let current = '';
+  for (let i = 0; i < expr.length; i += 1) {
+    const ch = expr[i];
+    if (ch === '\\' && i + 1 < expr.length) {
+      current += ch + expr[i + 1];
+      i += 1;
+      continue;
+    }
+    if (bracketDepth === 0) {
+      if (ch === '[') {
+        bracketDepth += 1;
+      } else if (ch === '(') {
+        parenDepth += 1;
+      } else if (ch === ')' && parenDepth > 0) {
+        parenDepth -= 1;
+      } else if (ch === '|' && parenDepth === 0) {
+        const trimmed = current.trim();
+        if (trimmed) parts.push(trimmed);
+        current = '';
+        continue;
+      }
+    } else if (ch === ']') {
+      bracketDepth -= 1;
+    }
+    current += ch;
+  }
+  const trimmed = current.trim();
+  if (trimmed) parts.push(trimmed);
+  return parts;
+}
+
 function splitExternalBlocks(raw: string): Array<{ negated: boolean; body: string }> {
   const blocks: Array<{ negated: boolean; body: string }> = [];
-  const regex = /"([^"]+)"|(\S+)/g;
+  const regex = /(!?)"([^"]+)"|(\S+)/g;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(raw)) !== null) {
-    const content = (match[1] ?? match[2] ?? '').trim();
-    if (!content) continue;
-    if (content.startsWith('!')) {
-      blocks.push({ negated: true, body: content.slice(1) });
-    } else {
-      blocks.push({ negated: false, body: content });
-    }
+    const leadingBang = match[1] === '!';
+    const inner = (match[2] ?? match[3] ?? '').trim();
+    if (!inner) continue;
+    const negated = leadingBang || inner.startsWith('!');
+    const body = inner.replace(/^!+/, '').trim();
+    if (!body) continue;
+    blocks.push({ negated, body });
   }
   return blocks;
 }
 
 function parseThresholdFromBlock(body: string): { kind: 'pack' | 'rarity' | 'drop'; value: number } | null {
   const lower = body.toLowerCase();
-  const numMatch = body.match(/(\d{1,3})/);
-  if (!numMatch) return null;
-  // Detect thresholds like `k siz.*(2[5-9]|[3-9].)` or `무리 규모.*([2-9].)`
+  let kind: 'pack' | 'rarity' | 'drop' | null = null;
   if (/k siz|pack|무리 규모/.test(lower)) {
-    const tens = body.match(/(\d)\[(\d)-9\]/);
-    if (tens) return { kind: 'pack', value: Number(tens[1]) * 10 + Number(tens[2]) };
-    const cleanTens = body.match(/\[(\d)-9\]\./);
-    if (cleanTens) return { kind: 'pack', value: Number(cleanTens[1]) * 10 };
+    kind = 'pack';
+  } else if (/rar\.\*|rarity|희귀도\.\*|희귀도/.test(lower)) {
+    kind = 'rarity';
+  } else if (/ne d\.\*|waystone|경로석\.\*|경로석/.test(lower)) {
+    kind = 'drop';
   }
-  if (/rar\.\*|희귀도\.\*/.test(lower)) {
-    const tens = body.match(/(\d)\[(\d)-9\]/);
-    if (tens) return { kind: 'rarity', value: Number(tens[1]) * 10 + Number(tens[2]) };
-    const cleanTens = body.match(/\[(\d)-9\]\./);
-    if (cleanTens) return { kind: 'rarity', value: Number(cleanTens[1]) * 10 };
-  }
-  if (/ne d\.\*|경로석\.\*/.test(lower)) {
-    const hundreds = body.match(/(\d)\[(\d)-9\]\./);
-    if (hundreds) return { kind: 'drop', value: Number(hundreds[1]) * 100 + Number(hundreds[2]) * 10 };
-    const tens = body.match(/(\d)\[(\d)-9\]/);
-    if (tens) return { kind: 'drop', value: Number(tens[1]) * 10 + Number(tens[2]) };
-  }
+  if (!kind) return null;
+
+  // 3-digit thresholds first so `(\d)\[(\d)-9\]` does not truncate `12[5-9]` or `1[5-9].`
+  const hto = body.match(/(\d)(\d)\[(\d)-9\]/);
+  if (hto) return { kind, value: Number(hto[1]) * 100 + Number(hto[2]) * 10 + Number(hto[3]) };
+
+  const htBracket = body.match(/\[(\d)\]\[(\d)-9\]\./);
+  if (htBracket) return { kind, value: Number(htBracket[1]) * 100 + Number(htBracket[2]) * 10 };
+
+  const ht = body.match(/(\d)\[(\d)-9\]\./);
+  if (ht) return { kind, value: Number(ht[1]) * 100 + Number(ht[2]) * 10 };
+
+  const cleanHundreds = body.match(/\[(\d)-9\]\.\./);
+  if (cleanHundreds) return { kind, value: Number(cleanHundreds[1]) * 100 };
+
+  const nineHundred = body.match(/\(?9\.\.(?:\||\)|%|$)/);
+  if (nineHundred) return { kind, value: 900 };
+
+  // 2-digit thresholds: e.g. `2[5-9]` or `9[0-9]` or `[8-9].`
+  const tens = body.match(/(\d)\[(\d)-9\]/);
+  if (tens) return { kind, value: Number(tens[1]) * 10 + Number(tens[2]) };
+
+  const cleanTens = body.match(/\[(\d)-9\]\./);
+  if (cleanTens) return { kind, value: Number(cleanTens[1]) * 10 };
+
+  // 1-digit thresholds: e.g. `([5-9]|\d{2,})`
+  const singleDigit = body.match(/\[([1-9])-9\]\|\\d\{2,\}/);
+  if (singleDigit) return { kind, value: Number(singleDigit[1]) };
+
   return null;
 }
 
@@ -144,7 +196,7 @@ export function importExternalRegex(raw: string, mode: RegexMode): ImportedRegex
       }
     }
 
-    const parts = block.body.split('|').map((p) => p.trim()).filter(Boolean);
+    const parts = splitTopLevelPipes(block.body);
     for (const part of parts) {
       let partRe: RegExp | null = null;
       try {

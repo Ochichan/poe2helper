@@ -110,8 +110,45 @@ const PROGRAM_META: Record<PresetProgramId, { labelKo: string; descKo: string; d
   },
 };
 
+function updateRepeatMaxIterations(
+  nodes: readonly CraftProgramNode[],
+  maxIterations: number,
+): CraftProgramNode[] {
+  return nodes.map((node) => {
+    if (node.kind === 'repeat_until') {
+      return {
+        ...node,
+        maxIterations,
+        body: updateRepeatMaxIterations(node.body, maxIterations),
+      };
+    }
+    if (node.kind === 'if_else') {
+      return {
+        ...node,
+        thenBody: updateRepeatMaxIterations(node.thenBody, maxIterations),
+        ...(node.elseBody ? { elseBody: updateRepeatMaxIterations(node.elseBody, maxIterations) } : {}),
+      };
+    }
+    return node;
+  });
+}
+
+function firstRepeatMaxIterations(nodes: readonly CraftProgramNode[]): number | null {
+  for (const node of nodes) {
+    if (node.kind === 'repeat_until') return node.maxIterations;
+    if (node.kind === 'if_else') {
+      const inner = firstRepeatMaxIterations(node.thenBody) ?? (node.elseBody ? firstRepeatMaxIterations(node.elseBody) : null);
+      if (inner !== null) return inner;
+    }
+  }
+  return null;
+}
+
+const fmtSignedFixed = (v: number, digits = 3) => `${v >= 0 ? '+' : ''}${v.toFixed(digits)}`;
+
 export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, onApplySelection }: CraftProgramBuilderProps) {
   const [presetId, setPresetId] = useState<PresetProgramId>('omen_whittling_loop');
+  const [importedRecipeTitle, setImportedRecipeTitle] = useState<string | null>(null);
   const [maxIterDraft, setMaxIterDraft] = useState<string>(() => String(PROGRAM_META.omen_whittling_loop.defaultMaxIter));
   const maxIter = (() => {
     const n = Math.trunc(Number(maxIterDraft));
@@ -142,9 +179,8 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
   }, []);
 
   const targetKey = targetModIds.join(',');
-  useEffect(() => {
-    setSimResult(null);
-  }, [baseId, ilvl, targetKey, presetId]);
+  const nodesKey = useMemo(() => JSON.stringify(nodes), [nodes]);
+  const pricesKey = useMemo(() => JSON.stringify(prices), [prices]);
 
   // Derive real pool weights from CraftDb so Bayesian calibration stays on the exact [0.09, 1.0] decay scale.
   const derivedPool = useMemo(() => {
@@ -170,17 +206,51 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
     setCalPoolWeight(String(derivedPool.poolWeight));
   }, [derivedPool.priorWeight, derivedPool.poolWeight]);
 
+  const calibrationCheck = useMemo(() => {
+    const rawPrior = Number(calPriorWeight);
+    const rawPool = Number(calPoolWeight);
+    const rawHits = Number(calObsHits);
+    const rawTrials = Number(calObsTrials);
+    const warnings: string[] = [];
+    const priorWeight = Number.isFinite(rawPrior) && rawPrior > 0 ? rawPrior : derivedPool.priorWeight;
+    if (calPriorWeight.trim() !== '' && (!Number.isFinite(rawPrior) || rawPrior <= 0)) {
+      warnings.push('사전 가중치는 0보다 큰 숫자여야 합니다.');
+    }
+    const totalPoolWeight = Number.isFinite(rawPool) && rawPool >= priorWeight ? rawPool : Math.max(priorWeight + 0.1, derivedPool.poolWeight);
+    if (calPoolWeight.trim() !== '' && (!Number.isFinite(rawPool) || rawPool < priorWeight)) {
+      warnings.push('전체 풀 합은 사전 가중치 이상이어야 합니다.');
+    }
+    const observedTrials = Number.isFinite(rawTrials) && rawTrials >= 0 ? Math.trunc(rawTrials) : 0;
+    if (calObsTrials.trim() !== '' && (!Number.isFinite(rawTrials) || rawTrials < 0)) {
+      warnings.push('총 시행 횟수는 0 이상의 정수여야 합니다.');
+    }
+    let observedHits = Number.isFinite(rawHits) && rawHits >= 0 ? Math.trunc(rawHits) : 0;
+    if (calObsHits.trim() !== '' && (!Number.isFinite(rawHits) || rawHits < 0)) {
+      warnings.push('관측 적중 수는 0 이상의 정수여야 합니다.');
+    }
+    if (observedHits > observedTrials) {
+      warnings.push('관측 적중 수는 총 시행 횟수를 넘을 수 없어 총 시행 횟수로 제한했습니다.');
+      observedHits = observedTrials;
+    }
+    return { priorWeight, totalPoolWeight, observedHits, observedTrials, warnings };
+  }, [calPriorWeight, calPoolWeight, calObsHits, calObsTrials, derivedPool]);
+
   const calibration = useMemo(
     () =>
       calibrateAffixWeightFromTrials({
         modId: targetModIds[0] ?? 'target-mod',
-        priorWeight: Number(calPriorWeight) || derivedPool.priorWeight,
-        totalPoolWeight: Number(calPoolWeight) || derivedPool.poolWeight,
-        observedHits: Number(calObsHits) || 0,
-        observedTrials: Number(calObsTrials) || 0,
+        priorWeight: calibrationCheck.priorWeight,
+        totalPoolWeight: calibrationCheck.totalPoolWeight,
+        observedHits: calibrationCheck.observedHits,
+        observedTrials: calibrationCheck.observedTrials,
       }),
-    [targetModIds, calPriorWeight, calPoolWeight, calObsHits, calObsTrials, derivedPool],
+    [targetModIds, calibrationCheck],
   );
+
+  // Clear stale simulation results whenever program, trials, prices, or calibration inputs change.
+  useEffect(() => {
+    setSimResult(null);
+  }, [baseId, ilvl, targetKey, presetId, nodesKey, trials, pricesKey, applyCalibration, calibration.calibratedWeight]);
 
   const craftVsBuy = useMemo(
     () =>
@@ -196,6 +266,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
 
   const selectPreset = (pid: PresetProgramId) => {
     const nextIter = PROGRAM_META[pid].defaultMaxIter;
+    setImportedRecipeTitle(null);
     setPresetId(pid);
     setMaxIterDraft(String(nextIter));
     setNodes(buildPresetNodes(pid, nextIter));
@@ -210,7 +281,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
     try {
       const item = createCraftItem(baseId, ilvl);
       const clampedTrials = Math.max(100, Math.min(5000, Math.round(trials) || 400));
-      const useCalibrated = applyCalibration && (Number(calObsTrials) || 0) > 0 && Boolean(targetModIds[0]);
+      const useCalibrated = applyCalibration && calibrationCheck.observedTrials > 0 && Boolean(targetModIds[0]);
       const res = await runCraftProgramInWorker(
         db,
         {
@@ -246,7 +317,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
   const handleCopyShareCode = async () => {
     const code = encodeCraftProgramCode({
       v: 1,
-      titleKo: PROGRAM_META[presetId].labelKo,
+      titleKo: importedRecipeTitle ?? PROGRAM_META[presetId].labelKo,
       baseId,
       ilvl,
       targetModIds,
@@ -267,7 +338,12 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
       setStatusMsg('유효한 WLCRAFT1: 레시피 코드가 아닙니다.');
       return;
     }
+    setImportedRecipeTitle(decoded.titleKo || '가져온 레시피');
     setNodes(decoded.program);
+    const importedIter = firstRepeatMaxIterations(decoded.program);
+    if (importedIter !== null) {
+      setMaxIterDraft(String(Math.max(5, Math.min(120, importedIter))));
+    }
     const hasBase = db.bases.some((b) => b.id === decoded.baseId);
     if (onApplySelection && hasBase) {
       onApplySelection({
@@ -300,7 +376,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             <button
               key={pid}
               type="button"
-              className={`btn btn-sm ${presetId === pid ? 'btn-primary' : ''}`}
+              className={`btn btn-sm ${!importedRecipeTitle && presetId === pid ? 'btn-primary' : ''}`}
               onClick={() => selectPreset(pid)}
             >
               {PROGRAM_META[pid].labelKo}
@@ -311,10 +387,14 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
 
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
         <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{PROGRAM_META[presetId].descKo}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {importedRecipeTitle
+              ? `불러온 공유 레시피 적용 중: ${importedRecipeTitle} (상단 프리셋을 클릭하면 기본 규칙으로 돌아갑니다.)`
+              : PROGRAM_META[presetId].descKo}
+          </div>
           <details>
             <summary style={{ cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
-              제작 규칙 구조 보기 (고급 · JSON)
+              제작 규칙 상세 보기 (고급)
             </summary>
             <pre className="mono" style={{ margin: '6px 0 0', fontSize: 11, overflowX: 'auto', opacity: 0.9 }}>
               {JSON.stringify(nodes, null, 2)}
@@ -334,12 +414,16 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
                   setMaxIterDraft(e.target.value);
                   const n = Math.trunc(Number(e.target.value));
                   if (Number.isFinite(n) && n >= 5 && n <= 120) {
-                    setNodes(buildPresetNodes(presetId, n));
+                    setNodes((prev) =>
+                      importedRecipeTitle ? updateRepeatMaxIterations(prev, n) : buildPresetNodes(presetId, n),
+                    );
                   }
                 }}
                 onBlur={() => {
                   setMaxIterDraft(String(maxIter));
-                  setNodes(buildPresetNodes(presetId, maxIter));
+                  setNodes((prev) =>
+                    importedRecipeTitle ? updateRepeatMaxIterations(prev, maxIter) : buildPresetNodes(presetId, maxIter),
+                  );
                 }}
               />
             </label>
@@ -396,7 +480,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             </div>
           ) : targetModIds.length === 0 ? (
             <div className="panel-hint" style={{ fontSize: 11.5 }}>
-              통합 DB에서 목표 옵션을 1개 이상 선택하면 조건부 시뮬레이션 실행 버튼이 활성화됩니다.
+              제작 옵션 도감에서 목표 옵션을 1개 이상 선택하면 조건부 시뮬레이션 실행 버튼이 활성화됩니다.
             </div>
           ) : null}
         </div>
@@ -444,6 +528,11 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
                 (사전 대비 {calibration.deltaPct >= 0 ? '+' : ''}{calibration.deltaPct}% · 사후 확률 {(calibration.posteriorProb * 100).toFixed(2)}%)
               </span>
             </div>
+            {calibrationCheck.warnings.length > 0 && (
+              <div className="panel-hint" role="alert" style={{ fontSize: 11, color: 'var(--gold)' }}>
+                {calibrationCheck.warnings.join(' ')}
+              </div>
+            )}
           </div>
 
           <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
@@ -466,7 +555,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             </div>
             {(craftVsBuy.dpsGainPerExCraft !== null || craftVsBuy.dpsGainPerExBuy !== null) && (
               <div className="panel-hint mono" style={{ fontSize: 11.5 }}>
-                엑잘당 공격력 효율: 제작 {craftVsBuy.dpsGainPerExCraft !== null ? `+${craftVsBuy.dpsGainPerExCraft.toFixed(3)}%/엑잘` : '—'} · 구매 {craftVsBuy.dpsGainPerExBuy !== null ? `+${craftVsBuy.dpsGainPerExBuy.toFixed(3)}%/엑잘` : '—'}
+                엑잘당 공격력 효율: 제작 {craftVsBuy.dpsGainPerExCraft !== null ? `${fmtSignedFixed(craftVsBuy.dpsGainPerExCraft)}%/엑잘` : '—'} · 구매 {craftVsBuy.dpsGainPerExBuy !== null ? `${fmtSignedFixed(craftVsBuy.dpsGainPerExBuy)}%/엑잘` : '—'}
               </div>
             )}
             {simResult && (

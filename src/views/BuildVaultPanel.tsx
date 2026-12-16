@@ -14,7 +14,11 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { OPEN_UNIVERSAL_IMPORT_EVENT, useUniversalImporter } from '../components/UniversalImportModal';
+import {
+  OPEN_UNIVERSAL_IMPORT_EVENT,
+  useUniversalImporter,
+  type OpenUniversalImportDetail,
+} from '../components/UniversalImportModal';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition, legacyModeUnavailable } from '../data/poe2ItemCatalog';
 import { detectPoe1PobInput, encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
@@ -36,7 +40,19 @@ import { hasPob2Engine } from '../services/pob2Bridge';
 import { loadFullPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2PatchMode } from '../types/pob2';
+import { isImeComposing } from '../utils/ime';
 import { buildDpsSummary, CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
+
+function deriveFileNameFromUrl(rawUrl: string): string | undefined {
+  if (!/^https?:\/\//i.test(rawUrl)) return undefined;
+  const tail = rawUrl.split(/[?#]/)[0].split('/').pop() ?? '';
+  if (!tail) return undefined;
+  try {
+    return decodeURIComponent(tail) || undefined;
+  } catch {
+    return tail || undefined;
+  }
+}
 
 interface BuildVaultPanelProps {
   store: AppStore;
@@ -86,7 +102,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const handleCopyWlp2 = async () => {
     const code = store.exportPob2ShareCode();
     await writeClipboard(code);
-    store.pushToast('jade', 'WLP2 코드 복사 완료', '전체 빌드(트리·장비·플라스크·호신부·설정·메모)를 복사했습니다.');
+    store.pushToast('jade', '수첩 공유 코드 복사 완료', '전체 빌드(트리·장비·플라스크·호신부·설정·메모)를 복사했습니다.');
   };
 
   const handleCopyPob2XmlCode = async () => {
@@ -122,7 +138,13 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
           setUniversalCodeDraft('');
         } else {
           window.dispatchEvent(
-            new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: trimmed, error: outcome.error } }),
+            new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
+              detail: {
+                text: trimmed,
+                error: outcome.error,
+                requiresAuth: Boolean(outcome.requiresAuth),
+              },
+            }),
           );
         }
       } finally {
@@ -135,17 +157,32 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       const targetInput = classified.extractedUrl ?? trimmed;
       const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken);
       if (!resolved.ok) {
-        store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
+        if (resolved.requiresAuth) {
+          window.dispatchEvent(
+            new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
+              detail: { text: trimmed, error: resolved.error, requiresAuth: true },
+            }),
+          );
+        } else {
+          store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
+        }
         return;
       }
       const fetchedKind = classifyDroppedOrPastedInput({ text: resolved.codeText }).kind;
       if (fetchedKind === 'official_build' || fetchedKind === 'loot_filter' || fetchedKind === 'official_character_json') {
-        const outcome = await universalImporter.runImport(resolved.codeText);
+        const derivedName = deriveFileNameFromUrl(targetInput);
+        const outcome = await universalImporter.runImport(resolved.codeText, derivedName);
         if (outcome.ok) {
           setUniversalCodeDraft('');
         } else {
           window.dispatchEvent(
-            new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: resolved.codeText, error: outcome.error } }),
+            new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
+              detail: {
+                text: trimmed,
+                error: outcome.error,
+                requiresAuth: Boolean(outcome.requiresAuth),
+              },
+            }),
           );
         }
         return;
@@ -159,7 +196,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         store.pushToast(
           'crimson',
           '빌드 코드 인식 실패',
-          'Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, WLP2:, PoB2 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.',
+          'Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, 수첩/PoB2 공유 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.',
         );
         return;
       }
@@ -167,13 +204,14 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         resolved.sourceLabel !== '붙여넣기 코드'
           ? resolved.sourceLabel
           : res.format === 'wlp2'
-            ? 'WLP2 코드'
+            ? '수첩 공유 코드'
             : res.format === 'pob2_xml'
               ? 'PoB2 XML'
               : 'PoB2 공유 코드';
       const warnings = res.warnings ?? [];
       const draft = await reviewBuild(fmtLabel, res.state, warnings, bundle);
       requestReview(draft.review, () => {
+        if (store.isDemoDataActive) store.clearDemoData();
         if (!store.createBlankBuildInVault(draft.state.buildName, draft.state)) return;
         setUniversalCodeDraft('');
         store.pushToast(
@@ -192,11 +230,11 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const handleOfficialCharacterFile = async (file: File | null) => {
     if (!file || importingCharacter) return;
     if (file.size > MAX_OFFICIAL_CHARACTER_JSON_BYTES) {
-      store.pushToast('crimson', '캐릭터 JSON 가져오기 실패', '캐릭터 JSON 파일은 4MB 이하여야 합니다.');
+      store.pushToast('crimson', '캐릭터 파일 가져오기 실패', '캐릭터 파일은 4MB 이하여야 합니다.');
       return;
     }
     if (!bundle) {
-      store.pushToast('crimson', '캐릭터 JSON 가져오기 실패', 'PoB2 데이터가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.');
+      store.pushToast('crimson', '캐릭터 파일 가져오기 실패', 'PoB2 데이터가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.');
       return;
     }
     setImportingCharacter(true);
@@ -208,14 +246,15 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
           ? await loadFullPob2Bundle('1_0')
           : bundle;
       const result = await importOfficialCharacterJson(rawText, targetBundle);
-      const draft = await reviewBuild('캐릭터 JSON', result.state, [...result.warnings, ...result.limitations], targetBundle);
+      const draft = await reviewBuild('공식 캐릭터 파일', result.state, [...result.warnings, ...result.limitations], targetBundle);
       requestReview(draft.review, () => {
+        if (store.isDemoDataActive) store.clearDemoData();
         if (!store.createBlankBuildInVault(result.source.name, draft.state)) return;
         setCharacterImportReport({ fileName: file.name, warnings: result.warnings, limitations: result.limitations });
         const issueCount = result.warnings.length + result.limitations.length;
         store.pushToast(
           issueCount ? 'gold' : 'jade',
-          `GGG 캐릭터 JSON 가져오기 완료 · ${result.source.name}`,
+          `공식 캐릭터 불러오기 완료 · ${result.source.name}`,
           issueCount ? `장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다. 아래 제한 사항 ${issueCount}건을 확인해 주세요.` : '장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다.',
         );
       });
@@ -223,7 +262,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       const message = error instanceof OfficialCharacterImportError
         ? error.message
         : '내장 PoB2 엔진이 이 파일을 변환하지 못했습니다.';
-      store.pushToast('crimson', '캐릭터 JSON 가져오기 실패', `${message} 현재 빌드는 바뀌지 않았습니다.`);
+      store.pushToast('crimson', '캐릭터 파일 가져오기 실패', `${message} 현재 빌드는 바뀌지 않았습니다.`);
     } finally {
       setImportingCharacter(false);
     }
@@ -300,7 +339,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 value={newBuildName}
                 onChange={(e) => setNewBuildName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleSaveNewBuild();
+                  if (e.key === 'Enter' && !isImeComposing(e)) handleSaveNewBuild();
                 }}
               />
               <input
@@ -440,7 +479,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         </section>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <section className="panel" aria-label="WLP2 및 PoB2 XML 코드 공유 가져오기">
+          <section className="panel" aria-label="빌드 공유 코드 및 파일 가져오기">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
               <h2 className="panel-title">
                 <Upload size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
@@ -460,7 +499,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 <label className="btn btn-sm" aria-disabled={importingCharacter || !canImportOfficialCharacter}
                   style={{ opacity: importingCharacter || !canImportOfficialCharacter ? 0.55 : 1, cursor: importingCharacter || !canImportOfficialCharacter ? 'not-allowed' : 'pointer' }}>
                   <Upload size={12} />
-                  {importingCharacter ? '캐릭터 변환 중...' : 'GGG 캐릭터 JSON 파일'}
+                  {importingCharacter ? '캐릭터 변환 중...' : '공식 캐릭터 파일 열기 (.json)'}
                   <input type="file" accept="application/json,.json" style={{ display: 'none' }}
                     disabled={importingCharacter || !canImportOfficialCharacter}
                     onChange={(event) => {
@@ -469,7 +508,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                     }} />
                 </label>
                 <small className="panel-hint">
-                  공식 Get Character 상세 응답을 로컬에서 읽습니다. 계정 로그인이나 API 연결 기능이 아닙니다.
+                  공식 홈페이지에서 내려받은 캐릭터 정보 파일을 기기에서 바로 읽습니다. 계정 로그인이나 API 연결 기능이 아닙니다.
                   {releaseCharacterImport && ' 1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다.'}
                 </small>
               </div>
@@ -491,16 +530,16 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   anchor.download = safeKoreanFileName(pob.buildName, '.wlp2');
                   anchor.click();
                   setTimeout(() => URL.revokeObjectURL(url), 30000);
-                }}>빌드 파일(.wlp2) 저장</button>
-                <label className="btn btn-sm road-picker">보관한 .wlp2 / XML 열기
-                  <input type="file" accept=".wlp2,.xml" disabled={importingCode} onChange={async e => {
+                }}>내 빌드 파일(.wlp2) 저장</button>
+                <label className="btn btn-sm road-picker">저장한 빌드 파일 열기 (.wlp2 · XML · PoB)
+                  <input type="file" accept=".wlp2,.xml,.pob,.txt" disabled={importingCode} onChange={async e => {
                     const file = e.currentTarget.files?.[0];
                     e.currentTarget.value = '';
                     if (!file) return;
                     try {
-                      if (file.size > 5000000) throw new Error('5MB 이하의 파일을 선택하세요.');
-                      const text = (await file.text()).trim();
-                      if (!/^(WLP2:|<)/i.test(text)) throw new Error('WLP2 코드 또는 PoB2 XML을 확인하세요.');
+                      if (file.size > 8 * 1024 * 1024) throw new Error('8MB 이하의 파일만 불러올 수 있습니다.');
+                      const text = (await readDroppedTextFile(file)).trim();
+                      if (!text) throw new Error('파일 내용이 비어 있습니다.');
                       await handleUniversalImport(text);
                     } catch (error) { store.pushToast('crimson','파일 읽기 실패',error instanceof Error ? error.message : file.name); }
                   }}/>
@@ -508,7 +547,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 <small>웹에서 편집 후 파일을 저장하고 데스크톱 보관함에서 열어 정밀 계산하세요. 메모와 장비가 포함됩니다.</small>
                 <button type="button" className="btn btn-sm" onClick={() => void handleCopyWlp2()}>
                   <Copy size={12} />
-                  WLP2 코드 복사
+                  수첩 공유 코드 복사
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => void handleCopyPob2XmlCode()}>
                   <Download size={12} />
@@ -534,9 +573,15 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 className="textarea mono"
                 rows={3}
                 aria-label="통합 빌드 코드 입력"
-                placeholder="Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, WLP2:/PoB2 코드, .build JSON을 붙여넣으세요"
+                placeholder="Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, 수첩/PoB2 공유 코드, .build 파일을 붙여넣으세요"
                 value={universalCodeDraft}
                 onChange={(e) => setUniversalCodeDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isImeComposing(e) && universalCodeDraft.trim() && !importingCode) {
+                    e.preventDefault();
+                    void handleUniversalImport();
+                  }
+                }}
               />
               <div>
                 <button
@@ -626,6 +671,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
+                    if (store.isDemoDataActive) store.clearDemoData();
                     if (store.applyBuildPreset(preset.id)) {
                       store.setBuildSubTab('tree');
                     }

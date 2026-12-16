@@ -23,12 +23,14 @@ const TABS: Array<{ id: QuickTab; labelKo: string }> = [
 export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetModalProps) {
   const [tab, setTab] = useState<QuickTab>('shortcuts');
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Partial<Record<QuickTab, HTMLButtonElement | null>>>({});
   useDismiss(open, onClose, null);
   useModalFocus(open, modalRef);
 
   if (!open) return null;
 
-  const sheetForTab =
+  const isDesktop = store.isDesktop;
+  const rawSheetForTab =
     tab === 'shortcuts'
       ? store.cheatSheets.find((s) => s.id === 'app-workflow-shortcuts')
       : tab === 'craft'
@@ -36,6 +38,51 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
         : tab === 'endgame'
           ? store.cheatSheets.find((s) => s.id === 'endgame-waystone-tablet-10')
           : null;
+
+  // Tailor the shortcuts sheet to the active runtime (Web uses Alt+L and marks HUD Desktop-only).
+  const sheetForTab =
+    tab === 'shortcuts' && rawSheetForTab
+      ? {
+          ...rawSheetForTab,
+          keyFacts: [
+            { label: '빠른 검색', value: 'Ctrl / ⌘ + K' },
+            { label: 'AI 코치 옆창', value: isDesktop ? 'Ctrl / ⌘ + L' : 'Alt + L (웹)' },
+            { label: '실행 취소', value: 'Ctrl / ⌘ + Z' },
+            { label: '퀵 치트시트', value: '? 키 (입력창 밖)' },
+            { label: '화면 전환 단축키', value: '기본 꺼짐 (설정에서 켜기)' },
+          ],
+          sections: rawSheetForTab.sections.map((sec) =>
+            sec.id === 'shortcut-table'
+              ? {
+                  ...sec,
+                  table: {
+                    columns: ['단축키', '기능', '사용 조건', '안전 안내'],
+                    rows: [
+                      ['Ctrl / ⌘ + K', '빠른 검색 열기/닫기', '항상 활성 (앱 창 포커스 시)', '화면·빌드·노드 빠른 이동'],
+                      [
+                        isDesktop ? 'Ctrl / ⌘ + L' : 'Alt + L',
+                        'AI 빌드 코치 옆창 열기/닫기',
+                        isDesktop ? '항상 활성 (입력창 외부)' : '웹 브라우저 전용 (Ctrl+L 주소창 충돌 방지)',
+                        '클립보드·거래소 자동 접근 없음',
+                      ],
+                      ['Ctrl / ⌘ + Z / Y', '빌드 변경 실행 취소 / 다시 실행', '빌드 화면 포커스 시 (입력창 외부)', '패시브·장비·스킬 변경 즉시 복원'],
+                      ['?', '퀵 치트시트 열기/닫기', '입력창 외부 포커스 시', '보스 생존 · 단축키 · 제작 즉시 확인'],
+                      ['Alt + Shift + A', '아이템 감정 · 시세 화면 이동', '상단 [설정]에서 단축키 켠 경우', '자동 복사 없음 · Ctrl+V 수동 붙여넣기'],
+                      [
+                        'Alt + Shift + H',
+                        '미니 오버레이 창 전환',
+                        isDesktop ? '데스크톱 전용 · [설정]에서 켠 경우' : '데스크톱 앱 전용 (웹 미지원)',
+                        '세컨드 모니터 최소 폭 오버레이',
+                      ],
+                      ['Alt + Shift + C', '공략 치트시트 화면 이동', '상단 [설정]에서 단축키 켠 경우', '화면 이동 전용'],
+                      ['Alt + Shift + M', '맵 파밍 수익 기록 화면 이동', '상단 [설정]에서 단축키 켠 경우', '경로석·석판·덤프 정산 즉시 접근'],
+                    ],
+                  },
+                }
+              : sec,
+          ),
+        }
+      : rawSheetForTab;
 
   return (
     <div
@@ -67,13 +114,13 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
           overflow: 'hidden',
         }}
       >
-        <div className="panel-header" style={{ justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="panel-header" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
             <BookOpen size={16} />
             <strong>PoE 2 1.0 퀵 치트시트</strong>
             <span className="panel-hint">? 키로 언제든 열기 · Esc 닫기</span>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-sm"
@@ -95,16 +142,28 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
           aria-label="퀵 치트시트 항목"
           style={{ display: 'flex', gap: 6, padding: '8px 14px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}
           onKeyDown={(e) => {
-            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
             e.preventDefault();
             const idx = TABS.findIndex((t) => t.id === tab);
-            const nextIdx = e.key === 'ArrowRight' ? (idx + 1) % TABS.length : (idx - 1 + TABS.length) % TABS.length;
-            setTab(TABS[nextIdx].id);
+            const nextIdx =
+              e.key === 'Home'
+                ? 0
+                : e.key === 'End'
+                  ? TABS.length - 1
+                  : e.key === 'ArrowRight'
+                    ? (idx + 1) % TABS.length
+                    : (idx - 1 + TABS.length) % TABS.length;
+            const nextTab = TABS[nextIdx].id;
+            setTab(nextTab);
+            tabRefs.current[nextTab]?.focus();
           }}
         >
           {TABS.map((t) => (
             <button
               key={t.id}
+              ref={(el) => {
+                tabRefs.current[t.id] = el;
+              }}
               id={`quick-cheat-tab-${t.id}`}
               type="button"
               role="tab"

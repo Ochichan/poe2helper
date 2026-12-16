@@ -583,14 +583,18 @@ function normalizePobbRawUrl(raw) {
 
 const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 8 * 1024 * 1024;
 const LOCALE_SEG_CI = /^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/;
-const SHORT_ID_SEG = /^[A-Za-z0-9_-]{4,32}$/;
+const SHORT_ID_SEG = /^[A-Za-z0-9_-]{3,32}$/;
 const RENTRY_SLUG_SEG = /^[A-Za-z0-9_-]{2,64}$/;
+const GIST_USER_SEG = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+const GIST_HEX_SEG = /^[a-f0-9]{16,40}$/i;
+const GIST_RAW_FILE_RE = /\.(?:build|xml|filter|pob|wlp2|txt)$/i;
 
 function canonicalMobalyticsFallbackUrl(raw) {
   try {
     const parsed = new URL(raw);
     const host = parsed.hostname.toLowerCase();
-    if (host !== 'mobalytics.gg' && host !== 'www.mobalytics.gg' && host !== 'app.mobalytics.gg') return null;
+    const canonical = host.replace(/^www\./, '');
+    if (canonical !== 'mobalytics.gg' && canonical !== 'app.mobalytics.gg') return null;
     const segs = parsed.pathname.split('/').filter(Boolean);
     if (segs.length >= 3 && LOCALE_SEG_CI.test(segs[0]) && segs[1].toLowerCase() === 'poe-2') {
       return `https://${host}/${segs.slice(1).join('/')}`;
@@ -670,7 +674,7 @@ function normalizeExternalImportUrl(raw) {
       return `https://${host}/${slug}/raw`;
     }
   } else if (host === 'gist.github.com') {
-    const validGistId = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(segs[0]) && /^[a-f0-9]{16,40}$/i.test(segs[1] ?? '');
+    const validGistId = GIST_USER_SEG.test(segs[0]) && GIST_HEX_SEG.test(segs[1] ?? '');
     if (validGistId && (segs.length === 2 || (segs.length === 3 && segs[2].toLowerCase() === 'raw'))) {
       return `https://gist.githubusercontent.com/${segs[0]}/${segs[1]}/raw`;
     }
@@ -678,18 +682,19 @@ function normalizeExternalImportUrl(raw) {
       validGistId &&
       segs.length >= 4 &&
       segs[2].toLowerCase() === 'raw' &&
-      /\.(?:build|xml|filter|pob|wlp2)$/i.test(segs[segs.length - 1])
+      ((segs.length === 4 && GIST_HEX_SEG.test(segs[3])) || GIST_RAW_FILE_RE.test(segs[segs.length - 1]))
     ) {
       return `https://gist.githubusercontent.com/${segs[0]}/${segs[1]}/${segs.slice(2).join('/')}`;
     }
   } else if (host === 'gist.githubusercontent.com') {
-    const validGistId = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(segs[0]) && /^[a-f0-9]{16,40}$/i.test(segs[1] ?? '');
+    const validGistId = GIST_USER_SEG.test(segs[0]) && GIST_HEX_SEG.test(segs[1] ?? '');
     const isLatestRaw = segs.length === 3 && segs[2].toLowerCase() === 'raw';
+    const isRevOnlyRaw = segs.length === 4 && segs[2].toLowerCase() === 'raw' && GIST_HEX_SEG.test(segs[3]);
     const isTypedFileRaw =
       segs.length >= 4 &&
       segs[2].toLowerCase() === 'raw' &&
-      /\.(?:build|xml|filter|pob|wlp2)$/i.test(segs[segs.length - 1]);
-    allowed = validGistId && (isLatestRaw || isTypedFileRaw);
+      GIST_RAW_FILE_RE.test(segs[segs.length - 1]);
+    allowed = validGistId && (isLatestRaw || isRevOnlyRaw || isTypedFileRaw);
   } else if (host === 'raw.githubusercontent.com') {
     allowed = segs.length >= 4 && /\.(?:build|xml|filter|pob|wlp2)$/i.test(segs[segs.length - 1]);
   } else if (host === 'poe2db.tw' || host === 'poe2.poedb.tw') {
@@ -713,6 +718,8 @@ function normalizeExternalImportUrl(raw) {
     allowed = f === 'board' && s === 'poe2' && segs.length >= 3;
   } else if (host === 'pathofexile.com' || host === 'poe.kakaogames.com') {
     allowed = f === 'forum' && s === 'view-thread' && segs.length >= 3 && /^\d+$/.test(segs[2]);
+  } else if (host === 'pathofexile2.com' || host === 'poe2.kakaogames.com') {
+    allowed = f === 'community' && s === 'post' && segs.length === 3 && /^\d+$/.test(segs[2]);
   }
   if (!allowed) return null;
   const cleanOriginPath = `https://${parsed.hostname.toLowerCase()}${parsed.pathname}`;
@@ -1431,16 +1438,35 @@ export function createSquadServer(options = {}) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
         try {
-          const resp = await fetchImpl(normalized, {
-            redirect: 'manual',
-            headers: {
-              Accept: 'text/plain, */*',
-              'User-Agent': 'WraeclastLedger/2.1 (pobb.in build importer)',
-            },
-            signal: controller.signal,
-          });
-          if (resp.status < 200 || resp.status >= 300) {
-            sendJson(res, 502, { error: `pobb.in 응답 오류 (HTTP ${resp.status})` });
+          let currentTarget = normalized;
+          let resp = null;
+          for (let hop = 0; hop <= 3; hop++) {
+            resp = await fetchImpl(currentTarget, {
+              redirect: 'manual',
+              headers: {
+                Accept: 'text/plain, */*',
+                'User-Agent': 'WraeclastLedger/2.1 (pobb.in build importer)',
+              },
+              signal: controller.signal,
+            });
+            if (resp.status >= 300 && resp.status < 400 && hop < 3) {
+              const loc = resp.headers.get('location');
+              if (!loc) break;
+              let resolvedLoc;
+              try {
+                resolvedLoc = new URL(loc, currentTarget).toString();
+              } catch {
+                break;
+              }
+              const nextAllowed = normalizePobbRawUrl(resolvedLoc);
+              if (!nextAllowed) break;
+              currentTarget = nextAllowed;
+              continue;
+            }
+            break;
+          }
+          if (!resp || resp.status < 200 || resp.status >= 300) {
+            sendJson(res, 502, { error: `pobb.in 응답 오류 (HTTP ${resp?.status ?? 0})` });
             return;
           }
           const buf = await readResponseWithByteLimit(resp, MAX_POBB_PROXY_BYTES);
@@ -1481,7 +1507,7 @@ export function createSquadServer(options = {}) {
           const fetchWithAllowlistedRedirects = async (startUrl, acceptLanguage) => {
             let target = startUrl;
             let lastResp = null;
-            for (let hop = 0; hop < 3; hop++) {
+            for (let hop = 0; hop <= 3; hop++) {
               lastResp = await fetchImpl(target, {
                 redirect: 'manual',
                 headers: {
@@ -1491,10 +1517,15 @@ export function createSquadServer(options = {}) {
                 },
                 signal: controller.signal,
               });
-              if (lastResp.status >= 300 && lastResp.status < 400) {
+              if (lastResp.status >= 300 && lastResp.status < 400 && hop < 3) {
                 const loc = lastResp.headers.get('location');
                 if (!loc) break;
-                const resolvedLoc = new URL(loc, target).toString();
+                let resolvedLoc;
+                try {
+                  resolvedLoc = new URL(loc, target).toString();
+                } catch {
+                  break;
+                }
                 const nextAllowed = normalizeExternalImportUrl(resolvedLoc);
                 if (!nextAllowed) break;
                 target = nextAllowed;
@@ -1525,7 +1556,7 @@ export function createSquadServer(options = {}) {
           }
           const buf = await readResponseWithByteLimit(resp, MAX_EXTERNAL_IMPORT_PROXY_BYTES);
           if (!buf) {
-            sendJson(res, 413, { error: '페이지 크기가 4MB 안전 한도를 초과했습니다.' });
+            sendJson(res, 413, { error: '페이지 크기가 8MB 안전 한도를 초과했습니다.' });
             return;
           }
           sendJson(res, 200, { body: buf.toString('utf8'), finalUrl: currentUrl });

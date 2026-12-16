@@ -62,6 +62,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
   const finish = (applyChoice = false) => {
     if (applyChoice) {
       if (selectedStart === 'starter' && beginnerStarter && !store.activePublicShare) {
+        if (store.isDemoDataActive) store.clearDemoData();
         store.applyBuildPreset(beginnerStarter.id);
         store.setBuildSubTab('tree');
         store.setActiveView('build');

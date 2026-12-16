@@ -82,7 +82,18 @@ function AscendancyPlates({ entry }: { entry: AscendancyPreview }) {
             </button>
             {pager('도판 선택')}
           </figcaption>
-          <dialog ref={dialog} aria-label={label} className="preview-dialog">
+          <dialog
+            ref={dialog}
+            aria-label={label}
+            className="preview-dialog"
+            onMouseDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+                dialog.current?.close();
+              }
+            }}
+          >
             <header>
               <strong>{label}</strong>
               {pager('확대 도판 선택')}

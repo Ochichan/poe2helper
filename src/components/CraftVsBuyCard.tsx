@@ -195,6 +195,18 @@ export function CraftVsBuyCard({
     () => targetMods.filter((mod) => !mod.stats.some((s) => Boolean(s.tradeHash))),
     [targetMods],
   );
+  const omittedMappedTargets = useMemo(() => {
+    const seen = new Set<string>();
+    const mapped: CraftMod[] = [];
+    for (const mod of targetMods) {
+      const stat = mod.stats.find((s) => Boolean(s.tradeHash));
+      if (!stat?.tradeHash) continue;
+      if (seen.has(stat.tradeHash)) continue;
+      seen.add(stat.tradeHash);
+      mapped.push(mod);
+    }
+    return mapped.slice(4);
+  }, [targetMods]);
   const mappedStatFilterCount = useMemo(() => {
     const stats = query.query.stats as Array<{ filters?: unknown[] }> | undefined;
     return stats?.[0]?.filters?.length ?? 0;
@@ -265,6 +277,12 @@ export function CraftVsBuyCard({
       setListings(converted);
       setTotalFound(res.data.total);
       setPriceBand(converted.length > 0 ? summarizeTrade2PriceBand(converted) : null);
+    } catch (err) {
+      if (reqId !== reqIdRef.current) return;
+      setError(err instanceof Error ? err.message : '거래소 매물 조회 중 오류가 발생했습니다.');
+      setListings([]);
+      setPriceBand(null);
+      setTotalFound(null);
     } finally {
       if (reqId === reqIdRef.current) setLoading(false);
     }
@@ -336,7 +354,7 @@ export function CraftVsBuyCard({
               disabled={loading || targetMods.length === 0 || allTargetsUnmapped}
               title={
                 targetMods.length === 0
-                  ? '먼저 통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.'
+                  ? '먼저 제작 옵션 도감에서 목표 옵션을 1개 이상 선택해 주세요.'
                   : allTargetsUnmapped
                     ? '선택한 목표 옵션에 매핑된 거래소 스탯 ID가 없습니다.'
                     : undefined
@@ -371,6 +389,13 @@ export function CraftVsBuyCard({
       {!allTargetsUnmapped && unmappedTargets.length > 0 && (
         <div className="panel-hint" role="status">
           목표 옵션 {unmappedTargets.length}개는 거래소 스탯 ID 미매핑으로 필터에서 제외되었습니다({unmappedTargets.map((m) => m.stats.find((s) => s.textKo)?.textKo ?? m.lines[0]).join(', ')}). 실제 완성품 시세는 표시가보다 높을 수 있습니다.
+        </div>
+      )}
+      {!allTargetsUnmapped && omittedMappedTargets.length > 0 && (
+        <div className="panel-hint" role="status" style={{ color: 'var(--gold)' }}>
+          거래소 자동 조회는 최대 4개 스탯까지 반영되므로 나머지 {omittedMappedTargets.length}개 목표 옵션(
+          {omittedMappedTargets.map((m) => m.stats.find((s) => s.textKo)?.textKo ?? m.lines[0]).join(', ')})은
+          제외되었습니다. 실제 완성품 시세는 표시가보다 높을 수 있습니다.
         </div>
       )}
 

@@ -9,6 +9,7 @@ import {
   type SpiritPlan,
 } from '../engine/partyBudget';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
+import { NumericInput } from '../components/NumericInput';
 
 interface PartyMemberRow {
   uid: string;
@@ -157,13 +158,17 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
           {(['total', 'reserved'] as const).map((key) => (
             <label key={key}>
               {key === 'total' ? '총량' : '예약'}{' '}
-              <input
-                className="input"
-                type="number"
+              <NumericInput
+                className="input num"
+                integer
+                allowEmpty
                 min={0}
+                max={1_000_000}
                 style={{ width: 80 }}
-                value={m[key] ?? ''}
-                onChange={(e) => update(row.uid, { [key]: amount(e.target.valueAsNumber) })}
+                aria-label={`${i + 1}번 ${key === 'total' ? '총량' : '예약'}`}
+                value={m[key]}
+                onChangeValue={() => {}}
+                onChangeNullable={(val) => update(row.uid, { [key]: val === null ? null : amount(val) })}
               />
             </label>
           ))}
@@ -248,26 +253,48 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
           type="button"
           className="btn btn-sm"
           onClick={async () => {
-            const plan = { ...members[0], name: '내 편성', effects: includeSkills ? members[0].effects : '' };
+            const sharedPlans = members.map((member, idx) => ({
+              ...member,
+              name: member.name.trim() || `멤버 ${idx + 1}`,
+              effects: includeSkills ? member.effects : '',
+            }));
+            const primary = sharedPlans[0];
+            const summaryLine = sharedPlans
+              .map(
+                (p) =>
+                  `${p.name}(세트 ${p.set} · ${show(p.reserved)}/${show(p.total)}${p.role ? ` · ${p.role}` : ''})`,
+              )
+              .join(' / ');
+            const combinedSkills = includeSkills
+              ? [
+                  ...new Set(
+                    sharedPlans.flatMap((p) =>
+                      p.effects
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    ),
+                  ),
+                ]
+              : [];
             try {
               await store.publishSharedItem(
                 'snapshot',
-                '정신력 편성',
-                '세트 ' + plan.set + ' · 총량 ' + show(plan.total) + ' · 예약 ' + show(plan.reserved),
+                `정신력 편성 (${sharedPlans.length}명)`,
+                summaryLine,
                 {
-                  spiritPlan: plan,
-                  skills: includeSkills
-                    ? plan.effects.split(',').map((s) => s.trim()).filter(Boolean)
-                    : [],
+                  spiritPlan: primary,
+                  partyPlans: sharedPlans,
+                  skills: combinedSkills,
                 },
               );
-              setMessage('파티 보드에 공유했습니다.');
+              setMessage(`파티 보드에 전체 ${sharedPlans.length}명 편성을 공유했습니다.`);
             } catch {
               setMessage('공유에 실패했습니다. 연결 상태를 확인하세요.');
             }
           }}
         >
-          1번 세트·역할·정신력만 공유{includeSkills ? ' (+효과)' : ''}
+          전체 {rows.length}명 편성 공유{includeSkills ? ' (+효과)' : ''}
         </button>
       </div>
       <span role="status">{message}</span>

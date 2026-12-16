@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   findCheapestCraftRoute,
   parseCraftRecipeGraph,
   type CraftStrategyComparisonRow,
 } from '../engine/craftProgramEngine';
+import { NumericInput } from './NumericInput';
 
 const number = (value: number) => value.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
 
@@ -18,23 +19,19 @@ function strategyRowsText(rows: readonly CraftStrategyComparisonRow[]): string {
 
 export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyComparisonRow[] }) {
   const rowsText = useMemo(() => strategyRowsText(rows), [rows]);
+  // Preserve user's custom draft across background marketRates ticks; only reset when user clicks the reset button.
   const [draft, setText] = useState<string | null>(null);
-  useEffect(() => {
-    setText(null);
-  }, [rowsText]);
   const text = draft ?? rowsText;
   const [start, setStart] = useState('시작');
   const [target, setTarget] = useState('완성');
-  const [budget, setBudget] = useState('');
+  const [budgetEx, setBudgetEx] = useState<number | null>(null);
   const [maxStepsDraft, setMaxStepsDraft] = useState('20');
   const maxSteps = (() => {
     const parsed = Math.trunc(Number(maxStepsDraft));
     return Number.isFinite(parsed) && parsed >= 1 ? Math.min(100, parsed) : 20;
   })();
 
-
   const parsed = useMemo(() => parseCraftRecipeGraph(text), [text]);
-  const budgetEx = budget.trim() === '' ? null : Number(budget);
   const route = useMemo(
     () =>
       findCheapestCraftRoute({
@@ -42,7 +39,7 @@ export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyCompar
         target: target.trim(),
         edges: parsed.edges,
         maxSteps,
-        budgetEx: Number.isFinite(budgetEx) && (budgetEx ?? -1) >= 0 ? budgetEx : null,
+        budgetEx: budgetEx !== null && Number.isFinite(budgetEx) && budgetEx >= 0 ? budgetEx : null,
       }),
     [budgetEx, maxSteps, parsed.edges, start, target],
   );
@@ -77,12 +74,13 @@ export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyCompar
         </label>
         <label>
           예산 (엑잘)
-          <input
+          <NumericInput
             className="input num"
-            type="number"
             min={0}
-            value={budget}
-            onChange={(event) => setBudget(event.target.value)}
+            allowEmpty
+            value={budgetEx}
+            onChangeValue={() => {}}
+            onChangeNullable={setBudgetEx}
             placeholder="선택"
           />
         </label>

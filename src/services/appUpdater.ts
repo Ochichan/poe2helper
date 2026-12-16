@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   checkAppUpdate,
   downloadAndInstallUpdate,
@@ -27,6 +27,7 @@ export interface StorageLike {
 
 interface CachedCheckPayload {
   checkedAt: number;
+  appVersion?: string;
   result: AppUpdateCheckResult;
 }
 
@@ -98,6 +99,7 @@ export function setSkippedVersion(version: string | null, storage: StorageLike |
 export function getCachedUpdateCheck(
   now: number = Date.now(),
   storage: StorageLike | null = defaultStorage(),
+  expectedVersion: string = APP_VERSION,
 ): AppUpdateCheckResult | null {
   if (!storage) return null;
   let raw: string | null = null;
@@ -113,11 +115,21 @@ export function getCachedUpdateCheck(
       typeof parsed.checkedAt !== 'number' ||
       !Number.isFinite(parsed.checkedAt) ||
       !parsed.result ||
-      typeof parsed.result.latestVersion !== 'string'
+      typeof parsed.result.latestVersion !== 'string' ||
+      typeof parsed.result.currentVersion !== 'string'
     ) {
       return null;
     }
     if (now < parsed.checkedAt || now - parsed.checkedAt >= UPDATE_CACHE_TTL_MS) {
+      return null;
+    }
+    // Invalidate cached update results after upgrading the app binary (either via appVersion stamp or legacy currentVersion check).
+    if (typeof parsed.appVersion === 'string') {
+      if (parsed.appVersion !== expectedVersion) return null;
+    } else if (parsed.result.currentVersion !== expectedVersion) {
+      return null;
+    }
+    if (parsed.result.updateAvailable && parsed.result.latestVersion === expectedVersion) {
       return null;
     }
     return parsed.result;
@@ -130,10 +142,11 @@ export function saveCachedUpdateCheck(
   result: AppUpdateCheckResult,
   now: number = Date.now(),
   storage: StorageLike | null = defaultStorage(),
+  appVersion: string = APP_VERSION,
 ): void {
   if (!storage) return;
   try {
-    const payload: CachedCheckPayload = { checkedAt: now, result };
+    const payload: CachedCheckPayload = { checkedAt: now, appVersion, result };
     storage.setItem(UPDATER_CACHE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore restricted/full storage
@@ -161,7 +174,8 @@ export async function checkForUpdates(options: CheckForUpdatesOptions = {}): Pro
       return { result: null, suppressedBySkip: false, fromCache: false };
     }
     const cached = getCachedUpdateCheck(now, storage);
-    if (cached && (!options.preferredMode || cached.installMode === options.preferredMode)) {
+    const versionMatchesRuntime = options.checkFn ? true : cached?.currentVersion === APP_VERSION;
+    if (cached && versionMatchesRuntime && (!options.preferredMode || cached.installMode === options.preferredMode)) {
       const skipped = getSkippedVersion(storage);
       return {
         result: cached,
@@ -258,12 +272,14 @@ export function useAppUpdater(): AppUpdaterController {
   const [progress, setProgress] = useState<AppUpdateProgressEvent | null>(null);
   const [autoCheck, setAutoCheckState] = useState<boolean>(() => getAutoCheckEnabled());
   const [skippedVersion, setSkippedVersionState] = useState<string | null>(() => getSkippedVersion());
+  const checkSeqRef = useRef(0);
 
   useEffect(() => {
     let active = true;
     if (!isTauriRuntime()) return;
+    const seq = checkSeqRef.current;
     void checkForUpdates({ manual: false }).then((outcome) => {
-      if (!active) return;
+      if (!active || checkSeqRef.current !== seq) return;
       if (outcome.result) {
         setCheckResult(outcome.result);
         setSuppressedBySkip(outcome.suppressedBySkip);
@@ -275,10 +291,12 @@ export function useAppUpdater(): AppUpdaterController {
   }, []);
 
   const runManualCheck = useCallback(async (preferredMode?: UpdateInstallMode) => {
+    const seq = ++checkSeqRef.current;
     setChecking(true);
     setCheckError(null);
     setInstallError(null);
     const outcome = await checkForUpdates({ manual: true, preferredMode });
+    if (checkSeqRef.current !== seq) return;
     setChecking(false);
     if (outcome.result) {
       setCheckResult(outcome.result);
@@ -332,6 +350,7 @@ export function useAppUpdater(): AppUpdaterController {
         expectedSha256: checkResult.expectedSha256,
         installMode: checkResult.installMode,
       });
+      clearCachedUpdateCheck();
       setInstallResult(res);
     } catch (err) {
       setInstallError(err instanceof Error ? err.message : String(err));
@@ -360,8 +379,13 @@ export function useAppUpdater(): AppUpdaterController {
     setAutoCheckState(enabled);
   }, []);
 
-  const hasVisibleUpdate = Boolean(checkResult?.updateAvailable && !suppressedBySkip);
-  const currentVersion = checkResult?.currentVersion ?? APP_VERSION;
+  const hasVisibleUpdate = Boolean(
+    checkResult?.updateAvailable && checkResult.latestVersion !== APP_VERSION && !suppressedBySkip,
+  );
+  const currentVersion =
+    checkResult?.currentVersion && checkResult.currentVersion === APP_VERSION
+      ? checkResult.currentVersion
+      : APP_VERSION;
 
   return {
     modalOpen,

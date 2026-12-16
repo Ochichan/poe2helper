@@ -548,6 +548,29 @@ fn no_redirect_client() -> Result<&'static reqwest::Client, String> {
     Ok(CLIENT.get_or_init(|| client))
 }
 
+fn pobb_redirect_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 3 {
+            attempt.stop()
+        } else if is_allowed_pobb_in_raw_url(attempt.url().as_str()) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .redirect(policy)
+        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| client))
+}
+
 fn is_valid_pobb_segment(seg: &str) -> bool {
     !seg.is_empty()
         && seg.len() <= 48
@@ -639,7 +662,9 @@ async fn fetch_trade_api(
 
     let is_pobb = is_allowed_pobb_in_raw_url(&url);
     let is_exchange = is_exchange_hour_url(&url);
-    let client = if is_pobb || is_exchange {
+    let client = if is_pobb {
+        pobb_redirect_client()?
+    } else if is_exchange {
         no_redirect_client()?
     } else {
         trade_client()?
@@ -788,6 +813,28 @@ fn is_safe_raw_file_path(segments: &[&str]) -> bool {
         })
 }
 
+fn is_safe_gist_raw_tail(segments: &[&str]) -> bool {
+    if segments.len() == 3 {
+        return true;
+    }
+    if segments.len() == 4
+        && (16..=40).contains(&segments[3].len())
+        && segments[3].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return true;
+    }
+    segments.len() >= 4
+        && segments.last().is_some_and(|last| {
+            let lower = last.to_ascii_lowercase();
+            lower.ends_with(".build")
+                || lower.ends_with(".filter")
+                || lower.ends_with(".pob")
+                || lower.ends_with(".xml")
+                || lower.ends_with(".wlp2")
+                || lower.ends_with(".txt")
+        })
+}
+
 fn is_pobb_segment(segment: &str) -> bool {
     (1..=48).contains(&segment.len())
         && !segment.starts_with('.')
@@ -806,7 +853,7 @@ fn is_rentry_slug(segment: &str) -> bool {
 }
 
 fn is_short_id_segment(segment: &str) -> bool {
-    (4..=32).contains(&segment.len())
+    (3..=32).contains(&segment.len())
         && segment
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
@@ -835,9 +882,12 @@ fn guide_url(input: &str) -> Option<url::Url> {
     if path_part.contains('\\') {
         return None;
     }
-    let without_scheme = if let Some(rest) = path_part.strip_prefix("https://") {
-        rest
-    } else if path_part.starts_with("http://") || path_part.contains("://") {
+    let without_scheme = if path_part
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+    {
+        &path_part[8..]
+    } else if path_part.contains("://") {
         return None;
     } else {
         path_part
@@ -854,6 +904,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
         return None;
     }
     let host = host_raw.to_ascii_lowercase();
+    let canonical_host = host.strip_prefix("www.").unwrap_or(host.as_str());
     let raw_path = &without_scheme[slash..];
     let segments: Vec<&str> = raw_path.trim_end_matches('/').split('/').skip(1).collect();
     if !valid_guide_segments(&segments) {
@@ -863,15 +914,15 @@ fn guide_url(input: &str) -> Option<url::Url> {
     let first_lower = segments[0].to_ascii_lowercase();
     let second_lower = segments.get(1).map(|s| s.to_ascii_lowercase());
 
-    let (allowed, keep_query) = match host.as_str() {
-        "mobalytics.gg" | "www.mobalytics.gg" | "app.mobalytics.gg" => (
+    let (allowed, keep_query) = match canonical_host {
+        "mobalytics.gg" | "app.mobalytics.gg" => (
             (first_lower == "poe-2" && segments.len() >= 2)
                 || (segments.len() >= 3
                     && is_locale_segment(segments[0])
                     && second_lower.as_deref() == Some("poe-2")),
             false,
         ),
-        "maxroll.gg" | "www.maxroll.gg" => (
+        "maxroll.gg" => (
             (first_lower == "poe2" && segments.len() >= 2)
                 || (segments.len() >= 3
                     && is_locale_segment(segments[0])
@@ -885,17 +936,17 @@ fn guide_url(input: &str) -> Option<url::Url> {
                 && segments[2].eq_ignore_ascii_case("poe2"),
             false,
         ),
-        "poe.ninja" | "www.poe.ninja" => {
+        "poe.ninja" => {
             let is_poe2 = first_lower == "poe2" && segments.len() >= 2;
             let is_pob = first_lower == "pob" && segments.len() >= 2;
             let is_api = is_poe2 && second_lower.as_deref() == Some("api");
             (is_poe2 || is_pob, is_api)
         }
-        "poe2.ninja" | "www.poe2.ninja" => {
+        "poe2.ninja" => {
             let ok = matches!(first_lower.as_str(), "builds" | "pob") && segments.len() >= 2;
             (ok, false)
         }
-        "pobb.in" | "www.pobb.in" => match segments.len() {
+        "pobb.in" => match segments.len() {
             1 if is_pobb_segment(segments[0]) => {
                 return url::Url::parse(&format!("https://pobb.in/{}/raw", segments[0])).ok();
             }
@@ -930,7 +981,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
             }
             _ => (false, false),
         },
-        "pob.gg" | "www.pob.gg" => (
+        "pob.gg" => (
             (segments.len() == 1 && is_short_id_segment(segments[0]))
                 || (segments.len() == 2
                     && first_lower == "raw"
@@ -940,24 +991,24 @@ fn guide_url(input: &str) -> Option<url::Url> {
                     && matches!(second_lower.as_deref(), Some("raw" | "pob" | "xml"))),
             false,
         ),
-        "pob.party" | "www.pob.party" => (
+        "pob.party" => (
             matches!(first_lower.as_str(), "share" | "raw")
                 && segments.len() == 2
                 && is_short_id_segment(segments[1]),
             false,
         ),
-        "pobarchives.com" | "www.pobarchives.com" => (
+        "pobarchives.com" => (
             matches!(first_lower.as_str(), "build" | "builds") && (2..=3).contains(&segments.len()),
             false,
         ),
-        "pob.cool" | "www.pob.cool" => (
+        "pob.cool" => (
             (segments.len() == 1 && is_short_id_segment(segments[0]))
                 || (segments.len() == 2
                     && matches!(first_lower.as_str(), "poe2" | "raw" | "pob")
                     && is_short_id_segment(segments[1])),
             false,
         ),
-        "pastebin.com" | "www.pastebin.com" => {
+        "pastebin.com" => {
             let id = match segments.len() {
                 1 => Some(segments[0]),
                 2 if first_lower == "raw" => Some(segments[1]),
@@ -970,14 +1021,13 @@ fn guide_url(input: &str) -> Option<url::Url> {
             }
             (false, false)
         }
-        "rentry.co" | "www.rentry.co" | "rentry.org" | "www.rentry.org" => {
+        "rentry.co" | "rentry.org" => {
             let slug = match segments.len() {
                 1 => Some(segments[0]),
                 2 if second_lower.as_deref() == Some("raw") => Some(segments[0]),
                 _ => None,
             };
             if let Some(slug) = slug.filter(|slug| is_rentry_slug(slug)) {
-                let canonical_host = host.strip_prefix("www.").unwrap_or(host.as_str());
                 return url::Url::parse(&format!("https://{canonical_host}/{slug}/raw")).ok();
             }
             (false, false)
@@ -1004,7 +1054,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
                 }
                 if segments.len() >= 4
                     && segments[2].eq_ignore_ascii_case("raw")
-                    && is_safe_raw_file_path(&segments)
+                    && is_safe_gist_raw_tail(&segments)
                 {
                     return url::Url::parse(&format!(
                         "https://gist.githubusercontent.com/{}/{}/{}",
@@ -1028,54 +1078,51 @@ fn guide_url(input: &str) -> Option<url::Url> {
                 && (16..=40).contains(&segments[1].len())
                 && segments[1].bytes().all(|b| b.is_ascii_hexdigit())
                 && segments[2].eq_ignore_ascii_case("raw");
-            let ok = valid_gist && (segments.len() == 3 || is_safe_raw_file_path(&segments));
+            let ok = valid_gist && is_safe_gist_raw_tail(&segments);
             (ok, false)
         }
         "raw.githubusercontent.com" => (is_safe_raw_file_path(&segments), false),
-        "poe2db.tw" | "www.poe2db.tw" | "poe2.poedb.tw" => (
+        "poe2db.tw" | "poe2.poedb.tw" => (
             segments.len() >= 2
                 && (is_locale_segment(segments[0])
                     || matches!(first_lower.as_str(), "builds" | "passive-skill-tree")),
             false,
         ),
-        "poe2wiki.net" | "www.poe2wiki.net" => {
-            (first_lower == "wiki" && segments.len() >= 2, false)
-        }
-        "poe-vault.com" | "www.poe-vault.com" => {
-            (first_lower == "poe2" && segments.len() >= 2, false)
-        }
-        "icy-veins.com" | "www.icy-veins.com" => {
-            (first_lower == "poe-2" && segments.len() >= 2, false)
-        }
-        "poe2builds.cc" | "www.poe2builds.cc" | "poe2builds.net" | "www.poe2builds.net"
-        | "poe2build.com" | "www.poe2build.com" | "poe2.app" | "www.poe2.app" => (
+        "poe2wiki.net" => (first_lower == "wiki" && segments.len() >= 2, false),
+        "poe-vault.com" => (first_lower == "poe2" && segments.len() >= 2, false),
+        "icy-veins.com" => (first_lower == "poe-2" && segments.len() >= 2, false),
+        "poe2builds.cc" | "poe2builds.net" | "poe2build.com" | "poe2.app" => (
             matches!(first_lower.as_str(), "builds" | "build") && segments.len() >= 2,
             false,
         ),
-        "poeplanner.com" | "www.poeplanner.com" => (
+        "poeplanner.com" => (
             matches!(first_lower.as_str(), "poe2" | "b") && segments.len() >= 2,
             false,
         ),
         "pathofexile2.wiki.fextralife.com" => {
             (segments.len() == 1 && first_lower.contains("build"), false)
         }
-        "poe2.inven.co.kr" | "www.poe2.inven.co.kr" => (
+        "poe2.inven.co.kr" => (
             matches!(first_lower.as_str(), "dataninfo" | "board") && segments.len() >= 2,
             first_lower == "dataninfo",
         ),
-        "inven.co.kr" | "www.inven.co.kr" | "m.inven.co.kr" => (
+        "inven.co.kr" | "m.inven.co.kr" => (
             first_lower == "board"
                 && second_lower.as_deref() == Some("poe2")
                 && segments.len() >= 3,
             false,
         ),
-        "pathofexile.com"
-        | "www.pathofexile.com"
-        | "poe.kakaogames.com"
-        | "www.poe.kakaogames.com" => (
+        "pathofexile.com" | "poe.kakaogames.com" => (
             first_lower == "forum"
                 && second_lower.as_deref() == Some("view-thread")
                 && segments.len() >= 3
+                && segments[2].bytes().all(|b| b.is_ascii_digit()),
+            false,
+        ),
+        "pathofexile2.com" | "poe2.kakaogames.com" => (
+            first_lower == "community"
+                && second_lower.as_deref() == Some("post")
+                && segments.len() == 3
                 && segments[2].bytes().all(|b| b.is_ascii_digit()),
             false,
         ),
@@ -1098,7 +1145,8 @@ fn guide_url(input: &str) -> Option<url::Url> {
 
 fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
     let host = target.host_str()?.to_ascii_lowercase();
-    if host != "mobalytics.gg" && host != "www.mobalytics.gg" && host != "app.mobalytics.gg" {
+    let canonical = host.strip_prefix("www.").unwrap_or(host.as_str());
+    if canonical != "mobalytics.gg" && canonical != "app.mobalytics.gg" {
         return None;
     }
     let segments: Vec<&str> = target.path().split('/').filter(|s| !s.is_empty()).collect();
@@ -1707,8 +1755,64 @@ mod guide_tests {
             guide_url("https://poe2.app/builds/spark").unwrap().as_str(),
             "https://poe2.app/builds/spark"
         );
+        // v6: www. stripping, case-insensitive HTTPS://, 3-char PoB IDs, Gist raw .txt, official community posts
+        assert_eq!(
+            guide_url("HTTPS://maxroll.gg/poe2/build-guides/spark")
+                .unwrap()
+                .as_str(),
+            "https://maxroll.gg/poe2/build-guides/spark"
+        );
+        assert_eq!(
+            guide_url("https://www.poe2.poedb.tw/kr/Spark")
+                .unwrap()
+                .as_str(),
+            "https://www.poe2.poedb.tw/kr/Spark"
+        );
+        assert_eq!(
+            guide_url(&format!("https://www.gist.github.com/waggle/{gist_id}"))
+                .unwrap()
+                .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw")
+        );
+        assert_eq!(
+            guide_url("https://www.app.mobalytics.gg/poe-2/builds/spark")
+                .unwrap()
+                .as_str(),
+            "https://www.app.mobalytics.gg/poe-2/builds/spark"
+        );
+        assert_eq!(
+            guide_url("https://www.planners.maxroll.gg/profiles/load/poe2/abc123")
+                .unwrap()
+                .as_str(),
+            "https://www.planners.maxroll.gg/profiles/load/poe2/abc123"
+        );
+        assert_eq!(
+            guide_url("https://poe.ninja/poe2/pob/abc")
+                .unwrap()
+                .as_str(),
+            "https://poe.ninja/poe2/pob/abc"
+        );
+        assert_eq!(
+            guide_url("https://pob.gg/abc").unwrap().as_str(),
+            "https://pob.gg/abc"
+        );
+        assert_eq!(
+            guide_url("https://pathofexile2.com/community/post/1420")
+                .unwrap()
+                .as_str(),
+            "https://pathofexile2.com/community/post/1420"
+        );
+        assert_eq!(
+            guide_url(&format!(
+                "https://gist.githubusercontent.com/waggle/{gist_id}/raw/rev1/gistfile1.txt"
+            ))
+            .unwrap()
+            .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/rev1/gistfile1.txt")
+        );
         for invalid in [
             "http://maxroll.gg/poe2/test",
+            "HTTP://maxroll.gg/poe2/test",
             "https://maxroll.gg/poe/test",
             "https://maxroll.gg:8443/poe2/test",
             "https://maxroll.gg@example.org/poe2/test",
@@ -1721,10 +1825,11 @@ mod guide_tests {
             "https://poe2.ninja/api/internal",
             "https://poe2db.tw/admin/status",
             "https://gist.githubusercontent.com/user/id/raw/file.txt",
-            &format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/file.txt"),
+            &format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/evil.exe"),
             &format!("https://gist.github.com/-baduser/{gist_id}"),
             &format!("https://gist.githubusercontent.com/-baduser/{gist_id}/raw"),
             "https://gist.github.com/waggle/not-a-hex-gist-id",
+            "https://pathofexile2.com/community/post/not-digits",
         ] {
             assert!(guide_url(invalid).is_none(), "{invalid}");
         }

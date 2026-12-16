@@ -2,7 +2,7 @@
  * Official PoE 2 Trade2 Weighted-Sum Query Builder (WP-16).
  * Derives stat weights from the active PoB2 build state & report/precise outputs
  * and builds an official PoE 2 Trade2 `weight` query JSON + clickable search URLs
- * for both Global (`pathofexile.com/trade2`) and Kakao Korean (`poe.kakaogames.com/trade2`).
+ * for both Global (`pathofexile.com/trade2`) and Kakao Korean (`poe2.kakaogames.com/trade`).
  */
 import type { GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import type { PobOutputs } from '../types/pobPrecise';
@@ -39,7 +39,8 @@ const SLOT_TO_TRADE_CATEGORY: Record<GearSlotId, string> = {
 
 const STAT_IDS = {
   life: 'explicit.stat_3299347043',
-  esFlat: 'explicit.stat_3489782002',
+  esFlatLocal: 'explicit.stat_4052037485',
+  esFlatGlobal: 'explicit.stat_3489782002',
   esPct: 'explicit.stat_4015621042',
   fireRes: 'explicit.stat_3372524247',
   coldRes: 'explicit.stat_4220027924',
@@ -102,9 +103,21 @@ export function buildPob2WeightedTradeQuery(input: {
       weights.push({ statId: STAT_IDS.critChance, labelKo: '치명타 확률 %', weight: 1.5 });
     }
   } else {
+    const isArmourSlot =
+      slotId === 'body_armour' ||
+      slotId === 'helmet' ||
+      slotId === 'gloves' ||
+      slotId === 'boots' ||
+      slotId === 'offhand';
     if (esFocus) {
-      weights.push({ statId: STAT_IDS.esFlat, labelKo: '에너지 보호막 +', weight: 1.4 });
-      weights.push({ statId: STAT_IDS.esPct, labelKo: '에너지 보호막 %', weight: 1.2 });
+      weights.push({
+        statId: isArmourSlot ? STAT_IDS.esFlatLocal : STAT_IDS.esFlatGlobal,
+        labelKo: isArmourSlot ? '에너지 보호막 + (방어구)' : '에너지 보호막 +',
+        weight: 1.4,
+      });
+      if (isArmourSlot) {
+        weights.push({ statId: STAT_IDS.esPct, labelKo: '에너지 보호막 %', weight: 1.2 });
+      }
     } else {
       weights.push({ statId: STAT_IDS.life, labelKo: '최대 생명력 +', weight: 1.2 });
     }
@@ -164,6 +177,6 @@ export function buildPob2WeightedTradeQuery(input: {
     weights,
     queryJson,
     globalUrl: `https://www.pathofexile.com/trade2/search/poe2/${encodedLeague}?q=${encodedQuery}`,
-    kakaoUrl: `https://poe.kakaogames.com/trade2/search/poe2/${encodedLeague}?q=${encodedQuery}`,
+    kakaoUrl: `https://poe2.kakaogames.com/trade/search/poe2/${encodedLeague}?q=${encodedQuery}`,
   };
 }

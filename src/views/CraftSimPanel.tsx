@@ -17,6 +17,7 @@ import {
 } from '../engine/craftProgramEngine';
 import {
   CRAFT_PROVENANCE_BADGE_KO,
+  affixesPerSide,
   availableEssences,
   craftItemText,
   createCraftItem,
@@ -67,13 +68,13 @@ const ACTIONS: Record<CraftStep['action'], string> = {
 const TIERS = { normal: '일반', greater: '상급', perfect: '완벽한' } as const;
 
 const METHOD_LABELS: Record<DeterministicCraftMethod, string> = {
-  chaos: '카오스 오브 (Chaos)',
-  exalt: '엑잘티드 슬램 (Exalt)',
-  transmute_augment: '진화 + 확장 (매직 2유효)',
-  regal: '제왕의 오브 (Regal)',
+  chaos: '카오스 오브',
+  exalt: '엑잘티드 추가',
+  transmute_augment: '진화 + 확장 (마법 2유효)',
+  regal: '제왕의 오브',
   essence: '에센스 확정 + 엑잘',
-  omen_prefix: '접두 징조 엑잘 (Sinistral)',
-  omen_suffix: '접미 징조 엑잘 (Dextral)',
+  omen_prefix: '접두 징조 엑잘',
+  omen_suffix: '접미 징조 엑잘',
 };
 
 const SUB_TABS: ReadonlyArray<{ id: CraftSimSubTab; labelKo: string }> = [
@@ -183,7 +184,7 @@ function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftB
           시드, 반복 확률과 예상 비용은 비활성화됩니다.
         </p>
         {selection.targetModIds.length === 0 ? (
-          <p role="status">통합 DB에서 목표 옵션을 선택하세요.</p>
+          <p role="status">제작 옵션 도감에서 목표 옵션을 선택하세요.</p>
         ) : (
           <ol className="craft-plan">
             {selection.targetModIds.map((id) => {
@@ -236,11 +237,23 @@ function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftB
 }
 
 function buildDslPreset(
-  preset: 'chaos_loop' | 'essence_slam' | 'omen_loop',
+  preset: 'chaos_loop' | 'essence_slam' | 'omen_loop' | 'magic_loop',
   essence: CraftDb['essences'][number] | undefined,
   limit: number,
   targetMods: readonly CraftMod[],
 ): CraftProgramNode[] {
+  if (preset === 'magic_loop') {
+    // Flask/Charm bases only support Magic (1 Prefix + 1 Suffix) via transmute + augment.
+    return [
+      { kind: 'step', step: { action: 'transmute' } },
+      {
+        kind: 'if_else',
+        condition: { type: 'has_all_targets' },
+        thenBody: [],
+        elseBody: [{ kind: 'step', step: { action: 'augment' } }],
+      },
+    ];
+  }
   if (preset === 'chaos_loop') {
     return [
       { kind: 'step', step: { action: 'transmute' } },
@@ -501,9 +514,14 @@ function CraftSession({
     () => essences.find((e) => e.id === activeOddsEssenceId),
     [essences, activeOddsEssenceId],
   );
-  const effectiveDslPreset = specialCraftBase(base) ? 'chaos_loop' : dslPreset;
+  const isMagicOnlyBase = affixesPerSide(base) === 1;
+  const effectiveDslPreset: 'chaos_loop' | 'essence_slam' | 'omen_loop' | 'magic_loop' = isMagicOnlyBase
+    ? 'magic_loop'
+    : specialCraftBase(base)
+      ? 'chaos_loop'
+      : dslPreset;
   const dslProgram = useMemo(() => {
-    const limit = specialCraftBase(base) ? 2 : 3;
+    const limit = affixesPerSide(base);
     const nodes = buildDslPreset(effectiveDslPreset, activeOddsEssence, limit, targetMods);
     return nodes.map((n) =>
       n.kind === 'repeat_until' ? { ...n, maxIterations: dslMaxIterations } : n,
@@ -633,10 +651,11 @@ function CraftSession({
     setDslRunning(true);
     setDslError('');
     try {
+      // DSL presets always begin from a clean Normal base (transmute -> ...); never feed a Magic/Rare emulator item.
       const res = await runCraftProgramInWorker(
         db,
         {
-          item: startItem,
+          item: initial,
           program: dslProgram,
           targetModIds: selection.targetModIds,
           trials,
@@ -788,7 +807,7 @@ function CraftSession({
       {subTab === 'odds' && (
         <div className="craft-session">
           <section className="panel panel-body craft-section" aria-label="결정적 확률 계산기">
-            <h3 className="panel-title">즉시 확률 계산기 (Analytical Odds)</h3>
+            <h3 className="panel-title">즉시 확률 계산기</h3>
             <div className="craft-inputs">
               <label>
                 제작 방식
@@ -865,7 +884,7 @@ function CraftSession({
             )}
 
             {!selection.targetModIds.length && (
-              <p role="status">통합 DB 탭에서 목표 옵션을 1~6개 선택하면 즉시 적중 확률과 최적 iLvl을 계산합니다.</p>
+              <p role="status">제작 옵션 도감 탭에서 목표 옵션을 1~6개 선택하면 즉시 적중 확률과 최적 iLvl을 계산합니다.</p>
             )}
             {deterministicOdds.error && <p role="alert">{deterministicOdds.error}</p>}
 
@@ -1045,24 +1064,37 @@ function CraftSession({
       {subTab === 'strategy' && (
         <div className="craft-session">
           <section className="panel panel-body craft-section" aria-label="4가지 제작 전략 자동 비교">
-            <div className="craft-actions" style={{ justifyContent: 'space-between' }}>
+            <div className="craft-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <h3 className="panel-title">4가지 제작 전략 자동 비교</h3>
-                <small>{store.selectedLeague} · {priceSourceLabel}</small>
+                <small>{store.selectedLeague} · {priceSourceLabel} · 시행 {trials.toLocaleString()}회</small>
               </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={comparingStrategies || !selection.targetModIds.length}
-                title={!selection.targetModIds.length ? '통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.' : undefined}
-                onClick={() => void runFourStrategyCompare()}
-              >
-                {comparingStrategies ? '4전략 벤치마크 중…' : '4전략 자동 비교 실행'}
-              </button>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={comparingStrategies || !selection.targetModIds.length}
+                  title={!selection.targetModIds.length ? '제작 옵션 도감에서 목표 옵션을 1개 이상 선택해 주세요.' : undefined}
+                  onClick={() => void runFourStrategyCompare()}
+                >
+                  {comparingStrategies
+                    ? `4전략 비교 중 (${trials.toLocaleString()}회)…`
+                    : `4전략 자동 비교 실행 (${trials.toLocaleString()}회)`}
+                </button>
+                {comparingStrategies && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => strategyAbort.current?.abort()}
+                  >
+                    취소
+                  </button>
+                )}
+              </div>
             </div>
 
             {!selection.targetModIds.length && (
-              <p role="status">통합 DB에서 목표 옵션을 선택하면 4가지 제작 전략을 자동으로 비교합니다.</p>
+              <p role="status">제작 옵션 도감에서 목표 옵션을 선택하면 4가지 제작 전략을 자동으로 비교합니다.</p>
             )}
             {compareError && <p role="alert">{compareError}</p>}
 
@@ -1134,6 +1166,11 @@ function CraftSession({
 
           <section className="panel panel-body craft-section" aria-label="조건부 루프 DSL 시뮬레이터">
             <h3 className="panel-title">조건부 루프 (DSL) 시뮬레이터</h3>
+            <p className="panel-hint" style={{ margin: 0 }}>
+              {isMagicOnlyBase
+                ? '플라스크·부적은 마법 등급(접두 1 · 접미 1)까지만 제작되므로 [진화 + 확장] 단일 시도 모델이 자동 적용됩니다.'
+                : '매 시행마다 에뮬레이터 상태와 무관하게 깨끗한 일반(Normal) 베이스에서 시작해 반복 확률과 비용을 계산합니다.'}
+            </p>
             <div className="craft-inputs">
               <label>
                 루프 프리셋
@@ -1141,29 +1178,43 @@ function CraftSession({
                   className="select"
                   aria-label="조건부 루프 프리셋"
                   value={effectiveDslPreset}
-                  onChange={(e) => setDslPreset(e.target.value as typeof dslPreset)}
+                  disabled={isMagicOnlyBase}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (next === 'chaos_loop' || next === 'essence_slam' || next === 'omen_loop') {
+                      setDslPreset(next);
+                    }
+                  }}
                 >
-                  <option value="chaos_loop">카오스 스팸 루프 (목표 달성까지 반복)</option>
-                  {!special && (
-                    <option value="essence_slam">에센스 + 조건부 엑잘 슬램</option>
-                  )}
-                  {!special && (
-                    <option value="omen_loop">징조 가이드 (접두/접미 + 깎아내기 카오스)</option>
+                  {isMagicOnlyBase ? (
+                    <option value="magic_loop">진화 + 확장 (플라스크·부적 마법 2유효)</option>
+                  ) : (
+                    <>
+                      <option value="chaos_loop">카오스 반복 루프 (목표 달성까지 반복)</option>
+                      {!special && (
+                        <option value="essence_slam">에센스 + 조건부 엑잘 추가</option>
+                      )}
+                      {!special && (
+                        <option value="omen_loop">징조 가이드 (접두/접미 + 깎아내기 카오스)</option>
+                      )}
+                    </>
                   )}
                 </select>
               </label>
-              <label>
-                최대 반복 횟수
-                <input
-                  className="input num"
-                  type="number"
-                  min={1}
-                  max={250}
-                  value={dslMaxIterDraft}
-                  onChange={(e) => setDslMaxIterDraft(e.target.value)}
-                  onBlur={() => setDslMaxIterDraft(String(dslMaxIterations))}
-                />
-              </label>
+              {!isMagicOnlyBase && (
+                <label>
+                  최대 반복 횟수
+                  <input
+                    className="input num"
+                    type="number"
+                    min={1}
+                    max={250}
+                    value={dslMaxIterDraft}
+                    onChange={(e) => setDslMaxIterDraft(e.target.value)}
+                    onBlur={() => setDslMaxIterDraft(String(dslMaxIterations))}
+                  />
+                </label>
+              )}
               <label>
                 실험 횟수
                 <select
@@ -1189,7 +1240,7 @@ function CraftSession({
                 type="button"
                 className="btn btn-primary"
                 disabled={dslRunning || !selection.targetModIds.length}
-                title={!selection.targetModIds.length ? '통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.' : undefined}
+                title={!selection.targetModIds.length ? '제작 옵션 도감에서 목표 옵션을 1개 이상 선택해 주세요.' : undefined}
                 onClick={() => void runDslLoopSimulation()}
               >
                 {dslRunning ? '루프 시뮬레이션 실행 중…' : '조건부 루프 시뮬레이션 실행'}
@@ -1202,30 +1253,38 @@ function CraftSession({
             </div>
             {dslError && <p role="alert">{dslError}</p>}
             {dslResult && (
-              <div className="craft-metrics">
-                <div>
-                  <small>달성률</small>
-                  <strong>{pct(dslResult.hitProbability)}</strong>
-                  <span>
-                    {num(dslResult.hits)} / {num(dslResult.trials)}회 (평균 {num(dslResult.avgOperationsPerTrial)}단계)
-                    {' '}· 95% 구간 {pct(dslResult.confidence95.low)}–{pct(dslResult.confidence95.high)}
-                    {dslResult.operationCappedTrials > 0 ? ` · 연산 상한 중단 ${num(dslResult.operationCappedTrials)}회` : ''}
-                  </span>
+              <>
+                {dslResult.invalidTrials > 0 && (
+                  <p role="alert" style={{ color: 'var(--crimson)', margin: 0, fontSize: 12.5 }}>
+                    무효 시행 {num(dslResult.invalidTrials)}회가 발생했습니다. 현재 베이스({base.nameKo ?? base.nameEn})에서 지원하지 않는 화폐 단계가 포함되어 있는지 확인해 주세요.
+                  </p>
+                )}
+                <div className="craft-metrics">
+                  <div>
+                    <small>달성률</small>
+                    <strong>{pct(dslResult.hitProbability)}</strong>
+                    <span>
+                      {num(dslResult.hits)} / {num(dslResult.trials)}회 (평균 {num(dslResult.avgOperationsPerTrial)}단계)
+                      {' '}· 95% 구간 {pct(dslResult.confidence95.low)}–{pct(dslResult.confidence95.high)}
+                      {dslResult.operationCappedTrials > 0 ? ` · 연산 상한 중단 ${num(dslResult.operationCappedTrials)}회` : ''}
+                      {dslResult.invalidTrials > 0 ? ` · 무효 ${num(dslResult.invalidTrials)}회` : ''}
+                    </span>
+                  </div>
+                  <div>
+                    <small>기대 비용</small>
+                    <strong>
+                      {dslResult.expectedCostEx === null ? '산정 불가' : `${num(dslResult.expectedCostEx)} Ex`}
+                    </strong>
+                  </div>
+                  <div>
+                    <small>P50 / P90 비용 분포</small>
+                    <strong>
+                      {dslResult.p50CostEx === null ? '—' : `${num(dslResult.p50CostEx)} Ex`} /{' '}
+                      {dslResult.p90CostEx === null ? '—' : `${num(dslResult.p90CostEx)} Ex`}
+                    </strong>
+                  </div>
                 </div>
-                <div>
-                  <small>기대 비용</small>
-                  <strong>
-                    {dslResult.expectedCostEx === null ? '산정 불가' : `${num(dslResult.expectedCostEx)} Ex`}
-                  </strong>
-                </div>
-                <div>
-                  <small>P50 / P90 비용 분포</small>
-                  <strong>
-                    {dslResult.p50CostEx === null ? '—' : `${num(dslResult.p50CostEx)} Ex`} /{' '}
-                    {dslResult.p90CostEx === null ? '—' : `${num(dslResult.p90CostEx)} Ex`}
-                  </strong>
-                </div>
-              </div>
+              </>
             )}
           </section>
 
@@ -1358,7 +1417,7 @@ function CraftSession({
                 disabled={running || !selection.targetModIds.length || !steps.length}
                 title={
                   !selection.targetModIds.length
-                    ? '통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.'
+                    ? '제작 옵션 도감에서 목표 옵션을 1개 이상 선택해 주세요.'
                     : !steps.length
                       ? '먼저 1개 이상의 제작 단계를 계획에 추가해 주세요.'
                       : undefined
@@ -1451,7 +1510,7 @@ export function CraftSimPanel(props: Props) {
   ) : (
     <div className="panel panel-body empty-state-box">
       <strong>제작할 장비 베이스를 먼저 골라 주세요</strong>
-      <span>통합 DB에서 만들고 싶은 무기·방어구·장신구 베이스와 목표 옵션을 고르면 확률과 비용을 바로 계산합니다.</span>
+      <span>제작 옵션 도감에서 만들고 싶은 무기·방어구·장신구 베이스와 목표 옵션을 고르면 확률과 비용을 바로 계산합니다.</span>
       <button
         type="button"
         className="btn btn-primary btn-sm"

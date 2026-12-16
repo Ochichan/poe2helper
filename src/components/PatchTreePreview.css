@@ -170,6 +170,7 @@
 }
 .preview-original {
   max-height: 78vh;
+  max-height: 78dvh;
   overflow: auto;
 }
 .preview-original img {

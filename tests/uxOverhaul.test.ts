@@ -25,7 +25,11 @@ import { DEFAULT_AI_SETTINGS } from '../src/types/ai';
 import { createAppStartupPob2State } from '../src/data/pob2Defaults';
 import { searchCraftingReference } from '../src/views/CraftingReference';
 import { buildPoe2Regex } from '../src/engine/regexEngine';
+import { importExternalRegex } from '../src/engine/regexCompressor';
 import { injectBuildAwareFilterRules } from '../src/engine/filterBuildRules';
+import { applyMarketTiering } from '../src/engine/filterMarketTiering';
+import { createPoe2FilterPreset } from '../src/engine/filterPresets10';
+import { extractCodeFromFetchedPayload } from '../src/services/buildUrlImport';
 import { parsePoe2Filter } from '../src/engine/filterParser';
 import { parsePublicShareUrl } from '../src/services/buildUrlImport';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
@@ -432,8 +436,8 @@ Spark - Arcane Tempo
         name: 'Maxroll Multi Profile',
         data: JSON.stringify({
           profiles: [
-            { name: 'Leveling', class: 'Sorceress', ascendancy: 'Stormweaver', level: 40, passiveSelection: [] },
-            { name: 'Endgame', class: 'Shadow', ascendancy: 'Infiltrator', level: 92, passiveSelection: [] },
+            { name: 'Leveling', class: 'Sorceress', ascendancy: 'Stormweaver', level: 40, passiveSelection: ['101'] },
+            { name: 'Endgame', class: 'Shadow', ascendancy: 'Infiltrator', level: 92, passiveSelection: ['202'] },
           ],
         }),
       }),
@@ -877,5 +881,143 @@ Spark - Arcane Tempo
           entry.picks.some((p) => p.listingId === 'p6'),
       ),
     ).toBe(true);
+  });
+
+  it('v6: prevents Markdown ReDoS, preserves PoB2 trailing padding, unwraps YouTube redirect, supports new PoE2 sites & >400-char trade URLs, and rejects empty Maxroll JSON', () => {
+    // P0-1: Linear URL extraction even on titled Markdown links or unclosed parens (no catastrophic backtracking)
+    const t0 = Date.now();
+    const mdUrls = extractAllUrlsFromText(
+      '[Spark](https://mobalytics.gg/ko/poe-2/builds/spark-infiltrator-long-slug-1234567890 "Mobalytics")',
+    );
+    const unclosedUrls = extractAllUrlsFromText(
+      '[build](https://mobalytics.gg/ko/poe-2/builds/very-long-unclosed-slug-123456789012345678901234567890',
+    );
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(mdUrls).toContain('https://mobalytics.gg/ko/poe-2/builds/spark-infiltrator-long-slug-1234567890');
+    expect(unclosedUrls[0]).toContain('https://mobalytics.gg/ko/poe-2/builds/very-long-unclosed-slug');
+
+    // P0-2: Embedded PoB2/WLP2 codes keep trailing =, ==, -, +, /
+    const embeddedCode = `eN${'A'.repeat(60)}-==`;
+    const classifiedEmbedded = classifyDroppedOrPastedInput({ text: `친구 빌드\n${embeddedCode}` });
+    expect(classifiedEmbedded.kind).toBe('pob2_code_or_xml');
+    expect(extractCodeFromFetchedPayload(`<div>${embeddedCode}</div>`)).toBe(embeddedCode);
+
+    // P0-5: Long copied guide prose with cross-links parses as guide_text (never loops back to URL fetch)
+    const longProse = [
+      '## 스킬 세팅',
+      '스파크 - 주문 메아리 - 제어된 파괴',
+      '## 패시브 트리',
+      '참고 가이드: https://maxroll.gg/poe2/resources/defence-guide',
+      '## 장비 옵션',
+      '최대 생명력, 원소 저항, 시전 속도, 주문 피해 증가, 에너지 보호막'.repeat(24),
+    ].join('\n');
+    expect(classifyDroppedOrPastedInput({ text: longProse }).kind).toBe('guide_text');
+
+    // P0-7: Empty Maxroll planner JSON returns null instead of blank Sorceress
+    expect(parseMaxrollPlannerJson(JSON.stringify({ name: 'Empty', data: JSON.stringify({ profiles: [{ name: 'Empty', passiveSelection: [] }] }) }))).toBeNull();
+
+    // P0-9: >400-char official Trade2 URL classifies as external_trade_url and normalizes www.poe.game.daum.net
+    const longTradeUrl = `https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=${encodeURIComponent(JSON.stringify({ query: { stats: Array.from({ length: 12 }, (_, i) => ({ id: `explicit.stat_${100000 + i}`, weight: 1 })) } }))}`;
+    expect(longTradeUrl.length).toBeGreaterThan(400);
+    expect(classifyDroppedOrPastedInput({ text: longTradeUrl }).kind).toBe('external_trade_url');
+    const daumTrade = classifyDroppedOrPastedInput({ text: 'https://www.poe.game.daum.net/trade2/search/poe2/Conquerors' });
+    expect(daumTrade.kind).toBe('external_trade_url');
+    expect(daumTrade.extractedUrl).toContain('poe.kakaogames.com');
+    expect(isAllowedPoe2SiteUrl(daumTrade.extractedUrl!)).toBe(true);
+
+    // P1-1 & P1-2: YouTube redirect unwrap, Discord CDN, Docs/Notion/poe2.re/Naver Game, Gist Raw, 3-char poe.ninja PoB
+    const ytRedirect = 'https://www.youtube.com/redirect?event=video_description&q=https%3A%2F%2Fmobalytics.gg%2Fko%2Fpoe-2%2Fbuilds%2Fspark';
+    expect(extractFirstUrlFromText(ytRedirect)).toBe('https://mobalytics.gg/ko/poe-2/builds/spark');
+    expect(classifyDroppedOrPastedInput({ text: 'https://docs.google.com/spreadsheets/d/abc123456789' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe2.re/' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://game.naver.com/lounge/Path_of_Exile_2/board/detail/12345' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe.ninja/poe2/pob/7a2' }).kind).toBe('pobb_or_share_url');
+    expect(normalizeDirectRawBuildUrl('https://gist.githubusercontent.com/user/0123456789abcdef/raw/deadbeef/gistfile1.txt')).not.toBeNull();
+    expect(isAllowedPoe2SiteUrl('https://poe2.re/')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://docs.google.com/spreadsheets/d/abc123')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://game.naver.com/lounge/Path_of_Exile_2')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://github.com/user/repo/blob/main/my.build')).toBe(true);
+    expect(extractEmbeddedBuildLinks('Filter: https://github.com/NeverSinkDev/Filter/blob/main/Strict.filter')).toEqual([]);
+  });
+
+  it('v6: fixes poe2.re negated regex, 3-digit thresholds, empty Hide currency tiering, weapon class collisions, shopIntent Q&A, and aura-scaled PoB2 mods', () => {
+    // P0-3 & P0-26: poe2.re !"..." stays negated & 150% rarity parses as 150 (not 15)
+    const imported = importExternalRegex('!"temporal chains|chilled ground|ele weak" "희귀도.*(1[5-9].|[2-9]..|\\d{4,})%"', 'waystone');
+    expect(imported.minRarity).toBe(150);
+    expect(imported.unmatchedIncludes.join(' ')).not.toContain('chilled');
+    expect(imported.unmatchedIncludes.join(' ')).not.toContain('ele');
+
+    // P0-25: 3-digit threshold 125% rejects 120%..124% and matches 125%, 130%, 1000%
+    const rx125 = buildPoe2Regex({
+      mode: 'waystone',
+      clientLang: 'ko',
+      selectedIds: [],
+      minPackSize: 0,
+      minRarity: 125,
+      minWaystoneDrop: 0,
+      customInclude: '',
+      customExclude: '',
+      compact: true,
+    });
+    const re125 = new RegExp(rx125.regex.slice(1, -1), 'i');
+    expect(re125.test('아이템 희귀도: +120%')).toBe(false);
+    expect(re125.test('아이템 희귀도: +124%')).toBe(false);
+    expect(re125.test('아이템 희귀도: +125%')).toBe(true);
+    expect(re125.test('아이템 희귀도: +130%')).toBe(true);
+    expect(re125.test('아이템 희귀도: +1050%')).toBe(true);
+
+    // P0-29: Market tiering never leaves an enabled Hide rule with empty BaseType, and reports 0 changes on imported filters
+    const extDoc = parsePoe2Filter('Show\n  BaseType == "Divine Orb"\n  SetFontSize 45', 'NeverSink');
+    const extTier = applyMarketTiering(extDoc, {
+      league: 'Conquerors',
+      updatedAt: '2026-12-16T00:00:00Z',
+      source: 'test',
+      isLive: true,
+      items: [{ id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 100, trend: [], category: 'currency' }],
+    });
+    expect(extTier.changes).toHaveLength(0);
+
+    const presetDoc = createPoe2FilterPreset('strict');
+    const allHighTier = applyMarketTiering(presetDoc, {
+      league: 'Conquerors',
+      updatedAt: '2026-12-16T00:00:00Z',
+      source: 'test',
+      isLive: true,
+      items: [
+        { id: 'aug', nameKo: '증강의 오브', nameEn: 'Orb of Augmentation', priceEx: 50, trend: [], category: 'currency' },
+        { id: 'trans', nameKo: '진화의 오브', nameEn: 'Orb of Transmutation', priceEx: 50, trend: [], category: 'currency' },
+        { id: 'alt', nameKo: '변화의 오브', nameEn: 'Orb of Alteration', priceEx: 50, trend: [], category: 'currency' },
+      ],
+    });
+    const emptyEnabledHide = allHighTier.document.rules.find(
+      (r) => r.action === 'Hide' && r.enabled && r.conditions.baseTypes && r.conditions.baseTypes.values.length === 0,
+    );
+    expect(emptyEnabledHide).toBeUndefined();
+
+    // P1-31: Crossbow does NOT inject Bows; Quarterstaff does NOT inject Staves
+    const crossbowState = {
+      ...createAppStartupPob2State(),
+      gear: {
+        ...createAppStartupPob2State().gear,
+        weapon: { ...createAppStartupPob2State().gear.weapon, baseType: 'Dyad Crossbow', nameKo: '석궁' },
+      },
+    };
+    const injectedCb = injectBuildAwareFilterRules(createPoe2FilterPreset('semi-strict'), { state: crossbowState });
+    const weaponCb = injectedCb.rules.find((r) => r.id === 'build-weapon-upgrades');
+    expect(weaponCb?.conditions.classes?.values).toContain('Crossbows');
+    expect(weaponCb?.conditions.classes?.values).not.toContain('Bows');
+
+    // P0-17: Trade Q&A is NOT swallowed by shopIntent, while colloquial buy phrasing works
+    expect(shopIntent('거래소 즉시 구매 어떻게 해?')).toBeNull();
+    expect(shopIntent('5디바인으로 뭐 사야 해?')).toMatchObject({ amount: 5, currency: 'Div' });
+
+    // P1-39: Party synergy scales exported PoB2 custom mod lines by auraEffectPct
+    const scaledParty = simulatePartySynergy({
+      soloDps: 100000,
+      soloEhp: 25000,
+      soloMaxHit: 8000,
+      members: [{ id: 'a1', name: '오라봇', role: 'aurabot', spiritBudget: 100, auraEffectPct: 100, buffIds: ['sceptre-purity-fire'] }],
+    });
+    expect(scaledParty.pob2CustomModLines.some((line) => line.includes('+56%') || line.includes('+6%'))).toBe(true);
   });
 });

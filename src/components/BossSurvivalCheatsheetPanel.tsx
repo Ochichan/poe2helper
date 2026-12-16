@@ -18,7 +18,7 @@ const TIER_TABS: Array<{ id: BossCombatProfile['tier'] | 'all'; labelKo: string 
   { id: 'campaign', labelKo: '캠페인 1~6막 (5)' },
 ];
 
-export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurvivalCheatsheetPanelProps) {
+export function BossSurvivalCheatsheetPanel({ store }: BossSurvivalCheatsheetPanelProps) {
   const [tier, setTier] = useState<BossCombatProfile['tier'] | 'all'>('pinnacle');
 
   const preciseOutputs = currentResults(store.pobPrecise?.view);
@@ -33,12 +33,17 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
   );
 
   const hasPrecise = Boolean(preciseOutputs);
-  const missing10Precision = !hasPrecise && store.pob2Report?.calculation.completeDpsAvailable === false;
+  const awaitingReport = !hasPrecise && !store.pob2Report;
+  const missingPrecision =
+    !hasPrecise &&
+    (!store.pob2Report || store.pob2Report.calculation.completeDpsAvailable === false);
   const sourceLabel = hasPrecise
     ? 'PoB2 정밀 최대 피격'
-    : missing10Precision
-      ? '1.0 정밀 계산 대기 (PoB2 엔진 필요)'
-      : '내장 추정 최대 피격';
+    : awaitingReport
+      ? '빌드 방어 수치 계산 대기'
+      : missingPrecision
+        ? '1.0 정밀 계산 대기 (PoB2 엔진 필요)'
+        : '내장 추정 최대 피격';
 
   return (
     <section className="panel" aria-label="내 빌드 보스 생존 교차 진단">
@@ -66,15 +71,17 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
         </div>
       </div>
 
-      <div className="panel-body" style={{ display: 'grid', gap: 8, maxHeight: compact ? 360 : undefined, overflowY: compact ? 'auto' : undefined }}>
-        {missing10Precision && (
+      <div className="panel-body" style={{ display: 'grid', gap: 8 }}>
+        {missingPrecision && (
           <div className="sub-card" role="status" style={{ padding: 10, borderColor: 'var(--gold)', fontSize: 12 }}>
             <AlertTriangle size={13} style={{ verticalAlign: 'middle', marginRight: 5, color: 'var(--gold)' }} />
-            1.0 정밀 계산 준비 전이라 아래 보스별 핵심 패턴과 권장 저항을 먼저 안내합니다. 빌드 탭에서 PoB2 정밀 계산이 끝나면 생존 판정도 자동으로 표시됩니다.
+            {awaitingReport
+              ? '현재 빌드 방어 수치 계산을 불러오는 중입니다. 먼저 보스별 핵심 패턴과 권장 저항을 참고해 주세요.'
+              : '1.0 정밀 계산 준비 전이라 아래 보스별 핵심 패턴과 권장 저항을 먼저 안내합니다. 빌드 탭에서 PoB2 정밀 계산이 끝나면 생존 판정도 자동으로 표시됩니다.'}
           </div>
         )}
         {evaluations.map((ev) => {
-          const tagClass = missing10Precision
+          const tagClass = missingPrecision
             ? 'tag-quiet'
             : ev.grade === '안전'
               ? 'tag-jade'
@@ -86,8 +93,8 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span className={`tag ${tagClass}`}>
-                    {missing10Precision ? (
-                      '미측정 (패턴 참고)'
+                    {missingPrecision ? (
+                      awaitingReport ? '계산 대기 (패턴 참고)' : '미측정 (패턴 참고)'
                     ) : (
                       <>
                         {ev.grade === '안전' ? <ShieldCheck size={12} /> : ev.grade === '주의' ? <AlertTriangle size={12} /> : <ShieldAlert size={12} />}
@@ -103,7 +110,7 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
                 </span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ev.boss.keyMechanicKo}</div>
-              {!missing10Precision && ev.gaps.length > 0 && (
+              {!missingPrecision && ev.gaps.length > 0 && (
                 <div style={{ display: 'grid', gap: 3, fontSize: 11.5 }}>
                   {ev.gaps.map((g, idx) => (
                     <div key={`${ev.boss.id}-${idx}`} style={{ color: g.severity === 'danger' ? '#f08080' : 'var(--gold)' }}>

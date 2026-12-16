@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, BookmarkPlus, Check, Copy, Filter, RotateCcw, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { REGEX_CATALOG_META, REGEX_OPTIONS, STARTER_REGEX_PRESETS, type RegexMode } from '../data/regexData';
 import { buildPoe2Regex, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
-import { importExternalRegex } from '../engine/regexCompressor';
+import { compressOptionTokens, importExternalRegex, splitTopLevelPipes } from '../engine/regexCompressor';
 import { adviseRegexForBuild, type BuildRegexAdvice } from '../engine/buildRegexAdvisor';
 import { currentResults } from '../engine/calculationEvidence';
 import { writeClipboard } from '../services/nativeBridge';
@@ -112,9 +112,38 @@ export function RegexView({ store }: RegexViewProps) {
     setBuildAdvice(advice);
   };
 
+  const isSingleBlockBlocked =
+    !result.regex || result.overLimit || Boolean(result.truncated) || result.omittedTokens.length > 0;
+
+  const activeTokenLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const modeOpts = REGEX_OPTIONS.filter((o) => o.mode === mode);
+    for (const o of modeOpts) {
+      map.set(o.token.toLowerCase(), o.labelKo);
+      if (o.tokenKo) map.set(o.tokenKo.toLowerCase(), o.labelKo);
+    }
+    if (compact) {
+      const selectedOpts = modeOpts.filter((o) => selectedIds.includes(o.id));
+      const compressed = compressOptionTokens(mode, selectedOpts, clientLang);
+      for (const o of selectedOpts) {
+        const tok = compressed.get(o.id);
+        if (tok) map.set(tok.toLowerCase(), o.labelKo);
+      }
+    }
+    return map;
+  }, [mode, selectedIds, clientLang, compact]);
+
   const handleImportExternal = (flipLanguage = false) => {
-    if (!externalDraft.trim()) return;
-    const parsed = importExternalRegex(externalDraft, mode);
+    const trimmed = externalDraft.trim();
+    if (!trimmed) return;
+    if (/^https?:\/\/\S+$/i.test(trimmed) || /^(?:www\.)?poe2\.re\/\S*$/i.test(trimmed)) {
+      const warning =
+        '웹 주소(URL)가 아니라 poe2.re 등에서 복사한 검색어 문자열(예: !"temporal chains|chilled ground")을 붙여넣어 주세요.';
+      setImportNote(warning);
+      store.pushToast('gold', 'URL 대신 검색어 문자열을 붙여넣어 주세요', warning);
+      return;
+    }
+    const parsed = importExternalRegex(trimmed, mode);
     setSelectedIds(parsed.matchedOptionIds);
     setMinPackSize(parsed.minPackSize > 0 ? parsed.minPackSize : 0);
     setMinRarity(parsed.minRarity > 0 ? parsed.minRarity : 0);
@@ -132,28 +161,26 @@ export function RegexView({ store }: RegexViewProps) {
     const sample = testSample.trim();
     if (!sample || !result.regex) return null;
     try {
-      const tokens = [...result.regex.matchAll(/"([^"]+)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
-      for (const token of tokens) {
-        const isNeg = token.startsWith('!');
-        const expr = isNeg ? token.slice(1) : token;
+      const blocks = [...result.regex.matchAll(/(!?)"([^"]+)"|(\S+)/g)].map((m) => {
+        const leadingBang = m[1] === '!';
+        const inner = (m[2] ?? m[3] ?? '').trim();
+        const isNeg = leadingBang || inner.startsWith('!');
+        const expr = inner.replace(/^!+/, '').trim();
+        return { isNeg, expr };
+      });
+      for (const { isNeg, expr } of blocks) {
         if (!expr) continue;
         const re = new RegExp(expr, 'i');
         const hit = re.test(sample);
-        const parts = expr.split('|').filter(Boolean);
-        const partLabels = parts.map((p) => {
-          const found = REGEX_OPTIONS.find(
-            (o) => o.mode === mode && (o.token === p || o.tokenKo === p),
-          );
-          return found ? found.labelKo : p;
-        });
+        const parts = splitTopLevelPipes(expr);
+        const resolveLabel = (part: string) => activeTokenLabelMap.get(part.toLowerCase()) ?? part;
+        const partLabels = parts.map(resolveLabel);
         const matchedPart = isNeg
           ? parts.find((p) => {
               try { return new RegExp(p, 'i').test(sample); } catch { return false; }
             })
           : undefined;
-        const matchedOpt = matchedPart
-          ? REGEX_OPTIONS.find((o) => o.mode === mode && (o.token === matchedPart || o.tokenKo === matchedPart))
-          : undefined;
+        const matchedLabel = matchedPart ? resolveLabel(matchedPart) : null;
         const thresholdLabel =
           /^무리 규모\.\*|k siz\.\*/i.test(expr)
             ? `무리 규모 최소치 (${minPackSize}%+)`
@@ -162,7 +189,7 @@ export function RegexView({ store }: RegexViewProps) {
               : /^경로석\.\*|ne d\.\*/i.test(expr)
                 ? `경로석 드랍 최소치 (${minWaystoneDrop}%+)`
                 : null;
-        const label = thresholdLabel ?? (matchedOpt ? matchedOpt.labelKo : partLabels.slice(0, 3).join(' · '));
+        const label = thresholdLabel ?? matchedLabel ?? partLabels.slice(0, 3).join(' · ');
         if (isNeg && hit) return { matched: false, reason: `제외 조건(${label})에 걸려 숨겨집니다.` };
         if (!isNeg && !hit) return { matched: false, reason: `포함 조건(${label})이 문구에 없습니다.` };
       }
@@ -170,7 +197,7 @@ export function RegexView({ store }: RegexViewProps) {
     } catch {
       return null;
     }
-  }, [mode, result.regex, testSample, minPackSize, minRarity, minWaystoneDrop]);
+  }, [activeTokenLabelMap, result.regex, testSample, minPackSize, minRarity, minWaystoneDrop]);
 
   const copyString = async (text: string, id: string) => {
     if (!text) return;
@@ -185,7 +212,7 @@ export function RegexView({ store }: RegexViewProps) {
   };
 
   const handleSaveSlot = () => {
-    if (!result.regex) return;
+    if (isSingleBlockBlocked) return;
     const title = slotNameDraft.trim() || `${MODE_LABELS[mode]} 커스텀 (${result.charCount}자)`;
     store.saveRegexQuickslot({
       nameKo: title, mode, clientLang, regex: result.regex, selectedIds,
@@ -220,7 +247,8 @@ export function RegexView({ store }: RegexViewProps) {
               <button
                 type="button"
                 className="btn"
-                disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
+                disabled={isSingleBlockBlocked}
+                title={result.overLimit || result.truncated ? '250자 제한으로 일부 조건이 생략되어 아래 분할 조각을 사용해야 합니다.' : undefined}
                 onClick={() =>
                   void store.createPublicShortLink(
                     'regex',
@@ -236,7 +264,8 @@ export function RegexView({ store }: RegexViewProps) {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
+                disabled={isSingleBlockBlocked}
+                title={result.overLimit || result.truncated ? '250자 제한으로 일부 조건이 생략되었습니다. 아래 분할 조각으로 복사하세요.' : undefined}
                 onClick={() => void copyString(result.regex, 'main')}
               >
                 {copiedId === 'main' ? <Check size={14} /> : <Copy size={14} />}
@@ -320,7 +349,7 @@ export function RegexView({ store }: RegexViewProps) {
             <strong style={{ fontSize: 14 }}>생성된 검색 문자열</strong>
             <span
               className={`tag num ${
-                result.overLimit
+                result.overLimit || result.truncated
                   ? 'tag-crimson'
                   : result.charCount > 200
                     ? 'tag-gold'
@@ -329,6 +358,9 @@ export function RegexView({ store }: RegexViewProps) {
             >
               {result.charCount} / {POE2_REGEX_MAX_CHARS}자
             </span>
+            {result.truncated && (
+              <span className="tag tag-crimson">일부 생략 · 분할 복사 필요</span>
+            )}
             {compact && (result.savedChars ?? 0) > 0 && (
               <span className="tag tag-jade">압축 -{result.savedChars}자</span>
             )}
@@ -379,9 +411,10 @@ export function RegexView({ store }: RegexViewProps) {
             <button
               type="button"
               className="btn btn-sm"
-              disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
+              disabled={isSingleBlockBlocked}
+              title={result.overLimit || result.truncated ? '250자 제한으로 일부 조건이 생략되어 단일 공유할 수 없습니다.' : undefined}
               onClick={() =>
-                result.regex && !result.overLimit && result.omittedTokens.length === 0 &&
+                !isSingleBlockBlocked &&
                 void store.publishSharedItem(
                   'regex',
                   slotNameDraft.trim() || `${clientLang === 'ko' ? '한글' : '영문'} ${MODE_LABELS[mode]} 검색어 (${result.charCount}자)`,
@@ -410,12 +443,13 @@ export function RegexView({ store }: RegexViewProps) {
           <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)' }}>
             검색어 작동 미리 테스트해 보기 (선택)
           </summary>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
-            <input
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap', marginTop: 8 }}>
+            <textarea
+              rows={3}
               className="input"
-              style={{ flex: '1 1 260px', fontSize: 12.5 }}
+              style={{ flex: '1 1 260px', fontSize: 12.5, resize: 'vertical', lineHeight: 1.45 }}
               aria-label="검색어 작동 테스트 입력"
-              placeholder="경로석/아이템 문구를 입력해 강조 여부를 바로 확인해 보세요"
+              placeholder="인게임 경로석/아이템 문구를 그대로 붙여넣어 강조 여부를 바로 확인해 보세요 (줄바꿈 유지)"
               value={testSample}
               onChange={(e) => setTestSample(e.target.value)}
             />
@@ -467,7 +501,7 @@ export function RegexView({ store }: RegexViewProps) {
               style={{ flex: '1 1 280px', fontSize: 12 }}
               value={externalDraft}
               onChange={(e) => setExternalDraft(e.target.value)}
-              placeholder='외부 사이트에서 복사한 검색어 붙여넣기'
+              placeholder='외부 사이트에서 복사한 검색어 문자열 (URL 말고 !"..." 형태)'
             />
             <button
               type="button"
@@ -522,8 +556,14 @@ export function RegexView({ store }: RegexViewProps) {
             <button
               type="button"
               className="btn btn-sm"
-              disabled={!result.regex}
-              title={!result.regex ? '옵션을 1개 이상 선택해 검색어를 먼저 만들어 주세요.' : undefined}
+              disabled={isSingleBlockBlocked}
+              title={
+                !result.regex
+                  ? '옵션을 1개 이상 선택해 검색어를 먼저 만들어 주세요.'
+                  : result.overLimit || result.truncated
+                    ? '250자 제한으로 일부 조건이 생략되어 단일 슬롯으로 저장할 수 없습니다. 조건을 줄이거나 분할 조각을 사용하세요.'
+                    : undefined
+              }
               onClick={handleSaveSlot}
             >
               <BookmarkPlus size={13} />

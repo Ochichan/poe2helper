@@ -12,17 +12,27 @@ export interface BuildFilterContext {
   craftMinIlvl?: number | null;
 }
 
+// Ordered from most specific / compound classes to generic classes so e.g.
+// Crossbow never triggers Bows, Quarterstaff/전쟁지팡이 never triggers Staves,
+// 단검 never triggers One Hand Swords, and Two-Hand weapons stay separated.
 const WEAPON_CLASS_MAP: ReadonlyArray<{ re: RegExp; filterClass: string; labelKo: string }> = [
-  { re: /bow|활/i, filterClass: 'Bows', labelKo: '활' },
-  { re: /crossbow|석궁/i, filterClass: 'Crossbows', labelKo: '석궁' },
-  { re: /quarterstaff|warstaff|육척봉|전쟁지팡이/i, filterClass: 'Quarterstaves', labelKo: '육척봉' },
-  { re: /wand|마법봉/i, filterClass: 'Wands', labelKo: '마법봉' },
-  { re: /staff|지팡이/i, filterClass: 'Staves', labelKo: '지팡이' },
-  { re: /sceptre|셉터/i, filterClass: 'Sceptres', labelKo: '셉터' },
-  { re: /spear|창/i, filterClass: 'Spears', labelKo: '창' },
-  { re: /dagger|단검/i, filterClass: 'Daggers', labelKo: '단검' },
-  { re: /sword|검/i, filterClass: 'One Hand Swords', labelKo: '검' },
-  { re: /mace|hammer|철퇴|망치/i, filterClass: 'One Hand Maces', labelKo: '철퇴' },
+  { re: /\bcrossbow|석궁/i, filterClass: 'Crossbows', labelKo: '석궁' },
+  { re: /(?<!cross)bow\b|활/i, filterClass: 'Bows', labelKo: '활' },
+  { re: /quarterstaff|warstaff|육척봉|전쟁\s*지팡이/i, filterClass: 'Quarterstaves', labelKo: '육척봉' },
+  { re: /(?<!quarter)(?<!war)staff\b|(?<!전쟁\s*)지팡이/i, filterClass: 'Staves', labelKo: '지팡이' },
+  { re: /\bwand|마법봉/i, filterClass: 'Wands', labelKo: '마법봉' },
+  { re: /\bsceptre|셉터/i, filterClass: 'Sceptres', labelKo: '셉터' },
+  { re: /\btalisman|탈리스만/i, filterClass: 'Talismans', labelKo: '탈리스만' },
+  { re: /\bspear|장창|투창|미늘창|(?:^|\s)창(?:\s|$)/i, filterClass: 'Spears', labelKo: '창' },
+  { re: /\bdagger|단검|비수/i, filterClass: 'Daggers', labelKo: '단검' },
+  { re: /greatsword|two[- ]?hand(?:ed)?\s*sword|claymore|bastard\s*sword|양손\s*검|대검/i, filterClass: 'Two Hand Swords', labelKo: '양손 검' },
+  { re: /(?<!great)sword|rapier|sabre|cutlass|한손\s*검|레이피어|(?<!단)(?<!대)검/i, filterClass: 'One Hand Swords', labelKo: '한손 검' },
+  { re: /two[- ]?hand(?:ed)?\s*mace|greathammer|greatclub|maul|warhammer|양손\s*철퇴|양손\s*망치|대형\s*망치|대형\s*철퇴/i, filterClass: 'Two Hand Maces', labelKo: '양손 철퇴' },
+  { re: /\bmace|hammer|club|철퇴|망치|곤봉/i, filterClass: 'One Hand Maces', labelKo: '한손 철퇴' },
+  { re: /greataxe|two[- ]?hand(?:ed)?\s*axe|halberd|양손\s*도끼|대형\s*도끼/i, filterClass: 'Two Hand Axes', labelKo: '양손 도끼' },
+  { re: /(?<!great)axe|hatchet|cleaver|도끼/i, filterClass: 'One Hand Axes', labelKo: '한손 도끼' },
+  { re: /\bflail|도리깨/i, filterClass: 'Flails', labelKo: '도리깨' },
+  { re: /\bclaw|클로/i, filterClass: 'Claws', labelKo: '클로' },
 ];
 
 export function extractBuildCoreBases(state: Pob2BuildState): string[] {
@@ -36,24 +46,40 @@ export function extractBuildCoreBases(state: Pob2BuildState): string[] {
   return [...bases];
 }
 
-export function detectBuildWeaponClasses(state: Pob2BuildState): Array<{ filterClass: string; labelKo: string }> {
-  const text = [
-    state.gear.weapon?.baseType,
-    state.gear.weapon?.nameKo,
-    state.gear.offhand?.baseType,
-    state.gear.offhand?.nameKo,
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const found: Array<{ filterClass: string; labelKo: string }> = [];
+function matchWeaponSlot(slotText: string): { filterClass: string; labelKo: string } | null {
+  const trimmed = slotText.trim();
+  if (!trimmed) return null;
   for (const entry of WEAPON_CLASS_MAP) {
-    if (entry.re.test(text) && !found.some((f) => f.filterClass === entry.filterClass)) {
-      found.push({ filterClass: entry.filterClass, labelKo: entry.labelKo });
+    if (entry.re.test(trimmed)) {
+      return { filterClass: entry.filterClass, labelKo: entry.labelKo };
+    }
+  }
+  return null;
+}
+
+export function detectBuildWeaponClasses(state: Pob2BuildState): Array<{ filterClass: string; labelKo: string }> {
+  const slotTexts = [
+    [state.gear.weapon?.baseType, state.gear.weapon?.nameKo].filter(Boolean).join(' '),
+    [state.gear.offhand?.baseType, state.gear.offhand?.nameKo].filter(Boolean).join(' '),
+  ];
+  const found: Array<{ filterClass: string; labelKo: string }> = [];
+  for (const slotText of slotTexts) {
+    const match = matchWeaponSlot(slotText);
+    if (match && !found.some((f) => f.filterClass === match.filterClass)) {
+      found.push(match);
     }
   }
   if (found.length === 0) {
     if (state.classId === 'Ranger') found.push({ filterClass: 'Bows', labelKo: '활' });
-    else if (state.classId === 'Duelist') found.push({ filterClass: 'One Hand Swords', labelKo: '검' });
+    else if (state.classId === 'Mercenary') found.push({ filterClass: 'Crossbows', labelKo: '석궁' });
+    else if (state.classId === 'Warrior') {
+      found.push({ filterClass: 'Two Hand Maces', labelKo: '양손 철퇴' });
+      found.push({ filterClass: 'One Hand Maces', labelKo: '한손 철퇴' });
+    } else if (state.classId === 'Huntress') found.push({ filterClass: 'Spears', labelKo: '창' });
+    else if (state.classId === 'Druid') {
+      found.push({ filterClass: 'Talismans', labelKo: '탈리스만' });
+      found.push({ filterClass: 'Staves', labelKo: '지팡이' });
+    } else if (state.classId === 'Duelist') found.push({ filterClass: 'One Hand Swords', labelKo: '한손 검' });
     else if (state.classId === 'Shadow') found.push({ filterClass: 'Daggers', labelKo: '단검' });
     else if (state.classId === 'Sorceress' || state.classId === 'Witch') found.push({ filterClass: 'Wands', labelKo: '마법봉' });
     else if (state.classId === 'Monk') found.push({ filterClass: 'Quarterstaves', labelKo: '육척봉' });

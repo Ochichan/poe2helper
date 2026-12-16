@@ -130,12 +130,12 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   const isExpert = store.displayPrefs?.uiMode === 'expert';
   return <section className="craft-db" aria-label="통합 제작 데이터베이스">
     <section className="panel">
-      <header className="panel-header"><h2 className="panel-title">통합 DB · 베이스 및 옵션 사전</h2>
+      <header className="panel-header"><h2 className="panel-title">제작 옵션 도감 · 베이스 및 옵션 사전</h2>
         <span className="panel-hint">{db.releaseSource ? `${db.releaseSource.gameVersion} · ${CRAFT_PROVENANCE_BADGE_KO}` : isExpert ? '0.5 제작 시뮬레이션 · PoB2 ' + db.pob2Commit.slice(0, 7) : '0.5 제작 데이터'}</span></header>
       <div className="panel-body">
         <div className="craft-db-search">
           <label className="craft-search-box"><Search size={16} aria-hidden="true" />
-            <input className="input" aria-label="통합 DB 검색" placeholder={kind === 'area' ? '구역·보스 영문명 또는 한글 목표' : '한글·영문 이름 또는 옵션 검색'}
+            <input className="input" aria-label="제작 옵션 도감 검색" placeholder={kind === 'area' ? '구역·보스 영문명 또는 한글 목표' : '한글·영문 이름 또는 옵션 검색'}
               value={query} onChange={e => { setQuery(e.target.value); setOffset(0); setDetail(null); }} /></label>
           <select className="select" aria-label="데이터 종류" value={kind} onChange={e => {
             setKind(e.target.value as CraftKind | ''); setOffset(0); setDetail(null);
@@ -232,11 +232,15 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
               placeholder="게임에서 복사한 아이템 원문을 사용자가 직접 붙여넣으세요."
               value={reverseText} onChange={event => setReverseText(event.target.value)} />
             <div className="craft-db-links"><button type="button" className="btn btn-sm" onClick={() => {
-              const headerLines = reverseText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 6);
+              const headerLines = reverseText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 12);
               const matchedBase = db.bases.find(
                 (candidate) =>
                   isCraftBase(candidate) &&
-                  headerLines.some((line) => line === candidate.nameEn || (candidate.nameKo && line === candidate.nameKo)),
+                  headerLines.some(
+                    (line) =>
+                      line.localeCompare(candidate.nameEn, undefined, { sensitivity: 'accent' }) === 0 ||
+                      Boolean(candidate.nameKo && line === candidate.nameKo),
+                  ),
               );
               const targetBase = matchedBase ?? base;
               const inferred = inferCraftTargetsFromItemText(db, reverseText, targetBase.id);
@@ -244,10 +248,13 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
                 setReverseMessage(`확정적으로 일치한 옵션이 없습니다. 미일치 ${inferred.unmatchedLines.length}줄 · 모호 ${inferred.ambiguousLines.length}줄`);
                 return;
               }
-              const nextIlvl = Math.max(selection.ilvl, inferred.minimumIlvl ?? 1);
-              onChange({ baseId: targetBase.id, ilvl: nextIlvl, targetModIds: inferred.targetModIds.slice(0, 6) });
+              const nextIlvl = inferred.extractedItemLevel
+                ? Math.max(inferred.extractedItemLevel, inferred.minimumIlvl ?? 1)
+                : Math.max(selection.ilvl, inferred.minimumIlvl ?? 1);
+              onChange({ baseId: targetBase.id, ilvl: Math.min(100, nextIlvl), targetModIds: inferred.targetModIds.slice(0, 6) });
               const switchedNote = targetBase.id !== base.id ? ` (${targetBase.nameKo ?? targetBase.nameEn} 베이스로 자동 전환)` : '';
-              setReverseMessage(`${inferred.targetModIds.length}개 목표를 찾았습니다${switchedNote}. 최소 iLv ${inferred.minimumIlvl ?? '미상'} · 미일치 ${inferred.unmatchedLines.length}줄 · 모호 ${inferred.ambiguousLines.length}줄은 자동 대체하지 않았습니다.`);
+              const ilvlNote = inferred.extractedItemLevel ? ` · 원문 iLv ${inferred.extractedItemLevel} 적용` : '';
+              setReverseMessage(`${inferred.targetModIds.length}개 목표를 찾았습니다${switchedNote}${ilvlNote}. 최소 iLv ${inferred.minimumIlvl ?? '미상'} · 미일치 ${inferred.unmatchedLines.length}줄 · 모호 ${inferred.ambiguousLines.length}줄은 자동 대체하지 않았습니다.`);
             }}>확정 일치 옵션을 목표로 적용</button></div>
             {reverseMessage && <p className="panel-hint" role="status">{reverseMessage}</p>}
           </div>

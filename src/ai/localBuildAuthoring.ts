@@ -369,6 +369,7 @@ export async function runLocalBuildAuthoring(
   const skillLevelMentioned = /(?:스킬|젬)\s*레벨/i.test(q);
   const qualityMentioned = /퀄리티/i.test(q);
   const activeSkillMentioned = /스킬\s*(?:id)/i.test(q);
+  const supportsExplicitIdMentioned = /보조\s*젬\s*(?:id|아이디)/i.test(q);
   const supportsMentioned = /보조\s*젬/i.test(q);
   const skillLevel = q.match(/(?:스킬|젬)\s*레벨(?:을|를)?\s*(\d+)/i)?.[1];
   const quality = q.match(/퀄리티(?:를|을)?\s*(\d+)/i)?.[1];
@@ -379,7 +380,10 @@ export async function runLocalBuildAuthoring(
   if (skillLevelMentioned) skillLevel === undefined ? missing.push('스킬 레벨 값') : skillPatch.gemLevel = Number(skillLevel);
   if (qualityMentioned) quality === undefined ? missing.push('퀄리티 값') : skillPatch.quality = Number(quality);
   if (activeSkillMentioned) activeSkillId === undefined ? missing.push('스킬 내부 ID') : skillPatch.activeSkillId = activeSkillId;
-  if (supportsMentioned) supportIds.length === 0 ? missing.push('보조 젬 내부 ID') : skillPatch.supportIds = [...new Set(supportIds)];
+  if (supportsMentioned) {
+    if (supportIds.length > 0) skillPatch.supportIds = [...new Set(supportIds)];
+    else if (supportsExplicitIdMentioned) missing.push('보조 젬 내부 ID');
+  }
   if ((typeof skillPatch.gemLevel === 'number' && (skillPatch.gemLevel < 1 || skillPatch.gemLevel > 40)) ||
       (typeof skillPatch.quality === 'number' && (skillPatch.quality < 0 || skillPatch.quality > 40))) {
     return { content: '젬 레벨은 1~40, 퀄리티는 0~40 범위로 지정해 주세요.' };
@@ -442,11 +446,16 @@ export async function runLocalBuildAuthoring(
     return { content: '적 레벨은 1~100, 피격 피해는 0 이상의 값으로 지정해 주세요.' };
   }
 
-  if (missing.length > 0) return { content: `변경 전에 다음 값을 명확히 지정해 주세요: ${[...new Set(missing)].join(', ')}. 아직 아무것도 변경하지 않았습니다.` };
   const hasSkill = Object.keys(skillPatch).length > 0;
   const hasGear = gearActions.length > 0;
   const hasBuildConfig = Object.keys(buildPatch).length > 0;
-  if (!hasSkill && !hasGear && !hasBuildConfig && !configPatch && !wantsExport) return null;
+  const hasConcreteEdit = hasSkill || hasGear || hasBuildConfig || Boolean(configPatch);
+  const looksLikeAdviceQuery =
+    /(?:추천|올려|올리|부족|어떻게|뭐\s*써|뭘\s*써|최적화|진단|개선)/.test(q) &&
+    !/(?:Item Class:|Rarity:|아이템 종류:|희귀도:)/i.test(userText);
+  if (!hasConcreteEdit && !wantsExport && looksLikeAdviceQuery) return null;
+  if (missing.length > 0) return { content: `변경 전에 다음 값을 명확히 지정해 주세요: ${[...new Set(missing)].join(', ')}. 아직 아무것도 변경하지 않았습니다.` };
+  if (!hasConcreteEdit && !wantsExport) return null;
   if (wantsExport && !source) return { content: '내보낼 대상을 현재 작업대 빌드 또는 편집 중인 가이드로 명확히 지정해 주세요. 아직 아무것도 변경하지 않았습니다.' };
 
   const actions: Array<{ action: string; args: Record<string, unknown> }> = [];

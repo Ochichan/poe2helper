@@ -142,6 +142,7 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'www.inven.co.kr',
   'm.inven.co.kr',
   'gall.dcinside.com',
+  'mini.dcinside.com',
   'm.dcinside.com',
   'dcinside.com',
   'www.dcinside.com',
@@ -159,6 +160,8 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'm.cafe.naver.com',
   'blog.naver.com',
   'm.blog.naver.com',
+  'game.naver.com',
+  'm.game.naver.com',
   'chzzk.naver.com',
   'm.chzzk.naver.com',
   'sooplive.co.kr',
@@ -170,9 +173,16 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'www.twitch.tv',
   'twitch.tv',
   'm.twitch.tv',
+  'clips.twitch.tv',
   'discord.gg',
   'discord.com',
   'www.discord.com',
+  'docs.google.com',
+  'notion.so',
+  'www.notion.so',
+  'notion.site',
+  'poe2.re',
+  'www.poe2.re',
   'www.reddit.com',
   'reddit.com',
   'old.reddit.com',
@@ -184,6 +194,7 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
 ]);
 
 const TISTORY_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.tistory\.com$/;
+const NOTION_SITE_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.notion\.site$/;
 
 export function isAllowedExternalUrl(raw: string): boolean {
   try {
@@ -206,31 +217,46 @@ export function isAllowedPoe2SiteUrl(raw: string): boolean {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
     const host = parsed.hostname.toLowerCase();
+    const bareHost = host.replace(/^www\./, '');
     if (
-      (host === 'pathofexile2.com' ||
-        host === 'www.pathofexile2.com' ||
-        host === 'poe2.kakaogames.com' ||
-        host === 'www.poe2.kakaogames.com') &&
+      (bareHost === 'pathofexile2.com' || bareHost === 'poe2.kakaogames.com') &&
       (parsed.pathname === '/trade' ||
         parsed.pathname === '/trade2' ||
         parsed.pathname.startsWith('/trade/') ||
         parsed.pathname.startsWith('/trade2/') ||
+        parsed.pathname === '/account' ||
+        parsed.pathname.startsWith('/account/') ||
         /^\/community\/post\/\d+$/.test(parsed.pathname))
     ) {
       return true;
     }
+    const cleanPath = !raw.includes('..') && !raw.includes('\\') && !/%2e|%2f|%5c/i.test(raw);
+    if (bareHost === 'github.com' && cleanPath) {
+      if (
+        parsed.pathname === '/grindinggear/poe2-skilltree-export' ||
+        parsed.pathname.startsWith('/grindinggear/poe2-skilltree-export/')
+      ) {
+        return true;
+      }
+      const ghParts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        ghParts.length >= 5 &&
+        (ghParts[2].toLowerCase() === 'blob' || ghParts[2].toLowerCase() === 'raw') &&
+        /\.(?:build|filter|xml|pob|wlp2)$/i.test(ghParts[ghParts.length - 1])
+      ) {
+        return true;
+      }
+    }
     if (
-      host === 'github.com' &&
-      !raw.includes('..') &&
-      !raw.includes('\\') &&
-      !/%2e|%2f|%5c/i.test(raw) &&
-      (parsed.pathname === '/grindinggear/poe2-skilltree-export' ||
-        parsed.pathname.startsWith('/grindinggear/poe2-skilltree-export/'))
+      (host === 'cdn.discordapp.com' || host === 'media.discordapp.net') &&
+      cleanPath &&
+      parsed.pathname.startsWith('/attachments/') &&
+      /\.(?:build|filter|xml|pob|wlp2|txt)$/i.test(parsed.pathname)
     ) {
       return true;
     }
-    if (TISTORY_HOST_RE.test(host)) return true;
-    return ALLOWED_POE2_SITE_HOSTS.has(host);
+    if (TISTORY_HOST_RE.test(host) || NOTION_SITE_HOST_RE.test(host)) return true;
+    return ALLOWED_POE2_SITE_HOSTS.has(host) || ALLOWED_POE2_SITE_HOSTS.has(bareHost);
   } catch {
     return false;
   }

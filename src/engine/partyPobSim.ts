@@ -290,6 +290,14 @@ export const PARTY_BUFF_CATALOG_10: readonly PartyBuffDef[] = [
   },
 ];
 
+function scaleCustomModLine(line: string, scale: number): string {
+  if (Math.abs(scale - 1) < 1e-6) return line;
+  return line.replace(/([+-]?)(\d+(?:\.\d+)?)/g, (_match, sign: string, numStr: string) => {
+    const scaled = Math.round(Number(numStr) * scale);
+    return `${sign}${scaled}`;
+  });
+}
+
 const BUFF_BY_ID = new Map(PARTY_BUFF_CATALOG_10.map((b) => [b.id, b]));
 
 export function simulatePartySynergy(input: {
@@ -356,10 +364,11 @@ export function simulatePartySynergy(input: {
   for (const [id, owners] of seenBuffs) {
     if (owners.length > 1) {
       const def = BUFF_BY_ID.get(id)!;
+      const dupDetail = def.spiritCost > 0 ? '1회만 적용 · 정신력 절약 가능' : '1회만 적용 · 셉터/스킬 슬롯 중복';
       conflicts.push({
         severity: 'warning',
         kind: 'duplicate_aura',
-        messageKo: `"${def.nameKo}" 버프가 ${owners.join(', ')} 간 중복 적용됩니다 (1회만 적용 · 정신력 절약 가능).`,
+        messageKo: `"${def.nameKo}" 버프가 ${owners.join(', ')} 간 중복 적용됩니다 (${dupDetail}).`,
       });
     }
   }
@@ -403,10 +412,12 @@ export function simulatePartySynergy(input: {
       marksApplied += 1;
     }
     activeBuffs.push(def);
-    pob2CustomModLines.push(...def.pob2CustomModLine.split('\n'));
 
     const auraPct = def.category === 'aura' ? (auraEffectByBuffId.get(id) ?? 0) : 0;
     const scale = def.category === 'aura' ? 1 + auraPct / 100 : 1;
+    pob2CustomModLines.push(
+      ...def.pob2CustomModLine.split('\n').map((line) => scaleCustomModLine(line, scale)),
+    );
     dpsMult *= 1 + (def.dpsMultiplier - 1) * scale;
     ehpMult *= 1 + (def.ehpMultiplier - 1) * scale;
     const isFireOnly = /Fire Resistance/i.test(def.pob2CustomModLine) && !/all Elemental/i.test(def.pob2CustomModLine);

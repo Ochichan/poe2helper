@@ -52,6 +52,24 @@ function browserUtcOffset() {
   return `UTC${sign}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}`;
 }
 
+const DEFAULT_LOCAL_SERVER_RE = /^https?:\/\/(127\.0\.0\.1|localhost):8787\/?$/i;
+
+function isUnconfiguredDefaultLocalServer(serverUrl: string | undefined): boolean {
+  if (!serverUrl) return true;
+  if (typeof window === 'undefined') return false;
+  const clean = serverUrl.trim().replace(/\/+$/, '');
+  if (!clean) return true;
+  if (!DEFAULT_LOCAL_SERVER_RE.test(clean)) return false;
+  const origin = window.location.origin.replace(/\/+$/, '');
+  if (origin === clean) return false;
+  try {
+    if (window.localStorage.getItem('wraeclast_server_url')) return false;
+  } catch {
+    // Restricted storage -> treat as unconfigured default
+  }
+  return true;
+}
+
 export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPanelProps) {
   const [hour, setHour] = useState(previousUtcHour);
   const [retry, setRetry] = useState(0);
@@ -69,11 +87,16 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   const league = store.selectedLeague;
   const desktop = isTauriRuntime();
   const archiveServerUrl = store.serverUrl;
+  const canAutoArchiveFetch = Boolean(
+    archiveServerUrl && (desktop || store.squadToken || !isUnconfiguredDefaultLocalServer(archiveServerUrl)),
+  );
 
   useEffect(() => {
     let active = true;
     void readMarketHistoryAsync().then((rows) => {
-      if (active && rows.length > 0) setHistory(rows);
+      if (active && rows.length > 0) {
+        setHistory((prev) => mergeMarketHistory(prev, rows));
+      }
     }).catch(() => {});
     return () => { active = false; };
   }, []);
@@ -83,7 +106,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
     setServerArchivedItems([]);
     setServerArchiveCount(0);
     setServerSyncError('');
-    if (!archiveServerUrl) return;
+    if (!archiveServerUrl || (!canAutoArchiveFetch && serverSyncSeq === 0)) return;
     let active = true;
     void fetchServerArchivedItems(archiveServerUrl, league)
       .then((items) => {
@@ -93,7 +116,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
         if (active) setServerArchivedItems([]);
       });
     return () => { active = false; };
-  }, [archiveServerUrl, league, serverSyncSeq]);
+  }, [archiveServerUrl, league, serverSyncSeq, canAutoArchiveFetch]);
 
   const [serverSyncing, setServerSyncing] = useState(false);
   const [serverSyncError, setServerSyncError] = useState('');
@@ -197,7 +220,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
 
   // Merge long-term hourly history from GET /api/market/history for the selected item & window.
   useEffect(() => {
-    if (!archiveServerUrl || !activeHistoryItemId) return;
+    if (!archiveServerUrl || !activeHistoryItemId || (!canAutoArchiveFetch && serverSyncSeq === 0)) return;
     let active = true;
     setServerSyncing(true);
     setServerSyncError('');
@@ -290,7 +313,19 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
             >
               {loadedIsApplied ? '제작 원가에 적용됨' : '이 시간대를 제작 원가에 적용'}
             </button>
-            <button type="button" className="btn" disabled={!applied} onClick={() => store.setCraftExchange(null)}>
+            <button
+              type="button"
+              className="btn"
+              disabled={!applied || applied.league !== league}
+              title={
+                applied && applied.league !== league
+                  ? `현재 적용된 시간별 시세는 다른 리그(${applied.league}) 기준입니다.`
+                  : !applied
+                    ? '현재 기본 실시간 시세를 사용 중입니다.'
+                    : undefined
+              }
+              onClick={() => store.setCraftExchange(null)}
+            >
               기존 시세 제공자로 복원
             </button>
           </div>
@@ -414,9 +449,16 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
                 <strong className="kpi-value num">{number(historyLast!.priceEx)} 엑잘</strong>
                 <span className="kpi-meta">{historyLast!.provider}</span></div>
               <div className="metric-cell"><span className="kpi-label">기간 변화</span>
-                <strong className={`kpi-value num ${(historyChange ?? 0) >= 0 ? 'jade' : 'crimson'}`}>
-                  {historyChange === null ? '—' : `${historyChange >= 0 ? '+' : ''}${number(historyChange, 1)}%`}
-                </strong><span className="kpi-meta">{historySeries.length}개 관측 · 실제 체결가 아님</span></div>
+                {historySeries.length < 2 ? (
+                  <strong className="kpi-value" style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
+                    관측 1건 (변화 비교 대기)
+                  </strong>
+                ) : (
+                  <strong className={`kpi-value num ${(historyChange ?? 0) >= 0 ? 'jade' : 'crimson'}`}>
+                    {historyChange === null ? '—' : `${historyChange >= 0 ? '+' : ''}${number(historyChange, 1)}%`}
+                  </strong>
+                )}
+                <span className="kpi-meta">{historySeries.length}개 관측 · 실제 체결가 아님</span></div>
             </div>
             <MarketHistoryChart series={historySeries} />
             <div style={{ overflow: 'auto', maxHeight: 220 }}><table className="data-table compact">

@@ -42,6 +42,9 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
   const [spiritPanelOpen, setSpiritPanelOpen] = useState<boolean>(store.displayPrefs?.uiMode === 'expert');
+  useEffect(() => {
+    setSpiritPanelOpen(store.displayPrefs?.uiMode === 'expert');
+  }, [store.displayPrefs?.uiMode]);
   const spiritPanelRef = useRef<HTMLDetailsElement>(null);
   const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot' | 'cheat'>('all');
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
@@ -50,6 +53,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
   const [roomActionBusy, setRoomActionBusy] = useState<boolean>(false);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState<boolean>(false);
+  const [shareSnapshotBusy, setShareSnapshotBusy] = useState<boolean>(false);
   const [hubStarterQuery, setHubStarterQuery] = useState<string>('');
 
   const sharedItems = store.sharedItems ?? [];
@@ -140,22 +144,33 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
   };
 
   const handleShareSnapshot = async () => {
-    if (!store.pob2State || !store.publishSharedItem) return;
-    const pob = store.pob2State;
-    const activeSkill =
-      pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
-    await store.publishSharedItem(
-      'snapshot',
-      pob.buildName || '내 빌드 스냅샷',
-      `${formatClassKo(pob.classId)} · ${formatAscendancyKo(pob.ascendancyId)} Lv.${pob.level}${activeSkill?.nameKo ? ` · ${activeSkill.nameKo}` : ''}`,
-      {
-        pob2State: pob,
-        spiritPlan: fromCharacter('내 빌드', pob, store.pobPrecise?.view),
-        mainSkill: activeSkill?.nameKo ?? '',
-        classId: pob.classId,
-        ascendancyId: pob.ascendancyId,
-      },
-    );
+    if (shareSnapshotBusy || !store.pob2State || !store.publishSharedItem) return;
+    setShareSnapshotBusy(true);
+    try {
+      const pob = store.pob2State;
+      const activeSkill =
+        pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
+      await store.publishSharedItem(
+        'snapshot',
+        pob.buildName || '내 빌드 스냅샷',
+        `${formatClassKo(pob.classId)} · ${formatAscendancyKo(pob.ascendancyId)} Lv.${pob.level}${activeSkill?.nameKo ? ` · ${activeSkill.nameKo}` : ''}`,
+        {
+          pob2State: pob,
+          spiritPlan: fromCharacter('내 빌드', pob, store.pobPrecise?.view),
+          mainSkill: activeSkill?.nameKo ?? '',
+          classId: pob.classId,
+          ascendancyId: pob.ascendancyId,
+        },
+      );
+    } catch (err) {
+      store.pushToast(
+        'crimson',
+        '빌드 스냅샷 공유 실패',
+        err instanceof Error ? err.message : String(err),
+      );
+    } finally {
+      setShareSnapshotBusy(false);
+    }
   };
 
   return (
@@ -448,10 +463,11 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                       <button
                         type="button"
                         className="btn btn-sm"
+                        disabled={shareSnapshotBusy}
                         onClick={() => void handleShareSnapshot()}
                       >
                         <Share2 size={12} />
-                        내 빌드 스냅샷 공유
+                        {shareSnapshotBusy ? '스냅샷 공유 중…' : '내 빌드 스냅샷 공유'}
                       </button>
                     )}
                   </div>

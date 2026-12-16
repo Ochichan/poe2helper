@@ -46,8 +46,23 @@ export function TradeStatSearchResults({
   entries: readonly TradeStatDictionaryEntry[];
   league: string;
 }) {
+  const [openError, setOpenError] = useState<string | null>(null);
+
+  const handleOpenTrade = async (url: string) => {
+    setOpenError(null);
+    const res = await openAllowedExternalUrl(url);
+    if (!res.ok) {
+      setOpenError(res.error ?? '거래소 페이지를 열지 못했습니다. 허용된 공식 거래소 주소인지 확인해 주세요.');
+    }
+  };
+
   return (
     <div className="flat-list" aria-label="거래 옵션 검색 결과">
+      {openError && (
+        <p className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ margin: '0 0 8px', fontSize: 12.5 }}>
+          {openError}
+        </p>
+      )}
       {entries.map((entry) => (
         <div className="flat-list-row" key={entry.id}>
           <div style={{ minWidth: 0 }}>
@@ -68,7 +83,7 @@ export function TradeStatSearchResults({
                   rel="noopener noreferrer"
                   onClick={(e) => {
                     e.preventDefault();
-                    void openAllowedExternalUrl(statTradeUrl(league, entry.id, true));
+                    void handleOpenTrade(statTradeUrl(league, entry.id, true));
                   }}
                 >
                   카카오 검색
@@ -80,7 +95,7 @@ export function TradeStatSearchResults({
                   rel="noopener noreferrer"
                   onClick={(e) => {
                     e.preventDefault();
-                    void openAllowedExternalUrl(statTradeUrl(league, entry.id, false));
+                    void handleOpenTrade(statTradeUrl(league, entry.id, false));
                   }}
                 >
                   글로벌 검색

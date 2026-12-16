@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { NumericInput } from './NumericInput';
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import type { TradeWeightObjective } from '../engine/buildTradeEngine';
 import {
@@ -52,6 +53,10 @@ export interface TradeLiveRankerProps {
   objective?: TradeWeightObjective;
   maxExaltPrice?: number;
   realm?: Trade2Realm;
+  onSlotChange?: (slot: GearSlotId) => void;
+  onObjectiveChange?: (objective: TradeWeightObjective) => void;
+  onMaxExaltChange?: (maxExalt: number) => void;
+  onRealmChange?: (realm: Trade2Realm) => void;
 }
 
 const SLOTS: readonly GearSlotId[] = [
@@ -73,6 +78,10 @@ export function TradeLiveRanker({
   objective: controlledObjective,
   maxExaltPrice: controlledMaxExalt,
   realm: controlledRealm,
+  onSlotChange,
+  onObjectiveChange,
+  onMaxExaltChange,
+  onRealmChange,
 }: TradeLiveRankerProps) {
   const [slotId, setSlotId] = useState<GearSlotId>(controlledSlotId ?? 'weapon');
   const [objective, setObjective] = useState<TradeWeightObjective>(controlledObjective ?? 'balanced');
@@ -472,8 +481,8 @@ export function TradeLiveRanker({
           {(
             [
               { id: 'balanced', label: '종합' },
-              { id: 'dps', label: 'DPS 우선' },
-              { id: 'ehp', label: 'EHP 우선' },
+              { id: 'dps', label: '화력 우선' },
+              { id: 'ehp', label: '생존 우선' },
             ] as const
           ).map((opt) => (
             <button
@@ -481,7 +490,10 @@ export function TradeLiveRanker({
               type="button"
               className={`segmented-btn ${objective === opt.id ? 'active' : ''}`}
               style={{ padding: '3px 9px', fontSize: 12 }}
-              onClick={() => setObjective(opt.id)}
+              onClick={() => {
+                setObjective(opt.id);
+                onObjectiveChange?.(opt.id);
+              }}
             >
               {opt.label}
             </button>
@@ -497,7 +509,11 @@ export function TradeLiveRanker({
               className="select"
               aria-label="라이브 랭커 대상 부위"
               value={slotId}
-              onChange={(e) => setSlotId(e.target.value as GearSlotId)}
+              onChange={(e) => {
+                const next = e.target.value as GearSlotId;
+                setSlotId(next);
+                onSlotChange?.(next);
+              }}
             >
               {SLOTS.map((sid) => (
                 <option key={sid} value={sid}>
@@ -508,13 +524,22 @@ export function TradeLiveRanker({
           </label>
           <label className="calc-field">
             최대 가격
-            <div style={{ display: 'flex', gap: 5 }}><input
-              type="number"
+            <div style={{ display: 'flex', gap: 5 }}><NumericInput
               min={0}
+              allowEmpty
+              emptyFallback={0}
               className="input num"
               aria-label="라이브 랭커 최대 예산"
-              value={maxExalt || ''}
-              onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
+              value={maxExalt > 0 ? maxExalt : null}
+              onChangeValue={(v) => {
+                setMaxExalt(v);
+                if (priceCurrency === 'exalted') onMaxExaltChange?.(v);
+              }}
+              onChangeNullable={(v) => {
+                const next = v ?? 0;
+                setMaxExalt(next);
+                if (priceCurrency === 'exalted') onMaxExaltChange?.(next);
+              }}
             /><select className="select" aria-label="라이브 랭커 가격 화폐" value={priceCurrency}
               onChange={(e) => setPriceCurrency(e.target.value as 'exalted' | 'divine')}>
               <option value="exalted">엑잘</option><option value="divine">디바인</option>
@@ -526,7 +551,11 @@ export function TradeLiveRanker({
               className="select"
               aria-label="라이브 랭커 거래소 서버"
               value={realm}
-              onChange={(e) => setRealm(e.target.value as Trade2Realm)}
+              onChange={(e) => {
+                const next = e.target.value as Trade2Realm;
+                setRealm(next);
+                onRealmChange?.(next);
+              }}
             >
               <option value="kakao">카카오 (한글)</option>
               <option value="global">글로벌 (영문)</option>
@@ -585,18 +614,17 @@ export function TradeLiveRanker({
                         {fmtSigned(row.ehpGainPct)}%
                       </td>
                       <td className="right">
-                        <input
-                          type="number"
-                          step="0.1"
+                        <NumericInput
                           min={0}
+                          emptyFallback={0}
                           className="input num"
                           style={{ width: 68, padding: '2px 6px', fontSize: 12, textAlign: 'right' }}
                           aria-label={`${row.labelKo} 가중값`}
                           value={row.weight}
-                          onChange={(e) =>
+                          onChangeValue={(weight) =>
                             setCustomWeights((prev) => ({
                               ...prev,
-                              [row.id]: { enabled: row.enabled, weight: Math.max(0, Number(e.target.value) || 0) },
+                              [row.id]: { enabled: row.enabled, weight },
                             }))
                           }
                         />
@@ -614,6 +642,11 @@ export function TradeLiveRanker({
             type="button"
             className={`btn btn-sm ${store.isDesktop ? 'btn-primary' : ''}`}
             disabled={searching || rateLimit.inCooldown}
+            title={
+              !store.isDesktop
+                ? '실시간 공식 거래소 자동 조회는 데스크톱 앱 전용입니다. 웹에서는 옆의 [공홈 가중합 검색 열기]를 이용해 주세요.'
+                : undefined
+            }
             onClick={() => void handleSearchAndRank()}
           >
             {searching ? (
@@ -626,7 +659,7 @@ export function TradeLiveRanker({
               </>
             ) : (
               <>
-                <Search size={13} /> 실제 매물 검색 &amp; PoB2 실측 순위
+                <Search size={13} /> 실제 매물 검색 &amp; PoB2 실측 순위{!store.isDesktop ? ' (데스크톱 전용)' : ''}
               </>
             )}
           </button>
@@ -675,8 +708,8 @@ export function TradeLiveRanker({
             <strong>바꾸고 싶은 부위와 예산만 고르고 검색해 보세요</strong>
             <span>
               {store.isDesktop
-                ? <>위 <strong>실제 매물 검색 &amp; 실측 순위</strong> 버튼을 누르면 내 캐릭터에 직접 끼워 봤을 때 가장 효율이 좋은 거래소 매물을 순서대로 보여줍니다.</>
-                : <>웹 브라우저에서는 공식 거래소 보안 정책으로 실시간 자동 조회가 제한됩니다. 위 <strong>공식 거래소 바로 열기</strong> 버튼으로 검색한 뒤 마음에 드는 매물을 Ctrl+C로 복사해 장바구니에 담아 비교해 보세요.</>}
+                ? <>위 <strong>실제 매물 검색 &amp; PoB2 실측 순위</strong> 버튼을 누르면 내 캐릭터에 직접 끼워 봤을 때 가장 효율이 좋은 거래소 매물을 순서대로 보여줍니다.</>
+                : <>웹 브라우저에서는 공식 거래소 보안 정책으로 실시간 자동 조회가 제한됩니다. 위 <strong>공홈 가중합 검색 열기</strong> 버튼으로 검색한 뒤 마음에 드는 매물을 Ctrl+C로 복사해 장바구니에 담아 비교해 보세요.</>}
             </span>
           </div>
         )}
@@ -727,7 +760,7 @@ export function TradeLiveRanker({
                     </td>
                     <td className="right num nowrap">
                       {cand.listing.priceEx !== null
-                        ? `${cand.listing.priceEx.toLocaleString()} Ex`
+                        ? `${cand.listing.priceEx.toLocaleString()} 엑잘`
                         : `${cand.listing.priceAmount} ${cand.listing.priceCurrency}`}
                     </td>
                     <td className="right num nowrap" style={{ color: cand.dpsDeltaPct >= 0 ? 'var(--gold-bright)' : 'var(--crimson)' }}>
@@ -755,10 +788,10 @@ export function TradeLiveRanker({
                         <button
                           type="button"
                           className="btn btn-sm"
-                          title="공식 거래소 검색 페이지 열기"
+                          title="현재 조건의 공식 가중합 거래소 검색 페이지 열기 (개별 매물 거래는 옆 귓속말 복사 이용)"
                           onClick={() => void openAllowedExternalUrl(browserUrl)}
                         >
-                          <ExternalLink size={12} /> 거래소
+                          <ExternalLink size={12} /> 가중합 거래소 열기
                         </button>
                         <button
                           type="button"

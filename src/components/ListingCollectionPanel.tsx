@@ -11,6 +11,7 @@ interface ListingCollectionPanelProps {
   store: AppStore;
   stagingRawText: string;
   stagingSlotId: GearSlotId | null;
+  stagingUnavailableReason?: string;
   budgetEx: number;
   objective: TradeWeightObjective;
   onStaged(): void;
@@ -36,11 +37,20 @@ export function buildListingComparisonPrompt(
   objective: TradeWeightObjective,
   minEleResPct: string,
   divineRate?: number | null,
+  constraints?: { minChaosResPct?: number | null; requireSpiritNonNegative?: boolean },
 ): string {
   const floor = Number(minEleResPct);
   const hasFloor = minEleResPct.trim() !== '' && Number.isFinite(floor);
+  const chaos = constraints?.minChaosResPct;
+  const hasChaos = typeof chaos === 'number' && Number.isFinite(chaos);
+  const spirit =
+    constraints?.requireSpiritNonNegative === true
+      ? ' · 정신력 여유 필수'
+      : constraints?.requireSpiritNonNegative === false
+        ? ' · 정신력 초과 허용'
+        : '';
   const rate = divineRate && Number.isFinite(divineRate) && divineRate > 0 ? ` · 환율 1 Div = ${divineRate} Ex` : '';
-  return `[저장 매물 조합] 예산 ${budgetEx} Ex · 목표 ${objective}${hasFloor ? ` · 최소 원소 저항 ${floor}%` : ''}${rate}`;
+  return `[저장 매물 조합] 예산 ${budgetEx} Ex · 목표 ${objective}${hasFloor ? ` · 최소 원소 저항 ${floor}%` : ''}${hasChaos ? ` · 최소 카오스 저항 ${chaos}%` : ''}${spirit}${rate}`;
 }
 
 export function parseBulkListingDraft(
@@ -118,6 +128,7 @@ export function ListingCollectionPanel({
   store,
   stagingRawText,
   stagingSlotId,
+  stagingUnavailableReason,
   budgetEx,
   objective,
   onStaged,
@@ -287,8 +298,13 @@ export function ListingCollectionPanel({
             type="button"
             className="btn btn-primary"
             onClick={handleStage}
-            disabled={!stagingSlotId || !stagingRawText.trim()}
-            title={!stagingSlotId || !stagingRawText.trim() ? '먼저 위 비교 입력창에 아이템 원문을 붙여넣어 주세요.' : undefined}
+            disabled={Boolean(stagingUnavailableReason) || !stagingSlotId || !stagingRawText.trim()}
+            title={
+              stagingUnavailableReason ??
+              (!stagingSlotId || !stagingRawText.trim()
+                ? '먼저 위 비교 입력창에 아이템 원문을 붙여넣어 주세요.'
+                : undefined)
+            }
           >
             현재 매물 비교함에 추가
           </button>
@@ -421,29 +437,50 @@ export function ListingCollectionPanel({
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
-          <label className="calc-field" style={{ width: 170 }}>
-            최소 원소 저항 (선택)
-            <input
-              className="input num"
-              type="number"
-              aria-label="조합 최소 원소 저항"
-              placeholder="예: 75"
-              value={minEleResPct}
-              onChange={(event) => setMinEleResPct(event.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn-jade"
-            disabled={store.listingCandidates.length === 0}
-            title={store.listingCandidates.length === 0 ? '비교함에 매물을 1개 이상 추가한 뒤 조합 비교를 실행할 수 있습니다.' : undefined}
-            onClick={handleOptimize}
-          >
-            <Sparkles size={13} />
-            AI로 {store.listingCandidates.length}개 조합 비교 · {budgetEx} 엑잘 · {OBJECTIVE_LABELS[objective]}
-          </button>
-        </div>
+        {(() => {
+          const listingCompareDesktopOnly =
+            store.pob2Report?.calculation.completeDpsAvailable === false &&
+            !store.pobPrecise?.view.available;
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
+              <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
+                <label className="calc-field" style={{ width: 170 }}>
+                  최소 원소 저항 (선택)
+                  <input
+                    className="input num"
+                    type="number"
+                    aria-label="조합 최소 원소 저항"
+                    placeholder="예: 75"
+                    value={minEleResPct}
+                    onChange={(event) => setMinEleResPct(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-jade"
+                  disabled={listingCompareDesktopOnly || store.listingCandidates.length === 0}
+                  title={
+                    listingCompareDesktopOnly
+                      ? '1.0 조합 정밀 비교는 데스크톱 PoB2 앱에서만 실행할 수 있습니다.'
+                      : store.listingCandidates.length === 0
+                        ? '비교함에 매물을 1개 이상 추가한 뒤 조합 비교를 실행할 수 있습니다.'
+                        : undefined
+                  }
+                  onClick={handleOptimize}
+                >
+                  <Sparkles size={13} />
+                  AI로 {store.listingCandidates.length}개 조합 비교 · {budgetEx} 엑잘 · {OBJECTIVE_LABELS[objective]}
+                  {listingCompareDesktopOnly ? ' (데스크톱 전용)' : ''}
+                </button>
+              </div>
+              {listingCompareDesktopOnly && (
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  1.0 다중 매물 조합 시뮬레이션은 데스크톱 PoB2 엔진에서 지원됩니다. 웹에서는 위 [장비 쇼핑]이나 [공홈 가중합 검색 열기]를 이용해 주세요.
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </section>
   );

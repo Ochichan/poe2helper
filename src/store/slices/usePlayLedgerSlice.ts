@@ -7,7 +7,8 @@ import { INITIAL_LAUNCH_CHECKLIST, type LaunchChecklistItem } from '../../data/s
 import { INITIAL_TRADE_PRESETS } from '../../data/tradeData';
 import { matchCheatSheetForZone } from '../../engine/cheatsheetEngine';
 import { correctCampaignSplit } from '../../engine/clientLogParser';
-import { deleteMapRunFromVault, loadMapRunsFromVault } from '../../engine/mapRunAnalytics';
+import { deleteMapRunFromVault, loadMapRunsFromVault, saveMapRunsToVault } from '../../engine/mapRunAnalytics';
+import { getLocalVault } from '../../services/localVaultDb';
 import { commanderEndsAtMs, normalizeCommanders, settleCommanders } from '../../engine/telemetryEngine';
 import { createTradeLedgerEntry, toggleTradeLedgerEntryStatus } from '../../engine/tradeLedgerEngine';
 import { CHEAT_NOTE_MAX, type BuildTag } from '../../types/cheatsheet';
@@ -36,6 +37,8 @@ import {
 export interface UsePlayLedgerSliceParams {
   saved: Partial<DatasetPayload>;
   currentZone: string;
+  isDemoDataActive: boolean;
+  isDemoDataActiveRef: React.MutableRefObject<boolean>;
   logCharacterRef: React.MutableRefObject<string>;
   selectedLeagueRef: React.MutableRefObject<string>;
   marketRatesRef: React.MutableRefObject<MarketRatesPayload>;
@@ -45,6 +48,8 @@ export interface UsePlayLedgerSliceParams {
 export function usePlayLedgerSlice({
   saved,
   currentZone,
+  isDemoDataActive,
+  isDemoDataActiveRef,
   logCharacterRef,
   selectedLeagueRef,
   marketRatesRef,
@@ -123,16 +128,32 @@ export function usePlayLedgerSlice({
   mapRunPlanRef.current = mapRunPlan;
   const buildProfileRef = useRef(buildProfile);
   buildProfileRef.current = buildProfile;
+  const vaultBootDoneRef = useRef(false);
+  const cloudReplacedMapRunsRef = useRef(false);
+  const mapRunsMutatedRef = useRef(false);
+  const deletedMapRunIdsRef = useRef<Set<string>>(new Set());
+
+  const replaceMapRunsFromCloud = useCallback((runs: MapRunRecord[]) => {
+    cloudReplacedMapRunsRef.current = true;
+    mapRunsMutatedRef.current = true;
+    deletedMapRunIdsRef.current.clear();
+    setMapRuns(runs);
+  }, []);
 
   // Hydrate map runs saved in IndexedDB vault on boot (merges with localStorage without losing newer runs).
   useEffect(() => {
     let cancelled = false;
     void loadMapRunsFromVault()
       .then((vaultRuns) => {
-        if (cancelled || vaultRuns.length === 0) return;
+        vaultBootDoneRef.current = true;
+        if (cancelled || cloudReplacedMapRunsRef.current || isDemoDataActiveRef.current || vaultRuns.length === 0) {
+          return;
+        }
         setMapRuns((prev) => {
           const byId = new Map<string, MapRunRecord>();
-          for (const run of vaultRuns) byId.set(run.id, run);
+          for (const run of vaultRuns) {
+            if (!deletedMapRunIdsRef.current.has(run.id)) byId.set(run.id, run);
+          }
           for (const run of prev) byId.set(run.id, run);
           return [...byId.values()].sort(
             (a, b) => (Date.parse(b.endedAt || b.startedAt || '') || 0) - (Date.parse(a.endedAt || a.startedAt || '') || 0),
@@ -140,12 +161,49 @@ export function usePlayLedgerSlice({
         });
       })
       .catch(() => {
+        vaultBootDoneRef.current = true;
         // IndexedDB unavailable (private mode/SSR): keep localStorage runs.
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isDemoDataActiveRef]);
+
+  // Persist non-demo mapRuns directly to IndexedDB and reconcile deleted / profile-switched entries.
+  useEffect(() => {
+    if (isDemoDataActive || isDemoDataActiveRef.current) return;
+    if (!vaultBootDoneRef.current && !cloudReplacedMapRunsRef.current && !mapRunsMutatedRef.current && mapRuns.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const vault = getLocalVault();
+        if (mapRuns.length === 0) {
+          if (vaultBootDoneRef.current || cloudReplacedMapRunsRef.current || mapRunsMutatedRef.current) {
+            await vault.clear('map_runs');
+          }
+          return;
+        }
+        const existing = await vault.getAll<MapRunRecord>('map_runs');
+        if (cancelled) return;
+        const currentIds = new Set(mapRuns.map((run) => run.id));
+        const shouldPruneMissing = vaultBootDoneRef.current || cloudReplacedMapRunsRef.current;
+        for (const entry of existing) {
+          if (!currentIds.has(entry.key) && (shouldPruneMissing || deletedMapRunIdsRef.current.has(entry.key))) {
+            await vault.delete('map_runs', entry.key);
+          }
+        }
+        if (cancelled) return;
+        await saveMapRunsToVault(mapRuns);
+      } catch {
+        // IndexedDB unavailable: localStorage still persists mapRuns.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mapRuns, isDemoDataActive, isDemoDataActiveRef]);
 
   // Renderers read clock via services/clock; state updates only on completion.
   useEffect(() => {
@@ -321,6 +379,7 @@ export function usePlayLedgerSlice({
     if (typeof safePatch.deaths === 'number') {
       safePatch.deaths = Number.isFinite(safePatch.deaths) ? Math.max(0, Math.round(safePatch.deaths)) : 0;
     }
+    mapRunsMutatedRef.current = true;
     setMapRuns((previous) => previous.map((run) => (run.id === runId ? { ...run, ...safePatch, id: run.id } : run)));
   }, []);
 
@@ -345,6 +404,7 @@ export function usePlayLedgerSlice({
         strategyTags: [...mapRunPlanRef.current.strategyTags],
         note: mapRunPlanRef.current.note,
       };
+      mapRunsMutatedRef.current = true;
       setMapRuns((previous) => [run, ...previous]);
       return run.id;
     },
@@ -352,6 +412,8 @@ export function usePlayLedgerSlice({
   );
 
   const deleteMapRun = useCallback((runId: string) => {
+    deletedMapRunIdsRef.current.add(runId);
+    mapRunsMutatedRef.current = true;
     setMapRuns((previous) => previous.filter((run) => run.id !== runId));
     void deleteMapRunFromVault(runId).catch(() => undefined);
   }, []);
@@ -465,6 +527,7 @@ export function usePlayLedgerSlice({
     correctCampaignSessionSplit,
     mapRuns,
     setMapRuns,
+    replaceMapRunsFromCloud,
     mapRunPlan,
     setMapRunPlan,
     mapRunPlanRef,

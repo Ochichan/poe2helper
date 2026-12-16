@@ -3,7 +3,11 @@ import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 
 const POBB_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,48}$/;
 const SHARE_ID_RE = /^[A-Za-z0-9_-]{4,32}$/;
+const POB_SHORT_ID_RE = /^[A-Za-z0-9_-]{3,32}$/;
 const RENTRY_SLUG_RE = /^[A-Za-z0-9_-]{2,64}$/;
+const GIST_USER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+const GIST_HEX_RE = /^[a-f0-9]{16,40}$/i;
+const GIST_RAW_FILE_RE = /\.(?:build|xml|filter|pob|wlp2|txt)$/i;
 
 const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'poeplanner.com',
@@ -40,18 +44,32 @@ const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'poe2.inven.co.kr',
   'dcinside.com',
   'gall.dcinside.com',
+  'mini.dcinside.com',
   'fmkorea.com',
   'ruliweb.com',
   'bbs.ruliweb.com',
   'cafe.naver.com',
   'blog.naver.com',
+  'game.naver.com',
   'youtube.com',
   'youtu.be',
   'twitch.tv',
+  'clips.twitch.tv',
   'chzzk.naver.com',
   'sooplive.co.kr',
+  'ch.sooplive.co.kr',
+  'vod.sooplive.co.kr',
+  'play.sooplive.co.kr',
   'discord.com',
   'discord.gg',
+  'cdn.discordapp.com',
+  'media.discordapp.net',
+  'docs.google.com',
+  'notion.so',
+  'notion.site',
+  'trello.com',
+  'poe2.re',
+  'poe.game.daum.net',
   'pathofexile.com',
   'pathofexile2.com',
   'poe.kakaogames.com',
@@ -64,8 +82,9 @@ const EXTERNAL_NON_SHARE_HOSTS = new Set([
 ]);
 
 /**
- * Normalizes a `pobb.in` share URL into its canonical HTTPS `/raw` endpoint.
- * Tolerates `www.`, `http://`, tracking queries, `#hash`, `/pob`, `/xml`, and `.` in usernames.
+ * Strictly normalizes a canonical HTTPS (or bare) `pobb.in` share URL into its `/raw` endpoint.
+ * Accepts `www.`, `/raw`, `/pob`, `/xml`, and `.` in usernames; rejects `http://`, queries, fragments,
+ * and path traversal. (Use `normalizeDirectRawBuildUrl` to tolerate `http://`, tracking queries, and `#hash`.)
  */
 export function normalizePobbInRawUrl(input: string): string | null {
   const trimmed = input.trim();
@@ -163,7 +182,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     // https://poe.ninja/poe2/pob/<id> or /poe2/pob/raw/<id> or /pob/<id>
     if (parts[0].toLowerCase() === 'poe2' && parts[1]?.toLowerCase() === 'pob' && parts.length >= 3) {
       const id = parts[2].toLowerCase() === 'raw' ? parts[3] : parts[2];
-      if (id && SHARE_ID_RE.test(id)) {
+      if (id && POB_SHORT_ID_RE.test(id)) {
         return {
           rawUrl: `https://poe.ninja/poe2/pob/raw/${id}`,
           fallbackUrl: `https://poe.ninja/poe2/pob/${id}`,
@@ -173,7 +192,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     }
     if (parts[0].toLowerCase() === 'pob' && parts.length >= 2) {
       const id = parts[1].toLowerCase() === 'raw' ? parts[2] : parts[1];
-      if (id && SHARE_ID_RE.test(id)) {
+      if (id && POB_SHORT_ID_RE.test(id)) {
         return {
           rawUrl: `https://poe.ninja/pob/raw/${id}`,
           fallbackUrl: `https://poe.ninja/pob/${id}`,
@@ -185,7 +204,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
 
   if (host === 'poe2.ninja' && parts[0].toLowerCase() === 'pob' && parts.length >= 2) {
     const id = parts[1].toLowerCase() === 'raw' ? parts[2] : parts[1];
-    if (id && SHARE_ID_RE.test(id)) {
+    if (id && POB_SHORT_ID_RE.test(id)) {
       return {
         rawUrl: `https://poe.ninja/poe2/pob/raw/${id}`,
         fallbackUrl: `https://poe2.ninja/pob/${id}`,
@@ -250,7 +269,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
           : parts.length === 2 && /^(?:raw|pob|xml)$/i.test(parts[1])
             ? parts[0]
             : null;
-    if (id && SHARE_ID_RE.test(id)) {
+    if (id && POB_SHORT_ID_RE.test(id)) {
       return {
         rawUrl: `https://pob.gg/${id}/raw`,
         fallbackUrl: `https://pob.gg/${id}`,
@@ -259,7 +278,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     }
   }
 
-  if (host === 'pob.party' && parts.length === 2 && /^(?:share|raw)$/i.test(parts[0]) && SHARE_ID_RE.test(parts[1])) {
+  if (host === 'pob.party' && parts.length === 2 && /^(?:share|raw)$/i.test(parts[0]) && POB_SHORT_ID_RE.test(parts[1])) {
     return {
       rawUrl: `https://pob.party/raw/${parts[1]}`,
       fallbackUrl: `https://pob.party/share/${parts[1]}`,
@@ -276,8 +295,8 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
 
   if (
     host === 'pob.cool' &&
-    ((parts.length === 1 && SHARE_ID_RE.test(parts[0])) ||
-      (parts.length === 2 && /^(?:poe2|raw|pob)$/i.test(parts[0]) && SHARE_ID_RE.test(parts[1])))
+    ((parts.length === 1 && POB_SHORT_ID_RE.test(parts[0])) ||
+      (parts.length === 2 && /^(?:poe2|raw|pob)$/i.test(parts[0]) && POB_SHORT_ID_RE.test(parts[1])))
   ) {
     return {
       rawUrl: `https://pob.cool/${parts.join('/')}`,
@@ -285,17 +304,16 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     };
   }
 
-  // Auto-convert gist.github.com/<user>/<gist_id> (or /<id>/raw) to gist.githubusercontent.com raw
+  // Auto-convert gist.github.com/<user>/<gist_id> (or /<id>/raw/...) to gist.githubusercontent.com raw
   if (
     host === 'gist.github.com' &&
     parts.length >= 2 &&
-    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(parts[0]) &&
-    /^[a-f0-9]{16,40}$/i.test(parts[1]) &&
+    GIST_USER_RE.test(parts[0]) &&
+    GIST_HEX_RE.test(parts[1]) &&
     (parts.length === 2 ||
       (parts.length === 3 && parts[2].toLowerCase() === 'raw') ||
-      (parts.length >= 4 &&
-        parts[2].toLowerCase() === 'raw' &&
-        /\.(?:build|xml|filter|pob|wlp2)$/i.test(parts[parts.length - 1])))
+      (parts.length === 4 && parts[2].toLowerCase() === 'raw' && GIST_HEX_RE.test(parts[3])) ||
+      (parts.length >= 4 && parts[2].toLowerCase() === 'raw' && GIST_RAW_FILE_RE.test(parts[parts.length - 1])))
   ) {
     const rawSuffix =
       parts.length >= 3 && parts[2].toLowerCase() === 'raw' ? parts.slice(2).join('/') : 'raw';
@@ -308,10 +326,12 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
   if (
     host === 'gist.githubusercontent.com' &&
     parts.length >= 3 &&
-    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(parts[0]) &&
-    /^[a-f0-9]{16,40}$/i.test(parts[1]) &&
+    GIST_USER_RE.test(parts[0]) &&
+    GIST_HEX_RE.test(parts[1]) &&
     parts[2].toLowerCase() === 'raw' &&
-    (parts.length === 3 || /\.(?:build|xml|filter|pob|wlp2)$/i.test(parts[parts.length - 1]))
+    (parts.length === 3 ||
+      (parts.length === 4 && GIST_HEX_RE.test(parts[3])) ||
+      GIST_RAW_FILE_RE.test(parts[parts.length - 1]))
   ) {
     return {
       rawUrl: `https://gist.githubusercontent.com/${parts.join('/')}`,
@@ -347,7 +367,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
 }
 
 /** Extracts an embedded PoB2 base64 code or XML from an HTML page returned by PoB-sharing hosts. */
-function extractCodeFromFetchedPayload(body: string): string {
+export function extractCodeFromFetchedPayload(body: string): string {
   const trimmed = body.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return '';
   if (/^(?:<PathOfBuilding|<\?xml|WLP2:|\{)/i.test(trimmed)) return trimmed;
@@ -359,7 +379,7 @@ function extractCodeFromFetchedPayload(body: string): string {
     const inner = textareaMatch[1].trim();
     if (/^[A-Za-z0-9+/_=\s-]{48,}$/.test(inner)) return inner.replace(/\s+/g, '');
   }
-  const pobToken = /\b((?:eJ|eN|eF|eA)[A-Za-z0-9+/_-]{60,}={0,2})\b/.exec(trimmed);
+  const pobToken = /(?<![A-Za-z0-9+/_=-])((?:eJ|eN|eF|eA)[A-Za-z0-9+/_-]{60,}={0,2})(?![A-Za-z0-9+/_=-])/.exec(trimmed);
   if (pobToken?.[1]) return pobToken[1];
   return trimmed;
 }
@@ -399,7 +419,11 @@ export function parsePublicShareUrl(input: string, fallbackServerUrl?: string): 
     return null;
   }
   const normalizedHost = parsed.hostname.toLowerCase().replace(/^(?:www|m|old)\./, '');
-  if (EXTERNAL_NON_SHARE_HOSTS.has(normalizedHost) || normalizedHost.endsWith('.tistory.com')) {
+  if (
+    EXTERNAL_NON_SHARE_HOSTS.has(normalizedHost) ||
+    normalizedHost.endsWith('.tistory.com') ||
+    normalizedHost.endsWith('.notion.site')
+  ) {
     return null;
   }
   const parts = parsed.pathname.split('/').filter(Boolean);
@@ -423,10 +447,14 @@ export async function resolveBuildImportInput(
   rawInput: string,
   serverUrl?: string,
   authToken?: string,
+  signal?: AbortSignal,
 ): Promise<ResolvedBuildImport> {
   const trimmed = rawInput.trim();
   if (!trimmed) {
     return { ok: false, error: '불러올 빌드 코드나 URL을 입력해 주세요.' };
+  }
+  if (signal?.aborted) {
+    return { ok: false, error: '가져오기를 취소했습니다.' };
   }
 
   const directTarget = normalizeDirectRawBuildUrl(trimmed);
@@ -435,6 +463,9 @@ export async function resolveBuildImportInput(
       if (isTauriRuntime()) {
         try {
           const resp = await fetchOfficialTradeApi(directTarget.rawUrl, 'GET');
+          if (signal?.aborted) {
+            return { ok: false, error: '가져오기를 취소했습니다.' };
+          }
           if (resp.status >= 200 && resp.status < 300 && resp.body.trim().length > 10) {
             return { ok: true, codeText: extractCodeFromFetchedPayload(resp.body), sourceLabel: directTarget.sourceLabel };
           }
@@ -458,16 +489,20 @@ export async function resolveBuildImportInput(
         };
       }
       try {
-        const resp = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent(directTarget.rawUrl)}`);
+        const resp = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent(directTarget.rawUrl)}`, { signal });
         const json = (await resp.json().catch(() => ({}))) as { code?: string; error?: string };
         if (!resp.ok || !json.code) {
+          const serverReason = typeof json.error === 'string' && json.error.trim() ? ` (${json.error.trim()})` : '';
           return {
             ok: false,
-            error: 'pobb.in 링크를 서버에서 가져오지 못했습니다. 데스크톱 앱을 쓰거나 pobb.in에서 코드를 복사해 붙여넣어 주세요.',
+            error: `pobb.in 링크를 서버에서 가져오지 못했습니다${serverReason}. 데스크톱 앱을 쓰거나 pobb.in에서 코드를 복사해 붙여넣어 주세요.`,
           };
         }
         return { ok: true, codeText: extractCodeFromFetchedPayload(json.code), sourceLabel: directTarget.sourceLabel };
       } catch {
+        if (signal?.aborted) {
+          return { ok: false, error: '가져오기를 취소했습니다.' };
+        }
         return {
           ok: false,
           error: 'pobb.in 링크를 직접 가져올 수 없습니다. 데스크톱 앱을 쓰거나 pobb.in에서 코드를 복사해 붙여넣어 주세요.',
@@ -480,13 +515,19 @@ export async function resolveBuildImportInput(
     let lastError = `${directTarget.sourceLabel}에서 빌드 코드를 가져오지 못했습니다.`;
     let requiresAuth = false;
     for (const candidateUrl of tryUrls) {
+      if (signal?.aborted) {
+        return { ok: false, error: '가져오기를 취소했습니다.' };
+      }
       try {
-        const payload = await fetchGuidePage(candidateUrl, serverUrl, authToken);
+        const payload = await fetchGuidePage(candidateUrl, serverUrl, authToken, signal);
         const extracted = extractCodeFromFetchedPayload(payload);
         if (extracted.length > 10) {
           return { ok: true, codeText: extracted, sourceLabel: directTarget.sourceLabel };
         }
       } catch (err) {
+        if (signal?.aborted) {
+          return { ok: false, error: '가져오기를 취소했습니다.' };
+        }
         if (isGuideAuthRequiredError(err)) requiresAuth = true;
         lastError = err instanceof Error ? err.message : lastError;
       }
@@ -499,6 +540,7 @@ export async function resolveBuildImportInput(
     try {
       const resp = await fetch(
         `${shareTarget.origin}/api/share/${encodeURIComponent(shareTarget.shareId)}`,
+        { signal },
       );
       const json = (await resp.json().catch(() => ({}))) as {
         share?: { kind?: string; payload?: { code?: string; pob2Code?: string } };
@@ -513,6 +555,9 @@ export async function resolveBuildImportInput(
       }
       return { ok: true, codeText: code.trim(), sourceLabel: '단축 공유 링크' };
     } catch {
+      if (signal?.aborted) {
+        return { ok: false, error: '가져오기를 취소했습니다.' };
+      }
       return { ok: false, error: '공유 서버에 연결하지 못했습니다. 서버 주소와 링크를 확인해 주세요.' };
     }
   }

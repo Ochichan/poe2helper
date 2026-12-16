@@ -6,6 +6,7 @@ import { POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2TreeNode } from '../types/pob2';
+import { isImeComposing } from '../utils/ime';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
@@ -121,6 +122,7 @@ export function CommandPalette({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeOptionRef = useRef<HTMLButtonElement | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   useDismiss(open, onClose, null);
   useModalFocus(open, dialogRef, { initialFocusRef: inputRef });
@@ -129,6 +131,7 @@ export function CommandPalette({
     if (!open) return;
     setQuery('');
     setCursor(0);
+    lastPointerRef.current = null;
   }, [open]);
 
   useEffect(() => {
@@ -388,7 +391,9 @@ export function CommandPalette({
         subtitleKo: '직전 빌드 변경을 되돌립니다',
         keywords: 'undo 실행 취소 되돌리기',
         run: () => {
-          store.undoPob2Build();
+          if (!store.undoPob2Build()) {
+            store.pushToast('gold', '되돌릴 기록이 없습니다', '현재 세션에 실행 취소할 빌드 변경 기록이 없습니다.');
+          }
         },
       },
       {
@@ -398,7 +403,9 @@ export function CommandPalette({
         subtitleKo: '되돌린 빌드 변경을 다시 적용합니다',
         keywords: 'redo 다시 실행',
         run: () => {
-          store.redoPob2Build();
+          if (!store.redoPob2Build()) {
+            store.pushToast('gold', '다시 실행할 기록이 없습니다', '실행 취소해 둔 빌드 변경 기록이 없습니다.');
+          }
         },
       },
       {
@@ -449,6 +456,7 @@ export function CommandPalette({
         subtitleKo: preset.taglineKo,
         keywords: `${preset.nameKo} ${preset.classId} ${preset.ascendancyId} ${preset.taglineKo}`,
         run: () => {
+          if (store.isDemoDataActive) store.clearDemoData();
           store.applyBuildPreset(preset.id);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
@@ -466,6 +474,11 @@ export function CommandPalette({
         run: () => {
           store.setBuildSubTab('gear');
           store.setActiveView('build');
+          store.pushToast(
+            'gold',
+            `고유 아이템 안내 · ${u.nameKo}`,
+            `${u.baseTypeKo} · ${u.summaryKo} (장비 탭 우측 [고유]에서 "${u.nameKo}" 검색 후 장착 가능)`,
+          );
         },
       });
     }
@@ -557,7 +570,7 @@ export function CommandPalette({
           flexDirection: 'column',
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+          if (e.key === 'Escape' && !isImeComposing(e)) {
             e.preventDefault();
             onClose();
             return;
@@ -608,7 +621,7 @@ export function CommandPalette({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+              if (e.key === 'Enter' && !isImeComposing(e)) {
                 e.preventDefault();
                 execute(results[cursor]);
               }
@@ -640,7 +653,12 @@ export function CommandPalette({
                   type="button"
                   role="option"
                   aria-selected={active}
-                  onMouseEnter={() => setCursor(idx)}
+                  onMouseMove={(e) => {
+                    const prev = lastPointerRef.current;
+                    if (prev && prev.x === e.clientX && prev.y === e.clientY) return;
+                    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+                    setCursor(idx);
+                  }}
                   onFocus={() => setCursor(idx)}
                   onClick={() => execute(entry)}
                   style={{

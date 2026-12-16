@@ -428,6 +428,18 @@ export function validateFilterAst(doc: FilterDocumentAst): FilterValidationRepor
     if ((rule.conditions.baseTypes?.values ?? []).some((v) => /["\r\n]/.test(v))) {
       errors.push(`${rule.labelKo}: 베이스 이름에 따옴표나 줄바꿈이 포함되었습니다.`);
     }
+    if ((rule.conditions.classes?.values ?? []).some((v) => /["\r\n]/.test(v))) {
+      errors.push(`${rule.labelKo}: 아이템 종류(Class)에 따옴표나 줄바꿈이 포함되었습니다.`);
+    }
+    if ((rule.conditions.hasExplicitMod?.values ?? []).some((v) => /["\r\n]/.test(v))) {
+      errors.push(`${rule.labelKo}: 명시 속성(HasExplicitMod)에 따옴표나 줄바꿈이 포함되었습니다.`);
+    }
+    if (
+      (rule.conditions.hasEnchantment?.values ?? []).some((v) => /["\r\n]/.test(v)) ||
+      (rule.conditions.enchantmentPassiveNode?.values ?? []).some((v) => /["\r\n]/.test(v))
+    ) {
+      errors.push(`${rule.labelKo}: 인챈트(HasEnchantment) 조건에 따옴표나 줄바꿈이 포함되었습니다.`);
+    }
     if (!validRgba(rule.style.textColor) || !validRgba(rule.style.borderColor) || !validRgba(rule.style.backgroundColor)) {
       errors.push(`${rule.labelKo}: 색상은 0~255 정수 RGB(A)여야 합니다.`);
     }

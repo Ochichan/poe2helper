@@ -288,6 +288,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
       objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
       minEleResPct: { type: 'number' },
       minChaosResPct: { type: 'number', minimum: -60, maximum: 90 },
+      requireSpiritNonNegative: { type: 'boolean' },
     } },
   },
   {
@@ -1425,17 +1426,24 @@ export function executeAiTool(
       }
 
       case 'simulate_party_synergy': {
-        const pOut = store.pobPrecise?.view?.outputs?.player;
+        const outputs = store.pobPrecise?.view?.outputs;
+        const pOut = outputs?.player;
+        const offOut = outputs?.mainSkill?.isMinion && outputs.minion ? outputs.minion : pOut;
         const rep = store.pob2Report;
-        const soloDps =
-          (typeof pOut?.CombinedDPS === 'number' && pOut.CombinedDPS > 0 ? pOut.CombinedDPS : null) ??
-          (rep?.effectiveDps && rep.effectiveDps > 0 ? rep.effectiveDps : 100_000);
-        const soloEhp =
-          (typeof pOut?.TotalEHP === 'number' && pOut.TotalEHP > 0 ? pOut.TotalEHP : null) ??
-          (rep?.overallEhp && rep.overallEhp > 0 ? rep.overallEhp : 25_000);
-        const soloMaxHit =
-          (typeof pOut?.PhysicalMaximumHitTaken === 'number' && pOut.PhysicalMaximumHitTaken > 0 ? pOut.PhysicalMaximumHitTaken : null) ??
-          (rep?.physMaxHit && rep.physMaxHit > 0 ? rep.physMaxHit : 10_000);
+        const nativeDps = typeof offOut?.CombinedDPS === 'number' && offOut.CombinedDPS > 0 ? offOut.CombinedDPS : null;
+        const nativeEhp = typeof pOut?.TotalEHP === 'number' && pOut.TotalEHP > 0 ? pOut.TotalEHP : null;
+        const nativeMaxHit =
+          typeof pOut?.PhysicalMaximumHitTaken === 'number' && pOut.PhysicalMaximumHitTaken > 0
+            ? pOut.PhysicalMaximumHitTaken
+            : null;
+        const tsComplete = rep?.calculation?.completeDpsAvailable !== false;
+        const tsDps = tsComplete && rep?.effectiveDps && rep.effectiveDps > 0 ? rep.effectiveDps : null;
+        const tsEhp = tsComplete && rep?.overallEhp && rep.overallEhp > 0 ? rep.overallEhp : null;
+        const tsMaxHit = tsComplete && rep?.physMaxHit && rep.physMaxHit > 0 ? rep.physMaxHit : null;
+        const usingHypotheticalBaseline = (nativeDps ?? tsDps) === null || (nativeEhp ?? tsEhp) === null;
+        const soloDps = nativeDps ?? tsDps ?? 100_000;
+        const soloEhp = nativeEhp ?? tsEhp ?? 25_000;
+        const soloMaxHit = nativeMaxHit ?? tsMaxHit ?? 10_000;
         const rawMembers = Array.isArray(args.members) ? args.members : [];
         const members: PartyMemberSetup[] =
           rawMembers.length > 0
@@ -1457,12 +1465,17 @@ export function executeAiTool(
                 { id: 'm-2', name: '저주 서포터', role: 'cursebot', buffIds: ['curse-conductivity', 'debuff-shock-exposure'], curseLimit: 2 },
               ];
         const sim = simulatePartySynergy({ soloDps, soloEhp, soloMaxHit, members });
+        const baselineNoticeKo = usingHypotheticalBaseline
+          ? '가상 기준치(10만 DPS / 2.5만 EHP) 적용 — 내 빌드 실측은 데스크톱 PoB2 필요'
+          : null;
         return {
           ok: true,
           labelKo,
-          summaryKo: `파티 시너지 DPS +${sim.dpsGainPct}% · EHP +${sim.ehpGainPct}% · 충돌 ${sim.conflicts.length}건`,
+          summaryKo: `파티 시너지 DPS +${sim.dpsGainPct}% · EHP +${sim.ehpGainPct}% · 충돌 ${sim.conflicts.length}건${baselineNoticeKo ? ` (${baselineNoticeKo})` : ''}`,
           data: {
             ...sim,
+            baselineSource: usingHypotheticalBaseline ? 'hypothetical_reference' : nativeDps !== null ? 'pob2' : 'ts_fast',
+            baselineNoticeKo,
             availableBuffCatalogCount: PARTY_BUFF_CATALOG_10.length,
           },
         };
@@ -1497,14 +1510,42 @@ export function executeAiTool(
           };
         }
         if (topic === 'market') {
-          const items = store.marketRates.items
+          const allItems = store.marketRates.items;
+          const items = allItems
             .filter((i) => !q || `${i.nameKo} ${i.nameEn ?? ''} ${i.category}`.toLowerCase().includes(q))
             .slice(0, 12);
+          const findRate = (keys: string[]) =>
+            allItems.find((entry) => {
+              const hay = `${entry.id} ${entry.nameKo} ${entry.nameEn ?? ''}`.toLowerCase();
+              return keys.some((k) => hay.includes(k));
+            });
+          const fmtEx = (n: number) => (Number.isInteger(n) ? n.toLocaleString() : Number(n.toFixed(1)).toLocaleString());
+          const keyQuotes: string[] = [];
+          const divine = findRate(['divine', '신성한 오브']);
+          const chaos = findRate(['chaos', '카오스 오브']);
+          const annul = findRate(['annul', '소멸의 오브']);
+          if (divine && Number.isFinite(divine.priceEx) && divine.priceEx > 0) {
+            keyQuotes.push(`신성한 오브(디바인) ${fmtEx(divine.priceEx)} 엑잘`);
+          }
+          if (chaos && Number.isFinite(chaos.priceEx) && chaos.priceEx > 0) {
+            keyQuotes.push(`카오스 오브 ${fmtEx(chaos.priceEx)} 엑잘`);
+          }
+          if (annul && Number.isFinite(annul.priceEx) && annul.priceEx > 0) {
+            keyQuotes.push(`소멸의 오브 ${fmtEx(annul.priceEx)} 엑잘`);
+          }
+          const live = Boolean(store.marketRates.isLive) && !store.marketRates.awaitingQuotes;
+          const leagueLabel = store.marketRates.league || store.selectedLeague;
+          const summaryKo =
+            live && keyQuotes.length > 0
+              ? `${leagueLabel} 실시간 시세: ${keyQuotes.join(' · ')} (총 ${items.length}건)`
+              : keyQuotes.length > 0
+                ? `${leagueLabel} 참고 시세(실시간 시세 미연동): ${keyQuotes.join(' · ')}`
+                : `${leagueLabel} 시세 데이터 없음 (실시간 시세 미연동)`;
           return {
             ok: true,
             labelKo,
-            summaryKo: `시세 항목 ${items.length}건`,
-            data: { league: store.marketRates.league, items },
+            summaryKo,
+            data: { league: leagueLabel, isLive: live, items },
           };
         }
         const matchedSheets = CHEAT_SHEETS.filter((s) => {
@@ -2103,13 +2144,33 @@ export async function executeAiToolAsync(
   }
   if (toolName === 'rank_passive_nodes' && canUsePob2 && calculation && !calculation.completeDpsAvailable && store.pob2Bundle) {
     const labelKo = getAiToolLabelKo(toolName);
+    const requestedScope = typeof args.scope === 'string' && args.scope.trim() ? args.scope.trim() : 'shared';
+    const base = currentPob2State();
+    const requestedSetupId = typeof args.setupId === 'string' && args.setupId.trim() ? args.setupId.trim() : null;
+    if (requestedScope !== 'shared' || (requestedSetupId && requestedSetupId !== base.activeSkillSetupId)) {
+      const reason =
+        requestedScope !== 'shared'
+          ? `1.0 데스크톱 PoB2 정밀 패시브 효율 계산은 현재 활성 세팅의 공용(shared) 트리 기준으로만 지원합니다. 요청한 무기 세트 범위(${requestedScope})는 현재 활성 세팅으로 대체하지 않았습니다.`
+          : `1.0 데스크톱 PoB2 정밀 패시브 효율 계산은 현재 활성 스킬(${base.activeSkillSetupId}) 기준으로만 지원합니다. 먼저 해당 스킬(${requestedSetupId})을 활성 스킬로 전환한 뒤 다시 요청하세요.`;
+      return {
+        ok: false,
+        labelKo,
+        summaryKo: reason,
+        data: {
+          error: 'unsupported_scope_in_pob2_10',
+          requestedScope,
+          requestedSetupId,
+          activeSkillSetupId: base.activeSkillSetupId,
+          engineVerified: 'pob2',
+        },
+      };
+    }
     const metric = (['dps', 'ehp', 'life', 'es'].includes(String(args.metric)) ? String(args.metric) : 'dps') as
       | 'dps'
       | 'ehp'
       | 'life'
       | 'es';
     const limit = Math.max(1, Math.min(15, Math.round(Number(args.limit ?? 5) || 5)));
-    const base = currentPob2State();
     const tree = store.pob2Bundle.tree;
     const allocated = new Set(effectivePassiveNodeIds(base, activeGearSet(base)));
     const adj = new Map<string, string[]>();
@@ -2176,11 +2237,14 @@ export async function executeAiToolAsync(
             nameKo: localizePoe2NodeNameKo(node),
             nameEn: node.name,
             kind: node.kind,
-            dpsGainPct: Math.round((row.pct.CombinedDPS ?? row.pct.FullDPS ?? 0) * 100) / 100,
+            dpsGainPct: Math.round((row.pct.CombinedDPS ?? row.pct.FullDPS ?? row.pct.MinionCombinedDPS ?? 0) * 100) / 100,
             ehpGainPct: Math.round((row.pct.TotalEHP ?? 0) * 100) / 100,
             pathCost,
             stats: node.stats.slice(0, 4).map(localizePoe2StatKo),
-            pob2Delta: row.deltas[metricKey] ?? 0,
+            pob2Delta:
+              metric === 'dps'
+                ? (row.deltas.CombinedDPS ?? row.deltas.FullDPS ?? row.deltas.MinionCombinedDPS ?? 0)
+                : (row.deltas[metricKey] ?? 0),
             pob2Verified: true as const,
           };
         })

@@ -16,12 +16,22 @@ import {
   classifyDroppedOrPastedInput,
   extractGuideUrlHints,
   needsRelease10BundleForOfficialBuild,
+  needsRelease10BundleForText,
   parseOfficialBuildJsonTolerant,
   readDroppedTextFile,
   safeKoreanFileName,
 } from '../engine/universalImport';
-import { stashPendingAuthImport, useUniversalImporter } from '../components/UniversalImportModal';
-import { fetchGuidePage, isGuideAuthRequiredError, translateGuideText } from '../services/guidePage';
+import {
+  stashPendingAuthImport,
+  useUniversalImporter,
+  type ImportOutcome,
+} from '../components/UniversalImportModal';
+import {
+  fetchGuidePage,
+  hasConfiguredSquadServer,
+  isGuideAuthRequiredError,
+  translateGuideText,
+} from '../services/guidePage';
 import { reviseGuide, readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
 import {
   calculationVersionForPatchMode,
@@ -31,6 +41,7 @@ import {
   type Pob2CalculationVersion,
 } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
+import { isImeComposing } from '../utils/ime';
 import './build/guideImport.css';
 
 interface Props {
@@ -38,14 +49,45 @@ interface Props {
   onEdit: (guide: OfficialBuildGuide) => void;
 }
 
-const needsReleaseTree = (id: string | null | undefined) =>
-  id === 'Duelist' || id === 'Shadow' || id === 'Druid' || id === 'Huntress';
+const GUIDE_SLOT_KO: Readonly<Record<string, string>> = {
+  Weapon: '무기',
+  Helmet: '투구',
+  'Body Armour': '갑옷',
+  Gloves: '장갑',
+  Boots: '장화',
+  Belt: '허리띠',
+  Amulet: '목걸이',
+  Ring: '반지',
+  Shield: '방패',
+  Offhand: '보조 장비',
+  Quiver: '화살통',
+  Any: '공통 장비',
+};
+
+function localizeGuideSlot(slot: string): string {
+  return GUIDE_SLOT_KO[slot] ?? slot;
+}
+
+function throwOutcomeError(outcome: Extract<ImportOutcome, { ok: false }>): never {
+  const err = new Error(outcome.error) as Error & { requiresAuth?: boolean };
+  if (outcome.requiresAuth) err.requiresAuth = true;
+  throw err;
+}
 
 async function readGuideWithData(source: string, version: Pob2CalculationVersion, selectedClass?: string) {
-  let [bundle, db] = await Promise.all([loadFullPob2Bundle(version), loadCraftDb(version)]);
+  const wants10 =
+    version === '1_0' ||
+    needsRelease10BundleForText(selectedClass ?? '') ||
+    needsRelease10BundleForText(source.slice(0, 60000)) ||
+    /\b1\.0\b/.test(source.slice(0, 4000));
+  const initialVersion: Pob2CalculationVersion = wants10 ? '1_0' : version;
+  let [bundle, db] = await Promise.all([loadFullPob2Bundle(initialVersion), loadCraftDb(initialVersion)]);
   let guide = parseBuildGuide(source, bundle, db);
   const id = selectedClass ?? guide.classId;
-  if (bundle.tree.version !== '1_0' && needsReleaseTree(id)) {
+  if (
+    bundle.tree.version !== '1_0' &&
+    needsRelease10BundleForText([id, guide.ascendancyId, guide.title].filter(Boolean).join(' '))
+  ) {
     [bundle, db] = await Promise.all([loadFullPob2Bundle('1_0'), loadCraftDb('1_0')]);
     guide = parseBuildGuide(source, bundle, db);
   }
@@ -61,7 +103,9 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const currentVersion = calculationVersionForPatchMode(store.pob2State.patchMode, store.pob2State.treeVersion);
   const guide = progress?.guide;
   const classId = progress?.selectedClass ?? guide?.classId ?? '';
-  const guideVersion = guide?.dataVersion ?? (needsReleaseTree(classId) ? '1_0' : '0_5');
+  const guideVersion =
+    guide?.dataVersion ??
+    (needsRelease10BundleForText([classId, guide?.ascendancyId].filter(Boolean).join(' ')) ? '1_0' : '0_5');
   const [loaded, setLoaded] = useState<LoadedPob2Bundle | null>(null);
   const guideBundle =
     store.pob2Bundle?.tree.version === guideVersion
@@ -98,6 +142,11 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   }, [guide, guideBundle, guideVersion]);
 
   const urlHints = useMemo(() => (url.trim() ? extractGuideUrlHints(url) : null), [url]);
+  const urlClassification = useMemo(
+    () => (url.trim() ? classifyDroppedOrPastedInput({ text: url }) : null),
+    [url],
+  );
+  const hasRemoteServer = hasConfiguredSquadServer(store.serverUrl);
 
   function update(next: GuideProgress) {
     setProgress(next);
@@ -138,6 +187,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const universalImporter = useUniversalImporter(store);
 
   function importText(fromUrl: boolean) {
+    let treatAsUrl = fromUrl;
     if (fromUrl) {
       const classified = classifyDroppedOrPastedInput({ text: url });
       if (
@@ -154,41 +204,49 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       ) {
         void run('링크 읽는 중', async () => {
           const outcome = await universalImporter.runImport(url);
-          if (!outcome.ok) {
-            const err = new Error(outcome.error) as Error & { requiresAuth?: boolean };
-            if (outcome.requiresAuth) err.requiresAuth = true;
-            throw err;
-          }
+          if (!outcome.ok) throwOutcomeError(outcome);
         });
         return;
       }
-      if (classified.kind === 'unknown') {
+      if (classified.kind === 'guide_text') {
+        treatAsUrl = false;
+      } else if (classified.kind === 'unknown') {
         setError('지원하지 않는 사이트 주소입니다. Mobalytics · Maxroll · poe.ninja · pobb.in · Rentry · 인벤 · 공식 포럼 링크를 넣거나 본문을 복사해 붙여넣어 주세요.');
         setErrorRequiresAuth(false);
         setPasteOpen(true);
         return;
       }
     }
-    void run(fromUrl ? '링크 읽는 중' : '본문 분석 중', async (signal) => {
-      const hints = fromUrl ? extractGuideUrlHints(url) : null;
+    void run(treatAsUrl ? '링크 읽는 중' : '본문 분석 중', async (signal) => {
+      const hints = treatAsUrl ? extractGuideUrlHints(url) : null;
       const targetUrl = hints?.plannerApiUrl ?? hints?.normalizedUrl ?? url;
-      const source = fromUrl ? await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken) : draft;
-      if (fromUrl) {
+      const source = treatAsUrl
+        ? await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken, signal)
+        : fromUrl
+          ? url
+          : draft;
+      if (treatAsUrl) {
         const embedded = extractEmbeddedBuildLinks(source);
-        const directLink = embedded.find((lnk) => isDirectEmbeddedBuildLink(lnk) || isPlannerEmbeddedBuildLink(lnk));
-        if (directLink) {
-          const outcome = await universalImporter.runImport(directLink);
+        const candidates = [
+          ...embedded.filter(isDirectEmbeddedBuildLink),
+          ...embedded.filter((lnk) => !isDirectEmbeddedBuildLink(lnk) && isPlannerEmbeddedBuildLink(lnk)),
+        ];
+        for (const candidateLink of candidates) {
+          if (signal.aborted) return;
+          const outcome = await universalImporter.runImport(candidateLink, undefined, { disallowLootFilter: true });
           if (outcome.ok) return;
         }
       }
       const parsedGuide = await readGuideWithData(source, currentVersion);
       if (signal.aborted) return;
       const totalGems = parsedGuide.stages.reduce((sum, s) => sum + s.gems.length, 0);
-      if (fromUrl && totalGems === 0 && parsedGuide.passives.length === 0 && parsedGuide.options.length === 0) {
+      if (totalGems === 0 && parsedGuide.passives.length === 0 && parsedGuide.options.length === 0) {
         throw new Error(
-          /poe2?\.ninja|poeplanner\.com/i.test(targetUrl)
-            ? "이 페이지는 동적 렌더링 화면이라 스킬·패시브가 비어 있습니다. 사이트에서 'Copy PoB' 코드를 복사하거나 Ctrl+A → Ctrl+C로 본문을 붙여넣어 주세요."
-            : '이 페이지에서 PoE 2 스킬·패시브·장비 정보를 찾지 못했습니다. 브라우저에서 본문 전체(Ctrl+A → Ctrl+C)를 복사해 아래에 붙여넣어 주세요.',
+          treatAsUrl
+            ? /poe2?\.ninja|poeplanner\.com/i.test(targetUrl)
+              ? "이 페이지는 동적 렌더링 화면이라 스킬·패시브가 비어 있습니다. 사이트에서 'Copy PoB' 코드를 복사하거나 Ctrl+A → Ctrl+C로 본문을 붙여넣어 주세요."
+              : '이 페이지에서 PoE 2 스킬·패시브·장비 정보를 찾지 못했습니다. 브라우저에서 본문 전체(Ctrl+A → Ctrl+C)를 복사해 아래에 붙여넣어 주세요.'
+            : '붙여넣은 본문에서 PoE 2 스킬·패시브·장비 정보를 찾지 못했습니다. 스킬이나 장비가 포함된 가이드 본문을 붙여넣어 주세요.',
         );
       }
       if (parsedGuide.warnings?.length) {
@@ -197,11 +255,14 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       if (hints?.slugTitle && (!parsedGuide.title || parsedGuide.title.length < 3)) {
         parsedGuide.title = hints.slugTitle;
       }
-      update(reviseGuide(progress, parsedGuide, fromUrl ? url.trim() : ''));
-      const variantNeedle = hints?.variantId?.toLowerCase().replace(/[-_]+/g, ' ') ?? '';
-      const matchedVariant = variantNeedle
-        ? parsedGuide.stages.find(
+      update(reviseGuide(progress, parsedGuide, treatAsUrl ? url.trim() : ''));
+      const rawVariantId = hints?.variantId?.trim().toLowerCase() ?? '';
+      const variantNeedle = rawVariantId.replace(/[-_]+/g, ' ');
+      const matchedVariant = rawVariantId
+        ? parsedGuide.stages.find((s) => s.sourceVariantId?.toLowerCase() === rawVariantId) ??
+          parsedGuide.stages.find(
             (s) =>
+              (s.sourceVariantId && s.sourceVariantId.toLowerCase().includes(rawVariantId)) ||
               s.id.toLowerCase().includes(variantNeedle) ||
               s.title.toLowerCase().replace(/[-_]+/g, ' ').includes(variantNeedle),
           )
@@ -219,7 +280,10 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     if (ext && ext !== 'build' && ext !== 'html' && ext !== 'htm' && ext !== 'md' && ext !== 'txt') {
       void run('파일 읽는 중', async () => {
         const outcome = await universalImporter.importFile(file);
-        if (!outcome.ok) throw new Error(outcome.error);
+        if (!outcome.ok) {
+          if (outcome.requiresAuth && outcome.retryText) setUrl(outcome.retryText);
+          throwOutcomeError(outcome);
+        }
       });
       return;
     }
@@ -232,10 +296,20 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         classified.kind === 'pob2_code_or_xml' ||
         classified.kind === 'loot_filter' ||
         classified.kind === 'official_character_json' ||
-        classified.kind === 'item_text'
+        classified.kind === 'item_text' ||
+        classified.kind === 'external_guide_url' ||
+        classified.kind === 'maxroll_planner_url' ||
+        classified.kind === 'external_filter_site' ||
+        classified.kind === 'external_community_url' ||
+        classified.kind === 'external_trade_url'
       ) {
         const outcome = await universalImporter.runImport(text, file.name);
-        if (!outcome.ok) throw new Error(outcome.error);
+        if (!outcome.ok) {
+          if (outcome.requiresAuth && (classified.extractedUrl || outcome.retryText)) {
+            setUrl(classified.extractedUrl ?? outcome.retryText ?? '');
+          }
+          throwOutcomeError(outcome);
+        }
         return;
       }
       const tolerant = parseOfficialBuildJsonTolerant(text, file.name);
@@ -247,6 +321,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             : await loadFullPob2Bundle(targetVer);
         if (signal.aborted) return;
         const converted = buildStateFromOfficialBuild(tolerant.guide, bundle);
+        if (store.isDemoDataActive) store.clearDemoData();
         onEdit(tolerant.guide);
         if (converted.isGuideOnly) {
           store.pushToast(
@@ -266,6 +341,12 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       }
       const parsedGuide = await readGuideWithData(text, currentVersion);
       if (signal.aborted) return;
+      const totalGems = parsedGuide.stages.reduce((sum, s) => sum + s.gems.length, 0);
+      if (totalGems === 0 && parsedGuide.passives.length === 0 && parsedGuide.options.length === 0) {
+        throw new Error(
+          '이 파일에서 PoE 2 스킬·패시브·장비 정보를 찾지 못했습니다. .build 파일이나 빌드 가이드 본문을 선택해 주세요.',
+        );
+      }
       update(reviseGuide(progress, parsedGuide, ''));
       setStageChoice('');
     });
@@ -277,9 +358,13 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     setDragOver(false);
     const files = e.dataTransfer.files;
     if (files && files.length > 1) {
-      void run(`파일 ${files.length}개 읽는 중`, async () => {
-        const outcome = await universalImporter.importFiles(files);
-        if (!outcome.ok) throw new Error(outcome.error);
+      const picked = Array.from(files);
+      void run(`파일 ${picked.length}개 읽는 중`, async () => {
+        const outcome = await universalImporter.importFiles(picked);
+        if (!outcome.ok) {
+          if (outcome.requiresAuth && outcome.retryText) setUrl(outcome.retryText);
+          throwOutcomeError(outcome);
+        }
       });
       return;
     }
@@ -297,7 +382,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       setUrl(droppedUrl);
       void run('링크 읽는 중', async () => {
         const outcome = await universalImporter.runImport(droppedUrl);
-        if (!outcome.ok) throw new Error(outcome.error);
+        if (!outcome.ok) throwOutcomeError(outcome);
       });
     }
   }
@@ -345,7 +430,11 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         e.preventDefault();
         setDragOver(true);
       }}
-      onDragLeave={() => setDragOver(false)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDragOver(false);
+        }
+      }}
       onDrop={handleDrop}
     >
       <header className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -385,7 +474,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing && url.trim() && !busy) {
+              if (e.key === 'Enter' && !isImeComposing(e) && url.trim() && !busy) {
                 e.preventDefault();
                 importText(true);
               }
@@ -403,7 +492,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
           </button>
         </div>
 
-        {urlHints && (
+        {urlHints ? (
           <div className="detected-pill-row" role="status" style={{ marginTop: 6 }}>
             <CheckCircle2 size={14} style={{ color: 'var(--jade)' }} />
             <span>
@@ -412,6 +501,16 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
               {urlHints.variantId ? ` · 변형(${urlHints.variantId})` : ''}
             </span>
           </div>
+        ) : (
+          urlClassification &&
+          urlClassification.kind !== 'unknown' && (
+            <div className="detected-pill-row" role="status" style={{ marginTop: 6 }}>
+              <CheckCircle2 size={14} style={{ color: 'var(--jade)' }} />
+              <span>
+                <strong>{urlClassification.labelKo}</strong> 인식됨
+              </span>
+            </div>
+          )
         )}
 
         <details
@@ -450,7 +549,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         {error && (
           <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <p style={{ color: '#f08080', fontSize: 12.5, margin: 0 }}>{error}</p>
-            {!store.squadToken && errorRequiresAuth && (
+            {errorRequiresAuth && hasRemoteServer && (
               <div>
                 <button
                   type="button"
@@ -460,7 +559,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                     store.setAuthModalOpen(true);
                   }}
                 >
-                  파티 로그인하고 바로 가져오기
+                  {store.squadToken ? '다시 로그인하고 바로 가져오기' : '파티 로그인하고 바로 가져오기'}
                 </button>
               </div>
             )}
@@ -526,12 +625,12 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                     disabled={!!busy}
                     key={o.id}
                     className="guide-option"
-                    aria-label={`${o.slot} ${o.textKo ?? o.textEn} 별표`}
+                    aria-label={`${localizeGuideSlot(o.slot)} ${o.textKo ?? o.textEn} 별표`}
                     aria-pressed={progress.starred.includes(o.id)}
                     onClick={() => changeMark('starred', o.id)}
                   >
                     <Star size={15} fill={progress.starred.includes(o.id) ? 'currentColor' : 'none'} />
-                    <small>{o.slot}</small>
+                    <small>{localizeGuideSlot(o.slot)}</small>
                     <span>{o.textKo ?? o.textEn}</span>
                   </button>
                 ))}
@@ -649,6 +748,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                   if (!stage || !guideBundle) return;
                   const state = workstationFromGuide(guide, stage.id, classId, guideBundle);
                   const output = asOfficial();
+                  if (store.isDemoDataActive) store.clearDemoData();
                   if (output) onEdit(output);
                   if (state) {
                     const withWs = urlHints?.weaponSet ? { ...state, activeWeaponSet: urlHints.weaponSet } : state;

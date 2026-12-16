@@ -29,7 +29,7 @@ describe('official character controls in the build vault', () => {
     }
 
     const html = renderToStaticMarkup(<TestView />);
-    const label = html.match(/<label[^>]*>.*?GGG 캐릭터 JSON 파일.*?<input[^>]*>/u)?.[0] ?? '';
+    const label = html.match(/<label[^>]*>.*?공식 캐릭터 파일 열기 \(\.json\).*?<input[^>]*>/u)?.[0] ?? '';
     expect(label).toContain('aria-disabled="false"');
     expect(label).not.toMatch(/<input[^>]*\sdisabled(?:=|\s|>)/u);
     expect(html).toContain('1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다');

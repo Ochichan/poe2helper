@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, Lock, LogOut, Server, UserPlus, X } from 'lucide-react';
+import { CheckCircle2, Lock, LogOut, RefreshCw, Server, UserPlus, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
+
+function isUnconfiguredLocalDefault(url: string): boolean {
+  const clean = url.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost):8787$/i.test(clean)) return false;
+  if (typeof window !== 'undefined' && window.location.origin.replace(/\/+$/, '') === clean) return false;
+  try {
+    return !window.localStorage.getItem('wraeclast_server_url');
+  } catch {
+    return true;
+  }
+}
 
 interface AuthModalProps {
   store: AppStore;
@@ -18,6 +29,7 @@ export function AuthModal({ store }: AuthModalProps) {
   const [starterBuild, setStarterBuild] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [serverSectionOpen, setServerSectionOpen] = useState(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
 
@@ -26,8 +38,9 @@ export function AuthModal({ store }: AuthModalProps) {
 
   useEffect(() => {
     if (store.authModalOpen) {
-      setServerInput(store.serverUrl);
-      setServerSectionOpen(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(store.serverUrl.trim()));
+      const unconfigured = isUnconfiguredLocalDefault(store.serverUrl);
+      setServerInput(unconfigured ? '' : store.serverUrl);
+      setServerSectionOpen(unconfigured || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(store.serverUrl.trim()));
       setError(null);
       setPassword('');
     }
@@ -36,6 +49,17 @@ export function AuthModal({ store }: AuthModalProps) {
   if (!store.authModalOpen) return null;
 
   const isLocalDefaultServer = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(serverInput.trim());
+
+  const handleRetryConnection = async () => {
+    setReconnecting(true);
+    setError(null);
+    try {
+      const ok = await store.squadSession.refreshSquadData();
+      if (ok) store.setAuthModalOpen(false);
+    } finally {
+      setReconnecting(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -152,14 +176,26 @@ export function AuthModal({ store }: AuthModalProps) {
                 }}
               >
                 <span>저장된 로그인 세션이 있지만 서버({store.serverUrl})에 연결하지 못했습니다.</span>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={() => void store.logoutSquad()}
-                >
-                  <LogOut size={12} />
-                  저장된 세션 초기화
-                </button>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={reconnecting}
+                    onClick={() => void handleRetryConnection()}
+                  >
+                    <RefreshCw size={12} className={reconnecting ? 'spin' : undefined} />
+                    {reconnecting ? '재연결 중…' : '다시 연결 시도'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    disabled={reconnecting}
+                    onClick={() => void store.logoutSquad()}
+                  >
+                    <LogOut size={12} />
+                    저장된 세션 초기화
+                  </button>
+                </div>
               </div>
             )}
 
@@ -200,6 +236,9 @@ export function AuthModal({ store }: AuthModalProps) {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="영문/한글 2~20자"
+                  autoComplete="username"
+                  minLength={2}
+                  maxLength={24}
                   autoFocus
                   required
                 />
@@ -212,6 +251,8 @@ export function AuthModal({ store }: AuthModalProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="4자 이상"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  minLength={4}
                   required
                 />
               </label>
@@ -258,7 +299,7 @@ export function AuthModal({ store }: AuthModalProps) {
               style={{ padding: '8px 10px' }}
             >
               <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Server size={12} /> 파티 서버 주소 설정 ({isLocalDefaultServer || !serverInput.trim() ? '서버 주소 입력 필요' : serverInput.replace(/^https?:\/\//, '')})
+                <Server size={12} /> 파티 서버 주소 설정 ({!serverInput.trim() ? '서버 주소 입력 필요' : isLocalDefaultServer ? `로컬 서버 · ${serverInput.replace(/^https?:\/\//, '')}` : serverInput.replace(/^https?:\/\//, '')})
               </summary>
               <label className="calc-field" style={{ marginTop: 8 }}>
                 파티 · 동기화 서버 주소
@@ -267,9 +308,14 @@ export function AuthModal({ store }: AuthModalProps) {
                   style={{ fontSize: 12 }}
                   value={serverInput}
                   onChange={(e) => setServerInput(e.target.value)}
-                  placeholder="파티장이 알려준 서버 주소 입력 (예: https://party.example.com)"
+                  placeholder="예: https://party.example.com (직접 켠 로컬 서버는 http://127.0.0.1:8787)"
                 />
               </label>
+              {!serverInput.trim() && (
+                <p style={{ margin: '6px 0 0', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                  파티장이 운영 중인 서버 주소를 입력하거나, 이 PC에서 직접 파티 서버를 켠 경우 <code className="mono">http://127.0.0.1:8787</code>을 입력하세요.
+                </p>
+              )}
             </details>
 
             {error && (

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Loader2, RotateCcw, Search } from 'lucide-react';
 import { POB_CONFIG_TOOLTIP_KO, pobChoiceKo, pobConfigLabelKo, pobSectionKo } from '../../data/pobLabelsKo';
 import type { AppStore } from '../../store/useAppStore';
@@ -22,14 +22,38 @@ function tooltipOf(option: PobConfigOption): string | undefined {
 
 function OptionControl({
   option,
+  overrideValue,
+  hasOverride,
   labelKo,
   onChange,
 }: {
   option: PobConfigOption;
+  overrideValue?: ConfigValue;
+  hasOverride: boolean;
   labelKo: string;
   onChange: (value: ConfigValue) => void;
 }) {
-  const value = currentValue(option);
+  const value: PobScalar =
+    hasOverride && overrideValue !== undefined && overrideValue !== null
+      ? overrideValue
+      : currentValue(option);
+  const allowZero = option.type === 'countAllowZero' || option.type === 'integer' || option.type === 'float';
+  const externalDraft = useMemo(() => {
+    if (option.type === 'text') return typeof value === 'string' ? value : '';
+    if (typeof value === 'number' && (allowZero || value !== 0 || option.value !== null || hasOverride)) {
+      return String(value);
+    }
+    return '';
+  }, [option.type, option.value, value, allowZero, hasOverride]);
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState(externalDraft);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(externalDraft);
+    }
+  }, [externalDraft, focused]);
+
   if (option.type === 'check') {
     const on = value === true;
     return (
@@ -71,27 +95,56 @@ function OptionControl({
         className="input pobx-config-number"
         aria-label={labelKo}
         style={{ width: 160 }}
-        value={typeof value === 'string' ? value : ''}
-        onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+        value={draft}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => {
+          const next = e.target.value;
+          setDraft(next);
+          onChange(next === '' ? null : next);
+        }}
       />
     );
   }
-  const allowZero = option.type === 'countAllowZero' || option.type === 'integer' || option.type === 'float';
+  const nonNegative = option.type === 'count' || option.type === 'countAllowZero';
+  const commitNumeric = (raw: string, isBlur: boolean) => {
+    const cleaned = raw.replace(/,/g, '').trim();
+    if (cleaned === '') {
+      onChange(null);
+      if (isBlur) setDraft('');
+      return;
+    }
+    if (cleaned === '-' || cleaned === '.' || cleaned === '-.' || (!isBlur && cleaned.endsWith('.'))) {
+      if (isBlur) setDraft(externalDraft);
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (!Number.isFinite(parsed)) {
+      if (isBlur) setDraft(externalDraft);
+      return;
+    }
+    let normalized = option.type === 'float' ? parsed : Math.trunc(parsed);
+    if (nonNegative && normalized < 0) normalized = 0;
+    onChange(normalized);
+    if (isBlur) setDraft(String(normalized));
+  };
   return (
     <input
       className="input num pobx-config-number"
       aria-label={labelKo}
-      type="number"
+      type="text"
       inputMode={option.type === 'float' ? 'decimal' : 'numeric'}
-      step={option.type === 'float' ? 'any' : 1}
-      min={option.type === 'count' || option.type === 'countAllowZero' ? 0 : undefined}
-      value={typeof value === 'number' && (allowZero || value !== 0 || option.value !== null) ? value : ''}
+      value={draft}
       placeholder={typeof option.default === 'number' && option.default !== 0 ? String(option.default) : '—'}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commitNumeric(draft, true);
+      }}
       onChange={(e) => {
         const text = e.target.value;
-        if (text === '') return onChange(null);
-        const parsed = Number(text);
-        if (Number.isFinite(parsed)) onChange(option.type === 'float' ? parsed : Math.trunc(parsed));
+        setDraft(text);
+        commitNumeric(text, false);
       }}
     />
   );
@@ -212,7 +265,13 @@ export function PobConfigPanel({ store }: Props) {
                             <RotateCcw size={11} />
                           </button>
                         )}
-                        <OptionControl option={option} labelKo={labelKo} onChange={(value) => setValue(option, value)} />
+                        <OptionControl
+                          option={option}
+                          hasOverride={changed}
+                          overrideValue={changed ? overrides[option.var] : undefined}
+                          labelKo={labelKo}
+                          onChange={(value) => setValue(option, value)}
+                        />
                       </span>
                     </li>
                   );

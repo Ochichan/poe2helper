@@ -136,14 +136,28 @@ export function ShopView({ store }: { store: AppStore }) {
   const [autoOptimizeKey, setAutoOptimizeKey] = useState(0);
   const complete = pob2Report?.calculation.completeDpsAvailable;
   const preciseAvailable = Boolean(store.pobPrecise?.view.available);
+  const precisePlayer = store.pobPrecise?.view.outputs?.player;
+  const nativeResists = useMemo(() => {
+    if (!precisePlayer) return null;
+    const num = (k: string) => {
+      const v = precisePlayer[k];
+      return typeof v === 'number' && Number.isFinite(v) ? v : null;
+    };
+    const fireResPct = num('FireResist');
+    const coldResPct = num('ColdResist');
+    const lightningResPct = num('LightningResist');
+    const chaosResPct = num('ChaosResist');
+    if (fireResPct === null && coldResPct === null && lightningResPct === null) return null;
+    return { fireResPct, coldResPct, lightningResPct, chaosResPct };
+  }, [precisePlayer]);
   const canConfigureFit = Boolean(complete || preciseAvailable);
   const validFloor = !canConfigureFit || !floor || (Number(floor) >= 0 && Number(floor) <= 90);
   const validChaosFloor = !canConfigureFit || !chaosFloor || (Number(chaosFloor) >= -60 && Number(chaosFloor) <= 90);
   const minEleResPct = canConfigureFit && floor && validFloor ? Number(floor) : undefined;
   const minChaosResPct = canConfigureFit && chaosFloor && validChaosFloor ? Number(chaosFloor) : undefined;
   const plan = useMemo(() => pob2Bundle && pob2Report
-    ? createShopPlan(pob2Bundle, pob2State, pob2Report, objective, minEleResPct) : [],
-  [pob2Bundle, pob2State, pob2Report, objective, minEleResPct]);
+    ? createShopPlan(pob2Bundle, pob2State, pob2Report, objective, minEleResPct, nativeResists) : [],
+  [pob2Bundle, pob2State, pob2Report, objective, minEleResPct, nativeResists]);
   const row = plan.find(item => item.slot === selected) ?? plan[0];
   const budget = Number(amount) > 0 && Number(amount) <= 1e9 && validFloor && validChaosFloor ? { amount: Number(amount), currency } : null;
   const liveRate = liveDivineRate(marketRates, selectedLeague, Math.max(now, Date.now()));
@@ -151,8 +165,20 @@ export function ShopView({ store }: { store: AppStore }) {
   const budgetEx = budget && convertedBudget(budget, divineRate);
   const shares = budget ? splitShopBudget(budget) : [];
   const share = shares.length === 3 ? shares[plan.indexOf(row)] : undefined;
-  const cartFloor = minEleResPct ?? (complete && pob2Report
-    ? Math.min(pob2Report.fireResPct, pob2Report.coldResPct, pob2Report.lightningResPct) : undefined);
+  const nativeMinEleRes =
+    nativeResists &&
+    nativeResists.fireResPct !== null &&
+    nativeResists.coldResPct !== null &&
+    nativeResists.lightningResPct !== null
+      ? Math.min(nativeResists.fireResPct, nativeResists.coldResPct, nativeResists.lightningResPct)
+      : undefined;
+  const cartFloor =
+    minEleResPct ??
+    (complete && pob2Report
+      ? Math.min(pob2Report.fireResPct, pob2Report.coldResPct, pob2Report.lightningResPct)
+      : preciseAvailable
+        ? nativeMinEleRes
+        : undefined);
 
   useEffect(() => {
     if (prefsState.league !== selectedLeague) {
@@ -197,7 +223,7 @@ export function ShopView({ store }: { store: AppStore }) {
   }, []);
 
   const handleAutoCollectTopThree = async () => {
-    if (!plan.length || autoCollecting) return;
+    if (!plan.length || !budget || autoCollecting) return;
     setAutoCollecting(true);
     setAutoCollectUrl(null);
     setAutoCollectStatus('공식 옵션 사전 준비 중…');
@@ -218,7 +244,7 @@ export function ShopView({ store }: { store: AppStore }) {
 
       for (let i = 0; i < targets.length; i += 1) {
         const target = targets[i];
-        const shareBudget = shares[i] ?? budget;
+        const shareBudget = useShare ? (shares[i] ?? budget) : budget;
         const slotBudgetEx = shareBudget ? convertedBudget(shareBudget, divineRate) : budgetEx;
         setAutoCollectStatus(`${i + 1}/${targets.length} ${GEAR_SLOT_LABELS_KO[target.slot]} 가중치·라이브 매물 수집 중…`);
 
@@ -392,7 +418,8 @@ export function ShopView({ store }: { store: AppStore }) {
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              disabled={!row || autoCollecting}
+              disabled={!row || !budget || autoCollecting}
+              title={!budget ? '총예산을 0보다 크게 입력한 뒤 자동 수집을 실행하세요.' : undefined}
               onClick={() => void handleAutoCollectTopThree()}
             >
               <Sparkles size={13} />

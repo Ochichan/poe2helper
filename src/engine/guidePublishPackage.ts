@@ -1,13 +1,17 @@
 import { formatAscendancyKo, formatClassKo } from '../data/curatedCommunityCatalog';
 import guideGemNames from '../data/guideGemNames.json';
+import { currentResults } from './calculationEvidence';
+import { headlineDps, pobNum } from '../views/build/pobFormat';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { Pob2BuildState, Pob2CalcReport } from '../types/pob2';
+import type { PobPreciseView } from '../types/pobPrecise';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 
 export type PublishAudience = 'dcinside' | 'inven' | 'youtube';
 
 export interface GuidePublishPackageOptions {
   bundle?: LoadedPob2Bundle | null;
+  preciseView?: PobPreciseView | null;
   shareUrl?: string | null;
   pob2Code?: string | null;
   wlp2Code?: string | null;
@@ -95,8 +99,17 @@ export function buildCreatorPublishPackage(
       ? `${gemNameKoMap[report.activeSkill.name] ?? report.activeSkill.nameKo} (${report.activeSkill.name})`
       : '주력 스킬 미지정';
 
+  const precise = currentResults(options.preciseView);
+  const precisePlayer = precise?.player ?? null;
+  const preciseDps = precisePlayer
+    ? headlineDps(precisePlayer, precise?.mainSkill.isMinion ? precise.minion : null).value
+    : null;
+  const hasVerifiedStats = Boolean(precisePlayer || report.calculation.completeDpsAvailable);
+
   const headline = `[PoE 2 ${patch}] ${state.buildName || '빌드 가이드'} — ${classKo} · ${ascendancyKo} · ${mainSkillLabel} (Lv.${state.level})`;
-  const dpsSummary = formatDpsHonest(report);
+  const dpsSummary = precisePlayer && preciseDps !== null && preciseDps > 0
+    ? `${fmtNum(preciseDps)} (PoB2 정밀 계산)`
+    : formatDpsHonest(report);
 
   const skillLines = state.skills
     .filter((s) => s.enabled !== false)
@@ -129,8 +142,53 @@ export function buildCreatorPublishPackage(
 
   const keystonesText = keystones.length > 0 ? keystones.join(', ') : '선택된 키스톤 없음 (또는 트리 데이터 미로드)';
   const notablesText = notables.slice(0, 12).join(', ') || '주요 패시브 요약 없음';
-  const resText = `화 ${Math.round(report.fireResPct)}% / 냉 ${Math.round(report.coldResPct)}% / 번 ${Math.round(report.lightningResPct)}% (상한 ${Math.round(report.maxEleResPct)}%) · 카오스 ${Math.round(report.chaosResPct)}%`;
-  const spiritText = `${Math.round(report.reservedSpirit)} / ${Math.round(report.totalSpirit)} (여유 ${Math.round(report.freeSpirit)})`;
+
+  const unverifiedPlaceholder = !hasVerifiedStats && report.overallEhp <= 0 && report.totalLife <= 1;
+  const effectiveEhp = precisePlayer ? pobNum(precisePlayer, 'TotalEHP') : unverifiedPlaceholder ? null : report.overallEhp;
+  const effectivePhysMaxHit = precisePlayer
+    ? pobNum(precisePlayer, 'PhysicalMaximumHitTaken')
+    : unverifiedPlaceholder
+      ? null
+      : report.physMaxHit;
+  const effectiveEleMaxHit = precisePlayer
+    ? Math.min(
+        pobNum(precisePlayer, 'FireMaximumHitTaken') ?? 0,
+        pobNum(precisePlayer, 'ColdMaximumHitTaken') ?? 0,
+        pobNum(precisePlayer, 'LightningMaximumHitTaken') ?? 0,
+      )
+    : unverifiedPlaceholder
+      ? null
+      : report.eleMaxHit;
+  const effectiveLife = precisePlayer ? pobNum(precisePlayer, 'Life') : unverifiedPlaceholder ? null : report.totalLife;
+  const effectiveEs = precisePlayer ? pobNum(precisePlayer, 'EnergyShield') : unverifiedPlaceholder ? null : report.totalEs;
+  const fireRes = precisePlayer ? pobNum(precisePlayer, 'FireResist') : unverifiedPlaceholder ? null : report.fireResPct;
+  const coldRes = precisePlayer ? pobNum(precisePlayer, 'ColdResist') : unverifiedPlaceholder ? null : report.coldResPct;
+  const lightRes = precisePlayer ? pobNum(precisePlayer, 'LightningResist') : unverifiedPlaceholder ? null : report.lightningResPct;
+  const chaosRes = precisePlayer ? pobNum(precisePlayer, 'ChaosResist') : unverifiedPlaceholder ? null : report.chaosResPct;
+  const maxEleRes = precisePlayer
+    ? Math.max(
+        pobNum(precisePlayer, 'FireResistMax') ?? 75,
+        pobNum(precisePlayer, 'ColdResistMax') ?? 75,
+        pobNum(precisePlayer, 'LightningResistMax') ?? 75,
+      )
+    : report.maxEleResPct;
+  const resText = unverifiedPlaceholder
+    ? '미측정 (1.0 정밀 계산 엔진 대기)'
+    : `화 ${Math.round(fireRes ?? 0)}% / 냉 ${Math.round(coldRes ?? 0)}% / 번 ${Math.round(lightRes ?? 0)}% (상한 ${Math.round(maxEleRes)}%) · 카오스 ${Math.round(chaosRes ?? 0)}%`;
+
+  const totalSpirit = precisePlayer ? (pobNum(precisePlayer, 'Spirit') ?? 0) : report.totalSpirit;
+  const freeSpirit = precisePlayer ? (pobNum(precisePlayer, 'SpiritUnreserved') ?? 0) : report.freeSpirit;
+  const reservedSpirit = precisePlayer
+    ? (pobNum(precisePlayer, 'SpiritReserved') ?? Math.max(0, totalSpirit - freeSpirit))
+    : report.reservedSpirit;
+  const spiritText = unverifiedPlaceholder
+    ? '미측정 (1.0 정밀 계산 엔진 대기)'
+    : `${Math.round(reservedSpirit)} / ${Math.round(totalSpirit)} (여유 ${Math.round(freeSpirit)})`;
+  const dpsNoteCol = precisePlayer
+    ? 'PoB2 정밀 계산'
+    : report.calculation.completeDpsAvailable
+      ? '전체 계산'
+      : '일부 메커닉 제외 가능';
 
   const linksBlock: string[] = [];
   if (options.shareUrl) linksBlock.push(`- 웹 프리뷰 (pobb.in 스타일): ${options.shareUrl}`);
@@ -141,9 +199,11 @@ export function buildCreatorPublishPackage(
   let markdown = '';
   if (audience === 'youtube') {
     const ytLinks = [
-      options.shareUrl ? `웹 프리뷰 & .build 다운로드: ${options.shareUrl}` : null,
+      options.shareUrl ? `웹 프리뷰 · PoB2 코드 · .build 다운로드: ${options.shareUrl}` : null,
       options.guideFileName ? `인게임 .build 파일: ${options.guideFileName}` : null,
-      options.pob2Code ? `PoB2 코드: ${options.pob2Code.slice(0, 140)}${options.pob2Code.length > 140 ? '...' : ''}` : null,
+      !options.shareUrl && options.pob2Code
+        ? 'PoB2 코드: (유튜브 설명란 길이 제한으로 잘림 방지를 위해 위 [웹 프리뷰(/b/...) + 패키지 생성]으로 공유 링크를 첨부하세요)'
+        : null,
     ].filter(Boolean);
 
     markdown = [
@@ -152,8 +212,12 @@ export function buildCreatorPublishPackage(
       '',
       '[핵심 스펙 요약]',
       `- 표시 DPS: ${dpsSummary}`,
-      `- 유효 생명력 (EHP): ${fmtNum(report.overallEhp)} (물리 최대 일격 ${fmtNum(report.physMaxHit)} / 원소 최대 일격 ${fmtNum(report.eleMaxHit)})`,
-      `- 생명력 ${fmtNum(report.totalLife)} / 에너지 보호막 ${fmtNum(report.totalEs)}`,
+      effectiveEhp !== null
+        ? `- 유효 생명력 (EHP): ${fmtNum(effectiveEhp)} (물리 최대 일격 ${fmtNum(effectivePhysMaxHit)} / 원소 최대 일격 ${fmtNum(effectiveEleMaxHit)})`
+        : '- 유효 생명력 (EHP): 미측정 (1.0 정밀 계산 엔진 대기)',
+      effectiveLife !== null
+        ? `- 생명력 ${fmtNum(effectiveLife)} / 에너지 보호막 ${fmtNum(effectiveEs)}`
+        : '- 생명력 / 에너지 보호막: 미측정 (1.0 정밀 계산 엔진 대기)',
       `- 저항: ${resText}`,
       `- 정신력: ${spiritText}`,
       '',
@@ -178,10 +242,14 @@ export function buildCreatorPublishPackage(
       '### 1. 핵심 전투 · 생존 지표',
       '| 항목 | 수치 | 비고 |',
       '| --- | --- | --- |',
-      `| 표시 DPS | **${dpsSummary}** | ${report.calculation.completeDpsAvailable ? '전체 계산' : '일부 메커닉 제외 가능'} |`,
-      `| 유효 생명력 (EHP) | **${fmtNum(report.overallEhp)}** | 생존 등급: ${report.survivalGrade} |`,
-      `| 최대 생명력 / ES | ${fmtNum(report.totalLife)} / ${fmtNum(report.totalEs)} | 물리 최대 일격 ${fmtNum(report.physMaxHit)} |`,
-      `| 원소 · 카오스 저항 | ${resText} | 패널티 ${Math.round(report.resistPenaltyPct)}% 반영 |`,
+      `| 표시 DPS | **${dpsSummary}** | ${dpsNoteCol} |`,
+      effectiveEhp !== null
+        ? `| 유효 생명력 (EHP) | **${fmtNum(effectiveEhp)}** | ${precisePlayer ? 'PoB2 정밀 계산' : `생존 등급: ${report.survivalGrade}`} |`
+        : '| 유효 생명력 (EHP) | 미측정 | 1.0 정밀 계산 엔진 대기 |',
+      effectiveLife !== null
+        ? `| 최대 생명력 / ES | ${fmtNum(effectiveLife)} / ${fmtNum(effectiveEs)} | 물리 최대 일격 ${fmtNum(effectivePhysMaxHit)} |`
+        : '| 최대 생명력 / ES | 미측정 | 1.0 정밀 계산 엔진 대기 |',
+      `| 원소 · 카오스 저항 | ${resText} | ${unverifiedPlaceholder ? '1.0 정밀 엔진 대기' : `패널티 ${Math.round(report.resistPenaltyPct)}% 반영`} |`,
       `| 정신력 점유 | ${spiritText} | — |`,
       '',
       '### 2. 스킬 · 보조 젬 링크',

@@ -109,6 +109,10 @@ export function CampaignView({ store }: CampaignViewProps) {
   const summary = useMemo(() => computeCampaignSummary(checklist), [checklist]);
   const recentRuns = useMemo(() => store.mapRuns.slice(0, 30), [store.mapRuns]);
   const atlas = useMemo(() => computeMappingTelemetry(recentRuns), [recentRuns]);
+  const allRunsDeaths = useMemo(
+    () => store.mapRuns.reduce((sum, run) => sum + Math.max(0, run.deaths ?? 0), 0),
+    [store.mapRuns],
+  );
 
   const currentGuide = useMemo(() => findCampaignZone(store.currentZone, store.campaignSteps),
     [store.campaignSteps, store.currentZone]);
@@ -148,10 +152,18 @@ export function CampaignView({ store }: CampaignViewProps) {
     [checklist, selectedAct],
   );
 
+  const activeExportCount =
+    store.campaignSubTab === 'deaths'
+      ? store.deathLogs.length
+      : store.campaignSubTab === 'atlas'
+        ? store.mapRuns.length
+        : store.campaignSteps.length;
+
   const exportActiveData = () => {
     const isAtlas = store.campaignSubTab === 'atlas';
     const isDeaths = store.campaignSubTab === 'deaths';
     const data = isDeaths ? store.deathLogs : isAtlas ? store.mapRuns : store.campaignSteps;
+    if (data.length === 0) return;
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -212,7 +224,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                 <span>
                   세션 사망{' '}
                   <strong className="num crimson">
-                    {Math.max(0, atlas.totalDeaths + store.sessionDeaths - store.sessionDeathsOnRuns)}회
+                    {Math.max(0, allRunsDeaths + store.sessionDeaths - store.sessionDeathsOnRuns)}회
                   </strong>
                 </span>
               </>
@@ -253,7 +265,13 @@ export function CampaignView({ store }: CampaignViewProps) {
               AI 사망 원인 분석
             </button>
           )}
-          <button type="button" className="btn btn-primary" onClick={exportActiveData}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={activeExportCount === 0}
+            title={activeExportCount === 0 ? '내보낼 기록이 아직 없습니다.' : undefined}
+            onClick={exportActiveData}
+          >
             <Download size={14} />
             {store.campaignSubTab === 'campaign' ? '메모 백업' : '기록 내보내기'}
           </button>
@@ -628,24 +646,34 @@ export function CampaignView({ store }: CampaignViewProps) {
                     const colWidth = 62;
                     const cx = 56 + idx * colWidth + 24;
                     const barW = 34;
-                    const mapH = Math.max(8, Math.round((run.durationSec / yMaxSec) * 234));
-                    const hoH = Math.max(5, Math.round((run.hideoutBeforeSec / yMaxSec) * 234));
+                    const mapH = run.durationSec > 0 ? Math.max(4, Math.round((run.durationSec / yMaxSec) * 234)) : 0;
+                    const hoH = run.hideoutBeforeSec > 0 ? Math.max(4, Math.round((run.hideoutBeforeSec / yMaxSec) * 234)) : 0;
                     const mapY = 268 - mapH;
                     const hoY = mapY - hoH;
                     const fullZone = run.zone.split('(')[0].trim();
-                    const words = fullZone.split(' ');
+                    const isAscii = /^[\x20-\x7e]+$/.test(fullZone);
+                    const maxLabelLen = isAscii ? 9 : 6;
+                    const shortLabel =
+                      fullZone.length > maxLabelLen ? `${fullZone.slice(0, maxLabelLen - 1)}…` : fullZone;
 
                     return (
                       <g key={run.id}>
                         <title>{`${run.zone} · 맵 ${formatDuration(run.durationSec)} + 은신처 ${formatDuration(run.hideoutBeforeSec)}`}</title>
-                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#57524a" rx={2} />
-                        <rect x={cx - barW / 2} y={hoY} width={barW} height={hoH} fill="#d4a853" rx={2} />
+                        {mapH > 0 && <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#57524a" rx={2} />}
+                        {hoH > 0 && <rect x={cx - barW / 2} y={hoY} width={barW} height={hoH} fill="#d4a853" rx={2} />}
                         <text x={cx} y={hoY - 7} textAnchor="middle" fill="#f5f2ec" fontSize="11.5" fontWeight="600">
                           {formatDuration(totalSec)}
                         </text>
-                        <text x={cx} y={292} textAnchor="middle" fill="#dfe6f2" fontSize="12" fontWeight="500">
+                        <text
+                          x={cx}
+                          y={292}
+                          textAnchor="middle"
+                          fill="#dfe6f2"
+                          fontSize={shortLabel.length > 6 ? '10.5' : '11.5'}
+                          fontWeight="500"
+                        >
                           <title>{fullZone}</title>
-                          {words[0].length > 5 ? words[0].slice(0, 5) : words[0]}
+                          {shortLabel}
                         </text>
                       </g>
                     );

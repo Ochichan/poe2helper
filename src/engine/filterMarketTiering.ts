@@ -31,6 +31,7 @@ export interface MarketTieringResult {
   thresholds: MarketTierThresholds;
   changes: MarketTierDiffRow[];
   skippedUnpricedCount: number;
+  unsupportedReasonKo?: string;
 }
 
 export function defaultMarketThresholds(divineExRate?: number | null): MarketTierThresholds {
@@ -81,6 +82,23 @@ export function applyMarketTiering(
     };
   }
 
+  const availableCurrencyTiers = new Set<MarketFilterTier>(
+    (['S', 'A', 'B', 'C'] as const).filter((tier) => doc.rules.some((r) => r.id === CURRENCY_RULE_IDS[tier])),
+  );
+  const hasHighUniqueRule = doc.rules.some((r) => r.id === 'unique-high-value');
+  if (availableCurrencyTiers.size === 0 && !hasHighUniqueRule) {
+    return {
+      document: doc,
+      league: rates.league,
+      updatedAt: rates.updatedAt,
+      thresholds,
+      changes: [],
+      skippedUnpricedCount: 0,
+      unsupportedReasonKo:
+        '외부에서 불러온 필터에는 내장 화폐·고유 티어 규칙 ID가 없어 자동 티어링을 적용할 수 없습니다. 내장 프리셋(입문~초엄격)을 선택한 뒤 시세 티어링을 실행해 주세요.',
+    };
+  }
+
   // Index existing currency tier assignments
   const existingTier = new Map<string, MarketFilterTier>();
   for (const tier of ['S', 'A', 'B', 'C'] as const) {
@@ -100,34 +118,37 @@ export function applyMarketTiering(
   const changes: MarketTierDiffRow[] = [];
   let skippedUnpricedCount = 0;
 
-  for (const item of rates.items) {
-    const nameEn = item.nameEn?.trim();
-    if (!nameEn) continue;
-    if (!Number.isFinite(item.priceEx) || item.priceEx <= 0) {
-      skippedUnpricedCount += 1;
-      continue;
-    }
-    const prevTier = existingTier.get(nameEn.toLowerCase());
-    // Only reassign currency items already tracked by currency rules or clearly currency/orb/shard/prism/bauble/scrap/whetstone/etcher
-    const isCurrencyLike = Boolean(prevTier) || /\b(Orb|Mirror|Lock|Prism|Bauble|Scrap|Whetstone|Etcher|Shard|Scroll)\b/i.test(nameEn);
-    if (!isCurrencyLike) continue;
-
-    const nextTier = classifyPriceTier(item.priceEx, thresholds);
-    if (prevTier !== nextTier) {
-      if (prevTier) {
-        for (const existing of [...buckets[prevTier]]) {
-          if (existing.toLowerCase() === nameEn.toLowerCase()) buckets[prevTier].delete(existing);
-        }
+  if (availableCurrencyTiers.size > 0) {
+    for (const item of rates.items) {
+      const nameEn = item.nameEn?.trim();
+      if (!nameEn) continue;
+      if (!Number.isFinite(item.priceEx) || item.priceEx <= 0) {
+        skippedUnpricedCount += 1;
+        continue;
       }
-      buckets[nextTier].add(nameEn);
-      changes.push({
-        nameEn,
-        nameKo: item.nameKo,
-        kind: 'currency',
-        priceEx: item.priceEx,
-        beforeTier: prevTier ?? 'unassigned',
-        afterTier: nextTier,
-      });
+      const prevTier = existingTier.get(nameEn.toLowerCase());
+      // Only reassign currency items already tracked by currency rules or clearly currency/orb/shard/prism/bauble/scrap/whetstone/etcher
+      const isCurrencyLike = Boolean(prevTier) || /\b(Orb|Mirror|Lock|Prism|Bauble|Scrap|Whetstone|Etcher|Shard|Scroll)\b/i.test(nameEn);
+      if (!isCurrencyLike) continue;
+
+      const nextTier = classifyPriceTier(item.priceEx, thresholds);
+      if (!availableCurrencyTiers.has(nextTier)) continue;
+      if (prevTier !== nextTier) {
+        if (prevTier) {
+          for (const existing of [...buckets[prevTier]]) {
+            if (existing.toLowerCase() === nameEn.toLowerCase()) buckets[prevTier].delete(existing);
+          }
+        }
+        buckets[nextTier].add(nameEn);
+        changes.push({
+          nameEn,
+          nameKo: item.nameKo,
+          kind: 'currency',
+          priceEx: item.priceEx,
+          beforeTier: prevTier ?? 'unassigned',
+          afterTier: nextTier,
+        });
+      }
     }
   }
 
@@ -159,7 +180,7 @@ const KNOWN_UNIQUE_BASE_TYPES: Readonly<Record<string, string>> = {
 // Promote high-value unique base types from unique snapshot into `unique-high-value`
   const highUniqueRule = doc.rules.find((r) => r.id === 'unique-high-value');
   const nextHighUniqueBases = new Set(highUniqueRule?.conditions.baseTypes?.values ?? []);
-  if (uniqueSnapshot && uniqueSnapshot.priceExByName) {
+  if (hasHighUniqueRule && uniqueSnapshot && uniqueSnapshot.priceExByName) {
     for (const [rawName, priceEx] of Object.entries(uniqueSnapshot.priceExByName)) {
       const baseType = KNOWN_UNIQUE_BASE_TYPES[rawName.trim().toLowerCase()];
       if (!Number.isFinite(priceEx) || priceEx <= 0) {
@@ -186,21 +207,38 @@ const KNOWN_UNIQUE_BASE_TYPES: Readonly<Record<string, string>> = {
   const nextRules = doc.rules.map((rule) => {
     for (const tier of ['S', 'A', 'B', 'C'] as const) {
       if (rule.id === CURRENCY_RULE_IDS[tier]) {
+        const values = [...buckets[tier]].sort();
         return {
           ...rule,
+          // Never emit an enabled Hide/Show currency rule with an empty BaseType list
+          // (otherwise `Hide Class == "Stackable Currency"` would hide every unlisted currency).
+          enabled: values.length === 0 ? false : rule.enabled,
           conditions: {
             ...rule.conditions,
-            baseTypes: { exact: true, values: [...buckets[tier]].sort() },
+            baseTypes: { exact: true, values },
           },
         };
       }
     }
-    if (rule.id === 'unique-high-value') {
+    if (rule.id === 'currency-tier-c-stack') {
+      const values = [...buckets.C].sort();
       return {
         ...rule,
+        enabled: values.length === 0 ? false : rule.enabled,
         conditions: {
           ...rule.conditions,
-          baseTypes: { exact: true, values: [...nextHighUniqueBases].sort() },
+          baseTypes: { exact: true, values },
+        },
+      };
+    }
+    if (rule.id === 'unique-high-value') {
+      const values = [...nextHighUniqueBases].sort();
+      return {
+        ...rule,
+        enabled: values.length === 0 ? false : rule.enabled,
+        conditions: {
+          ...rule.conditions,
+          baseTypes: { exact: true, values },
         },
       };
     }

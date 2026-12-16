@@ -287,7 +287,8 @@ ${cleanOrigin ? `<meta property="og:url" content="${escapeHtml(shareUrl)}">` : '
           ${kind === 'build' ? 'PoB2 코드 복사' : kind === 'regex' ? '정규식 복사' : '내용 복사'}
         </button>
         ${guideJson ? `<button type="button" class="btn btn-jade" id="btn-download-build">.build 파일 다운로드</button>` : ''}
-        <a class="btn" href="${escapeHtml(deepLink)}">앱에서 열기 (wraeclast://)</a>
+        <button type="button" class="btn" id="btn-copy-share-url" data-share-url="${escapeHtml(shareUrl)}">공유 링크 복사 (앱에서 붙여넣기)</button>
+        ${cleanOrigin ? `<a class="btn" href="${escapeHtml(`${cleanOrigin}/`)}">웹에서 열기</a>` : ''}
         <span class="status-msg" id="copy-status" aria-live="polite"></span>
       </div>
     </section>
@@ -374,6 +375,21 @@ ${cleanOrigin ? `<meta property="og:url" content="${escapeHtml(shareUrl)}">` : '
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(function () {
               if (status) status.textContent = '클립보드에 복사되었습니다.';
+            }).catch(function () {
+              if (status) status.textContent = '복사 권한을 확인해 주세요.';
+            });
+          } else {
+            if (status) status.textContent = '브라우저 클립보드 API를 사용할 수 없습니다.';
+          }
+        });
+      }
+      var copyLinkBtn = document.getElementById('btn-copy-share-url');
+      if (copyLinkBtn) {
+        copyLinkBtn.addEventListener('click', function () {
+          var linkText = copyLinkBtn.getAttribute('data-share-url') || window.location.href || '';
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(linkText).then(function () {
+              if (status) status.textContent = '공유 링크를 복사했습니다. 레이클라스트 수첩에서 Ctrl+V로 여세요.';
             }).catch(function () {
               if (status) status.textContent = '복사 권한을 확인해 주세요.';
             });

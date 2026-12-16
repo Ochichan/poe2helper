@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Compass, Save, Timer } from 'lucide-react';
+import { Compass, RotateCcw, Save, Timer } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { CAMPAIGN_LAYOUT_HINTS } from '../data/campaignLayoutHints';
 import {
+  campaignPbStorageKey,
   computeCampaignSplitPace,
   deriveBestPbFromSessions,
   formatSignedSplitDelta,
   loadCampaignPbSplits,
+  resetCampaignPbSplits,
   saveCampaignPbSplits,
   type CampaignPbByAct,
 } from '../engine/campaignSplitPace';
@@ -24,13 +26,40 @@ const NODE_COLORS = {
   exit: '#22c55e',
 } as const;
 
+function loadPbResetAt(league?: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(`${campaignPbStorageKey(league)}.resetAt`);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function savePbResetAt(ts: number, league?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${campaignPbStorageKey(league)}.resetAt`, String(ts));
+  } catch {
+    // Non-fatal.
+  }
+}
+
 export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayoutPanelProps) {
   const [selectedAct, setSelectedAct] = useState<1 | 2 | 3 | 4 | 5 | 6>(act ?? 1);
   useEffect(() => {
     if (act !== undefined) setSelectedAct(act);
   }, [act]);
-  const [savedPb, setSavedPb] = useState<CampaignPbByAct>(() => loadCampaignPbSplits());
+  const [savedPb, setSavedPb] = useState<CampaignPbByAct>(() => loadCampaignPbSplits(store.selectedLeague));
+  const [pbResetAt, setPbResetAt] = useState<number>(() => loadPbResetAt(store.selectedLeague));
   const [pbNotice, setPbNotice] = useState<{ text: string; tone: 'jade' | 'gold' } | null>(null);
+
+  useEffect(() => {
+    setSavedPb(loadCampaignPbSplits(store.selectedLeague));
+    setPbResetAt(loadPbResetAt(store.selectedLeague));
+    setPbNotice(null);
+  }, [store.selectedLeague]);
 
   const hints = useMemo(
     () => CAMPAIGN_LAYOUT_HINTS.filter((h) => h.act === selectedAct),
@@ -45,10 +74,22 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
     [store.campaignSessions, store.selectedLeague],
   );
 
-  const effectivePb = useMemo(
-    () => deriveBestPbFromSessions(leagueSessions.slice(0, -1), savedPb),
-    [leagueSessions, savedPb],
+  const pbEligiblePriorSessions = useMemo(
+    () =>
+      leagueSessions.slice(0, -1).filter((s) => {
+        if (pbResetAt <= 0) return true;
+        const startedMs = typeof s.startedAt === 'number' ? s.startedAt : Date.parse(String(s.startedAt));
+        return Number.isFinite(startedMs) && startedMs >= pbResetAt;
+      }),
+    [leagueSessions, pbResetAt],
   );
+
+  const effectivePb = useMemo(
+    () => deriveBestPbFromSessions(pbEligiblePriorSessions, savedPb),
+    [pbEligiblePriorSessions, savedPb],
+  );
+
+  const hasAnyPb = Object.values(effectivePb).some((v) => typeof v === 'number' && v > 0);
 
   const pace = useMemo(() => {
     const activeSplits = leagueSessions.at(-1)?.splits ?? [];
@@ -69,14 +110,26 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
       }
     }
     if (updated > 0) {
-      saveCampaignPbSplits(next);
+      saveCampaignPbSplits(next, store.selectedLeague);
       setSavedPb(next);
-      setPbNotice({ text: `막별 최고 기록(PB) ${updated}개 구간을 갱신·저장했습니다.`, tone: 'jade' });
+      setPbNotice({ text: `${store.selectedLeague || '현재 리그'} 막별 최고 기록(PB) ${updated}개 구간을 갱신·저장했습니다.`, tone: 'jade' });
     } else if (completedCount > 0) {
       setPbNotice({ text: '현재 완료된 모든 구간이 이미 저장된 개인 최고 기록(PB)보다 느리거나 같아 갱신할 항목이 없습니다.', tone: 'gold' });
     } else {
       setPbNotice({ text: '갱신할 완료 구간이 아직 없습니다. 위 캠페인 세션에 막 완료 시간을 먼저 기록해 주세요.', tone: 'gold' });
     }
+  };
+
+  const handleResetPb = () => {
+    const now = Date.now();
+    resetCampaignPbSplits(store.selectedLeague);
+    savePbResetAt(now, store.selectedLeague);
+    setSavedPb({});
+    setPbResetAt(now);
+    setPbNotice({
+      text: `${store.selectedLeague || '현재 리그'} 개인 최고 기록(PB)을 초기화했습니다.`,
+      tone: 'gold',
+    });
   };
 
   return (
@@ -180,6 +233,15 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
               </span>
               <button type="button" className="btn btn-sm" onClick={handleSaveCurrentAsPb}>
                 <Save size={12} /> 최고 기록(PB) 저장
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={!hasAnyPb}
+                title={!hasAnyPb ? '초기화할 저장 기록이 없습니다.' : `${store.selectedLeague || '현재 리그'} PB 기록 초기화`}
+                onClick={handleResetPb}
+              >
+                <RotateCcw size={12} /> PB 초기화
               </button>
             </div>
           </div>

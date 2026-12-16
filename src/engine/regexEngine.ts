@@ -14,6 +14,8 @@ export interface RegexBuildInput {
   customExclude: string;
   /** When true, shortens unambiguous tokens against the mode corpus to pack more conditions inside 250 chars. */
   compact?: boolean;
+  /** When true, treats customInclude/customExclude tokens as pre-escaped regex patterns (for programmatic callers like buildGuideRegex). */
+  rawCustomRegex?: boolean;
 }
 
 export interface RegexBuildResult {
@@ -57,32 +59,71 @@ function buildThresholdRegex(value: number): string {
   if (clamped >= 100) {
     const h = Math.floor(clamped / 100);
     const t = Math.floor((clamped % 100) / 10);
-    if (h >= 9) return `[9][${t}-9].`;
-    return `(${h}[${t}-9].|[${h + 1}-9]..)`;
+    const o = clamped % 10;
+    const parts: string[] = [];
+    if (o === 0) {
+      if (t === 0) {
+        parts.push(h >= 9 ? '9..' : `[${h}-9]..`);
+      } else {
+        parts.push(`${h}[${t}-9].`);
+        if (h < 9) parts.push(`[${h + 1}-9]..`);
+      }
+    } else {
+      parts.push(`${h}${t}[${o}-9]`);
+      if (t < 9) parts.push(`${h}[${t + 1}-9].`);
+      if (h < 9) parts.push(`[${h + 1}-9]..`);
+    }
+    parts.push('\\d{4,}');
+    return `(${parts.join('|')})`;
   }
   const tens = Math.floor(clamped / 10);
   const ones = clamped % 10;
   if (tens === 0) return `([${ones}-9]|\\d{2,})`;
-  if (tens >= 9) return `(9[${ones}-9]|\\d{3})`;
-  if (ones === 0) return `([${tens}-9].|\\d{3})`;
-  return `(${tens}[${ones}-9]|[${tens + 1}-9].|\\d{3})`;
+  if (tens >= 9) return `(9[${ones}-9]|\\d{3,})`;
+  if (ones === 0) return `([${tens}-9].|\\d{3,})`;
+  return `(${tens}[${ones}-9]|[${tens + 1}-9].|\\d{3,})`;
 }
 
 function escapeRegexLiteral(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function sanitizeCustomRegexToken(raw: string): string {
+function sanitizeCustomRegexToken(raw: string, allowRawRegex = false): string {
   // Strip quotes, control chars, and leading '!' (PoE 2's block-level negation prefix).
   const cleaned = raw.replace(/["\r\n\t]/g, '').trim().replace(/^!+/, '').trim();
   if (!cleaned) return '';
-  const hasBadPipe = cleaned.startsWith('|') || cleaned.endsWith('|') || cleaned.includes('||');
-  if (!hasBadPipe) {
+  // Programmatic callers (e.g. buildGuideRegex) pass pre-escaped regex patterns directly.
+  if (allowRawRegex) {
+    const hasBadPipe = cleaned.startsWith('|') || cleaned.endsWith('|') || cleaned.includes('||');
+    if (!hasBadPipe) {
+      try {
+        new RegExp(cleaned, 'i');
+        return cleaned;
+      } catch {
+        // Fall through to literal escaping.
+      }
+    }
+  }
+  // Treat plain keywords as literal text by default (so "+100", "+30%", "(...)" match in-game).
+  // Allow raw regex syntax only when explicitly wrapped in /pattern/.
+  if (cleaned.length >= 3 && cleaned.startsWith('/') && cleaned.endsWith('/')) {
+    const inner = cleaned.slice(1, -1).trim().replace(/^!+/, '').trim();
+    if (!inner) return '';
+    const hasBadPipe = inner.startsWith('|') || inner.endsWith('|') || inner.includes('||');
+    if (!hasBadPipe) {
+      try {
+        new RegExp(inner, 'i');
+        return inner;
+      } catch {
+        // Fall through to literal escaping of inner text.
+      }
+    }
+    const escapedInner = escapeRegexLiteral(inner);
     try {
-      new RegExp(cleaned, 'i');
-      return cleaned;
+      new RegExp(escapedInner, 'i');
+      return escapedInner;
     } catch {
-      // Fall through to literal escaping.
+      return '';
     }
   }
   const escaped = escapeRegexLiteral(cleaned);
@@ -94,20 +135,29 @@ function sanitizeCustomRegexToken(raw: string): string {
   }
 }
 
-function fitTokenBlock(prefix: '!' | '', tokens: readonly string[], maxLen: number): string | null {
+function fitTokenBlock(
+  prefix: '!' | '',
+  tokens: readonly string[],
+  maxLen: number,
+): { block: string | null; dropped: string[] } {
   const overhead = 2 + prefix.length;
-  if (maxLen <= overhead || tokens.length === 0) return null;
+  if (tokens.length === 0) return { block: null, dropped: [] };
+  if (maxLen <= overhead) return { block: null, dropped: tokens.filter(Boolean) };
   const chosen: string[] = [];
+  const dropped: string[] = [];
   let innerLen = 0;
   for (const tok of tokens) {
     if (!tok) continue;
     const addLen = chosen.length === 0 ? tok.length : 1 + tok.length;
-    if (overhead + innerLen + addLen > maxLen) continue;
+    if (overhead + innerLen + addLen > maxLen) {
+      dropped.push(tok);
+      continue;
+    }
     chosen.push(tok);
     innerLen += addLen;
   }
-  if (chosen.length === 0) return null;
-  return `"${prefix}${chosen.join('|')}"`;
+  if (chosen.length === 0) return { block: null, dropped };
+  return { block: `"${prefix}${chosen.join('|')}"`, dropped };
 }
 
 export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
@@ -136,7 +186,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   }
   if (input.customExclude.trim()) {
     for (const part of input.customExclude.split(',')) {
-      const safe = sanitizeCustomRegexToken(part);
+      const safe = sanitizeCustomRegexToken(part, input.rawCustomRegex);
       if (safe) excludeSet.add(safe);
     }
   }
@@ -148,7 +198,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   }
   if (input.customInclude.trim()) {
     for (const part of input.customInclude.split(',')) {
-      const safe = sanitizeCustomRegexToken(part);
+      const safe = sanitizeCustomRegexToken(part, input.rawCustomRegex);
       if (safe) includeSet.add(safe);
     }
   }
@@ -214,6 +264,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   }
 
   const blocks: string[] = [];
+  const droppedTokens: string[] = [];
   let usedLen = 0;
   const remainingBudget = () => POE2_REGEX_MAX_CHARS - usedLen - (blocks.length > 0 ? 1 : 0);
 
@@ -224,11 +275,12 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
       rawExcludeLen <= remainingBudget()
         ? remainingBudget()
         : Math.max(Math.min(remainingBudget(), 140), remainingBudget() - reserveForOthers);
-    const block = fitTokenBlock('!', excludes, budget);
-    if (block) {
-      usedLen += (blocks.length > 0 ? 1 : 0) + block.length;
-      blocks.push(block);
+    const fit = fitTokenBlock('!', excludes, budget);
+    if (fit.block) {
+      usedLen += (blocks.length > 0 ? 1 : 0) + fit.block.length;
+      blocks.push(fit.block);
     }
+    droppedTokens.push(...fit.dropped);
   }
 
   if (includes.length > 0) {
@@ -238,17 +290,20 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
       rawIncludeLen <= remainingBudget()
         ? remainingBudget()
         : Math.max(Math.min(remainingBudget(), 80), remainingBudget() - reserveForThresholds);
-    const block = fitTokenBlock('', includes, budget);
-    if (block) {
-      usedLen += (blocks.length > 0 ? 1 : 0) + block.length;
-      blocks.push(block);
+    const fit = fitTokenBlock('', includes, budget);
+    if (fit.block) {
+      usedLen += (blocks.length > 0 ? 1 : 0) + fit.block.length;
+      blocks.push(fit.block);
     }
+    droppedTokens.push(...fit.dropped);
   }
 
   for (const tb of thresholdBlocks) {
     if (tb.length <= remainingBudget()) {
       usedLen += (blocks.length > 0 ? 1 : 0) + tb.length;
       blocks.push(tb);
+    } else {
+      droppedTokens.push(tb);
     }
   }
 
@@ -261,15 +316,16 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     includes.length > 0 ? `"${includes.join('|')}"` : '',
     ...thresholdBlocks,
   ].filter(Boolean).join(' ').length;
+  const omittedTokens = [...new Set([...excludeChunks.omitted, ...includeChunks.omitted, ...droppedTokens])];
   return {
     regex,
     charCount: regex.length,
     maxChars: POE2_REGEX_MAX_CHARS,
     overLimit: regex.length > POE2_REGEX_MAX_CHARS,
-    truncated: fullUnclippedLen > POE2_REGEX_MAX_CHARS && regex.length < fullUnclippedLen,
+    truncated: droppedTokens.length > 0 || (fullUnclippedLen > POE2_REGEX_MAX_CHARS && regex.length < fullUnclippedLen),
     blockCount: blocks.length,
     splitProposal,
-    omittedTokens: [...excludeChunks.omitted, ...includeChunks.omitted],
+    omittedTokens,
     savedChars,
   };
 }

@@ -18,10 +18,20 @@ import { withPobBuildState } from '../store/usePobPrecise';
 import type { PobOutputs } from '../types/pobPrecise';
 import { encodePob2BuildCode } from '../engine/pob2Engine';
 import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import {
+  buildStateFromOfficialBuild,
+  classifyDroppedOrPastedInput,
+  extractFirstUrlFromText,
+  needsRelease10BundleForOfficialBuild,
+  parseMaxrollPlannerJson,
+  parseOfficialBuildJsonTolerant,
+} from '../engine/universalImport';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
+import { fetchGuidePage, isGuideAuthRequiredError } from '../services/guidePage';
+import { isImeComposing } from '../utils/ime';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import { CalculationCoverageNotice } from './build/CalculationCoverageNotice';
-import { fmtCompact, fmtInt, fmtPct, pobNum } from './build/pobFormat';
+import { fmtCompact, fmtInt, fmtPct, offenceOutput, pobNum } from './build/pobFormat';
 
 interface PanelProps {
   store: AppStore;
@@ -248,23 +258,99 @@ export function BuildComparePanel({ store }: PanelProps) {
 
   const isExpert = store.displayPrefs?.uiMode !== 'simple';
   const [comparingCode, setComparingCode] = useState(false);
+  const [compareAuthHint, setCompareAuthHint] = useState<string | null>(null);
 
   const handleSetCompareCode = async () => {
     const raw = codeDraft.trim();
     if (!raw || comparingCode) return;
-    if (raw.startsWith('WLP2:')) {
-      if (store.setPob2CompareFromCode(raw)) setCodeDraft('');
+    setCompareAuthHint(null);
+
+    const wlp2Match = raw.match(/wlp2:[A-Za-z0-9+/_=-]+/i);
+    if (wlp2Match) {
+      const normalizedWlp2 = `WLP2:${wlp2Match[0].slice(5)}`;
+      if (store.setPob2CompareFromCode(normalizedWlp2)) setCodeDraft('');
       return;
     }
+
+    const classified = classifyDroppedOrPastedInput({ text: raw });
     setComparingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(raw, store.serverUrl, store.squadToken);
-      if (!resolved.ok) {
-        store.pushToast('crimson', '비교 대상 불러오기 실패', resolved.error);
+      const resolveBundleForGuide = async (guideNeeds10: boolean) => {
+        if (guideNeeds10) {
+          if (bundle?.tree.version === '1_0') return bundle;
+          return loadFullPob2Bundle('1_0');
+        }
+        return bundle ?? loadFullPob2Bundle(calculationVersionForPatchMode(store.pob2State.patchMode, store.pob2State.treeVersion));
+      };
+
+      if (classified.kind === 'official_build') {
+        const parsed = parseOfficialBuildJsonTolerant(raw);
+        if (!parsed) {
+          store.pushToast('crimson', '비교 대상 .build 오류', '.build JSON 형식을 확인해 주세요.');
+          return;
+        }
+        const targetBundle = await resolveBundleForGuide(needsRelease10BundleForOfficialBuild(parsed.guide));
+        const converted = buildStateFromOfficialBuild(parsed.guide, targetBundle);
+        if (store.setPob2CompareFromCode(encodePob2BuildCode(converted.state))) {
+          setCodeDraft('');
+          store.pushToast('jade', '비교 기준 설정 완료', `${parsed.guide.name} (.build)`);
+        }
         return;
       }
-      if (resolved.codeText.startsWith('WLP2:')) {
-        if (store.setPob2CompareFromCode(resolved.codeText)) setCodeDraft('');
+
+      if (classified.kind === 'maxroll_planner_url' && classified.hints?.plannerApiUrl) {
+        let rawJson: string;
+        try {
+          rawJson = await fetchGuidePage(classified.hints.plannerApiUrl, store.serverUrl, store.squadToken);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Maxroll 플래너를 불러오지 못했습니다.';
+          if (isGuideAuthRequiredError(err)) {
+            setCompareAuthHint(msg);
+            store.pushToast('gold', '파티 로그인 필요', msg);
+          } else {
+            store.pushToast('crimson', 'Maxroll 비교 불러오기 실패', msg);
+          }
+          return;
+        }
+        const parsedPlanner = parseMaxrollPlannerJson(rawJson, classified.hints.slugTitle, classified.hints.variantId);
+        if (!parsedPlanner) {
+          store.pushToast('crimson', 'Maxroll 플래너 파싱 실패', 'Maxroll에서 .build 파일로 내보낸 뒤 붙여넣어 주세요.');
+          return;
+        }
+        const targetBundle = await resolveBundleForGuide(needsRelease10BundleForOfficialBuild(parsedPlanner.guide));
+        const converted = buildStateFromOfficialBuild(parsedPlanner.guide, targetBundle);
+        if (store.setPob2CompareFromCode(encodePob2BuildCode(converted.state))) {
+          setCodeDraft('');
+          store.pushToast('jade', '비교 기준 설정 완료', `Maxroll 플래너 · ${parsedPlanner.guide.name}`);
+        }
+        return;
+      }
+
+      const extractedUrl = classified.extractedUrl ?? extractFirstUrlFromText(raw);
+      const targetInput = extractedUrl ?? raw;
+      const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken);
+      if (!resolved.ok) {
+        if (resolved.requiresAuth) {
+          setCompareAuthHint(resolved.error);
+          store.pushToast('gold', '파티 로그인 필요', resolved.error);
+        } else {
+          store.pushToast('crimson', '비교 대상 불러오기 실패', resolved.error);
+        }
+        return;
+      }
+      if (/^wlp2:/i.test(resolved.codeText.trim())) {
+        const normalized = `WLP2:${resolved.codeText.trim().slice(5)}`;
+        if (store.setPob2CompareFromCode(normalized)) setCodeDraft('');
+        return;
+      }
+      const parsedOfficial = parseOfficialBuildJsonTolerant(resolved.codeText);
+      if (parsedOfficial) {
+        const targetBundle = await resolveBundleForGuide(needsRelease10BundleForOfficialBuild(parsedOfficial.guide));
+        const converted = buildStateFromOfficialBuild(parsedOfficial.guide, targetBundle);
+        if (store.setPob2CompareFromCode(encodePob2BuildCode(converted.state))) {
+          setCodeDraft('');
+          store.pushToast('jade', '비교 기준 설정 완료', `${resolved.sourceLabel} · ${parsedOfficial.guide.name}`);
+        }
         return;
       }
       const imported = await importUniversalBuildCode(resolved.codeText, bundle);
@@ -273,7 +359,7 @@ export function BuildComparePanel({ store }: PanelProps) {
           store.pushToast('crimson', 'PoE 1(PoB1) 빌드 코드', 'Path of Exile 1 코드입니다. Path of Exile 2(PoB2) 코드나 링크를 넣어 주세요.');
           return;
         }
-        store.pushToast('crimson', '비교 대상 코드 오류', 'pobb.in · poe.ninja 링크, WLP2 또는 PoB2 코드를 확인해 주세요.');
+        store.pushToast('crimson', '비교 대상 코드 오류', 'pobb.in · poe.ninja · Maxroll 링크, WLP2, PoB2 코드 또는 .build JSON을 확인해 주세요.');
         return;
       }
       const savedOk = store.setPob2CompareFromCode(encodePob2BuildCode(imported.state));
@@ -423,11 +509,14 @@ export function BuildComparePanel({ store }: PanelProps) {
               <input
                 id="compare-code"
                 className="input mono"
-                placeholder="pobb.in / poe.ninja 링크, PoB2 코드, WLP2:... 붙여넣기"
+                placeholder="pobb.in / poe.ninja / Maxroll 링크, PoB2·WLP2 코드, .build JSON"
                 value={codeDraft}
-                onChange={(e) => setCodeDraft(e.target.value)}
+                onChange={(e) => {
+                  setCodeDraft(e.target.value);
+                  if (compareAuthHint) setCompareAuthHint(null);
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleSetCompareCode();
+                  if (e.key === 'Enter' && !isImeComposing(e)) void handleSetCompareCode();
                 }}
               />
               <button
@@ -439,6 +528,11 @@ export function BuildComparePanel({ store }: PanelProps) {
                 {comparingCode ? '확인 중…' : '설정'}
               </button>
             </div>
+            {compareAuthHint && (
+              <div style={{ fontSize: 11.5, color: 'var(--gold-bright)', lineHeight: 1.45 }}>
+                {compareAuthHint} (상단 계정 메뉴에서 로그인하거나 PoB2/.build 원문을 직접 붙여넣으세요.)
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -540,17 +634,18 @@ export function BuildComparePanel({ store }: PanelProps) {
                 {weaponSetsToCompare.map((ws) => {
                   const out = weaponSetCompare.key === weaponSetKey ? weaponSetCompare.bySet[ws] : undefined;
                   const p = out?.player;
+                  const off = offenceOutput(out);
                   const isActiveWs = activeGearSet(store.pob2State) === ws;
-                  const dps = p ? (pobNum(p, 'CombinedDPS') ?? pobNum(p, 'TotalDPS')) : null;
+                  const dps = off ? (pobNum(off, 'CombinedDPS') ?? pobNum(off, 'TotalDPS')) : null;
                   const full = p ? pobNum(p, 'FullDPS') : null;
-                  const speed = p ? pobNum(p, 'Speed') : null;
+                  const speed = off ? pobNum(off, 'Speed') : null;
                   return (
                     <tr key={ws}>
                       <th scope="row" style={{ fontWeight: 600 }}>
                         무기 세트 {'I'.repeat(ws)}
                         {isActiveWs && <span className="tag tag-gold" style={{ marginLeft: 6, fontSize: 10.5 }}>현재</span>}
                       </th>
-                      <td className="right num gold">{p ? fmtCompact(dps) : '—'}</td>
+                      <td className="right num gold">{off ? fmtCompact(dps) : '—'}</td>
                       <td className="right num">{p && full && full > 0 ? fmtCompact(full) : '—'}</td>
                       <td className="right num jade">{p ? fmtCompact(pobNum(p, 'TotalEHP')) : '—'}</td>
                       <td className="right num">

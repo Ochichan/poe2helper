@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDownWideNarrow, Loader2, Search, X } from 'lucide-react';
+import { NumericInput } from '../../components/NumericInput';
 import { useDismiss } from '../../components/useDismiss';
+import { useModalFocus } from '../../components/useModalFocus';
 import { pobStatLabelKo } from '../../data/pobLabelsKo';
 import { activeGearSet } from '../../engine/activeGear';
 import { toPob2EnglishItemText } from '../../engine/trade2ItemToPob';
@@ -205,36 +207,9 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
       : baseSlot;
   const dbQuerySlot = pobSlot.endsWith(' Set 3') ? baseSlot : pobSlot;
   const draftReqRef = useRef(0);
-  useDismiss(true, onClose, '.pobx-modal');
-
-  // Focus moves into the dialog, stays inside it while Tab is pressed, and returns to the opener.
   const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialogRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || active === dialogRef.current)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      opener?.focus();
-    };
-  }, []);
+  useDismiss(true, onClose, null);
+  useModalFocus(true, dialogRef);
 
   const [tab, setTab] = useState<SourceTab>('craft');
   const [draft, setDraft] = useState<PobCraftResult | null>(null);
@@ -512,7 +487,12 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const rankLabel = RANK_METRICS.find((m) => m.stat === rankMetric)?.labelKo ?? rankMetric;
 
   return (
-    <div className="modal-backdrop">
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -575,24 +555,26 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                   </label>
                   <label className="pobx-vfield">
                     <span className="pobx-field-label">아이템 레벨</span>
-                    <input
+                    <NumericInput
                       className="input num"
-                      type="number"
+                      integer
                       min={1}
                       max={100}
+                      emptyFallback={1}
                       value={itemLevel}
-                      onChange={(e) => setItemLevel(Math.max(1, Math.min(100, Math.trunc(Number(e.target.value)) || 1)))}
+                      onChangeValue={setItemLevel}
                     />
                   </label>
                   <label className="pobx-vfield">
                     <span className="pobx-field-label">퀄리티</span>
-                    <input
+                    <NumericInput
                       className="input num"
-                      type="number"
+                      integer
                       min={0}
                       max={maxQuality}
+                      emptyFallback={0}
                       value={quality}
-                      onChange={(e) => setQuality(Math.max(0, Math.min(maxQuality, Math.trunc(Number(e.target.value)) || 0)))}
+                      onChangeValue={setQuality}
                     />
                   </label>
                 </div>

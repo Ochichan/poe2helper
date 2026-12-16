@@ -10,6 +10,7 @@ export interface MapRunProfit {
   currentNetEx: number;
   realizedNetEx: number;
   estimatedPerHourEx: number | null;
+  currentPerHourEx: number | null;
   unpricedCount: number;
 }
 
@@ -35,19 +36,22 @@ export function calculateMapRunProfit(run: MapRunRecord): MapRunProfit {
     }
     if (item.snapshotUnitPriceEx === null) unpricedCount += 1;
     else estimatedGrossEx += quantity * Math.max(0, item.snapshotUnitPriceEx);
-    if (item.currentUnitPriceEx !== null) currentGrossEx += quantity * Math.max(0, item.currentUnitPriceEx);
+    const currentUnit = item.currentUnitPriceEx ?? item.snapshotUnitPriceEx;
+    if (currentUnit !== null) currentGrossEx += quantity * Math.max(0, currentUnit);
   }
   const cycleSec = Math.max(0, run.durationSec) + Math.max(0, run.hideoutBeforeSec);
   const estimatedNetEx = estimatedGrossEx - costEx;
+  const currentNetEx = currentGrossEx - costEx;
   return {
     costEx: rounded(costEx),
     estimatedGrossEx: rounded(estimatedGrossEx),
     currentGrossEx: rounded(currentGrossEx),
     realizedGrossEx: rounded(realizedGrossEx),
     estimatedNetEx: rounded(estimatedNetEx),
-    currentNetEx: rounded(currentGrossEx - costEx),
+    currentNetEx: rounded(currentNetEx),
     realizedNetEx: rounded(realizedGrossEx - costEx),
     estimatedPerHourEx: cycleSec > 0 ? rounded(estimatedNetEx * 3600 / cycleSec) : null,
+    currentPerHourEx: cycleSec > 0 ? rounded(currentNetEx * 3600 / cycleSec) : null,
     unpricedCount,
   };
 }
@@ -92,14 +96,14 @@ function csvCell(value: unknown): string {
 export function exportMapRunsCsv(runs: readonly MapRunRecord[]): string {
   const header = [
     '회차 ID', '지도', '티어', '리그', '시작 시각', '사냥 시간 (초)', '준비 시간 (초)', '사망',
-    '투자비 (Ex)', '평가 순이익 (Ex)', '실현 순이익 (Ex)', '시간당 평가 순이익 (Ex)', '미평가 전리품',
+    '투자비 (Ex)', '평가 순이익 (Ex)', '실현 순이익 (Ex)', '시간당 평가 순이익 (Ex)', '미평가 전리품', '현재가 순이익 (Ex)',
   ];
   const rows = runs.map(run => {
     const profit = calculateMapRunProfit(run);
     return [
       run.id, run.zone, run.tier, run.league ?? '', run.startedAt, run.durationSec, run.hideoutBeforeSec,
       run.deaths, profit.costEx, profit.estimatedNetEx, profit.realizedNetEx,
-      profit.estimatedPerHourEx ?? '', profit.unpricedCount,
+      profit.estimatedPerHourEx ?? '', profit.unpricedCount, profit.currentNetEx,
     ].map(csvCell).join(',');
   });
   return `\uFEFF${[header.map(csvCell).join(','), ...rows].join('\n')}`;

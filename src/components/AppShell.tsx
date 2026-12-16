@@ -29,6 +29,7 @@ import type { AgentControl } from '../agent/useAgentControl';
 import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
 import { useAppUpdater } from '../services/appUpdater';
+import { isImeComposing } from '../utils/ime';
 import { AgentStatusRow } from './AgentStatus';
 import { AiCoachDrawer } from './AiCoachDrawer';
 import { AiConnectionModal } from './AiConnectionModal';
@@ -80,6 +81,8 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
   const mainRef = useRef<HTMLElement | null>(null);
   const updater = useAppUpdater();
+  const { setAuthModalOpen, setAiConnectionModalOpen } = store;
+  const { closeModal: closeUpdateModal } = updater;
   const togglePopover = useCallback((id: 'dataset') => setOpenPopover((prev) => (prev === id ? null : id)), []);
   const closePopover = useCallback(() => setOpenPopover(null), []);
   const closeShellModals = useCallback(() => {
@@ -88,7 +91,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
     setQuickCheatOpen(false);
     setSettingsOpen(false);
     setOnboardingOpen(false);
-  }, []);
+    setImportModalOpen(false);
+    setAuthModalOpen(false);
+    setAiConnectionModalOpen(false);
+    closeUpdateModal();
+  }, [setAuthModalOpen, setAiConnectionModalOpen, closeUpdateModal]);
   const openImportModal = useCallback(
     (text = '', error: string | null = null) => {
       closeShellModals();
@@ -108,12 +115,10 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const openSettings = useCallback(() => {
     closeShellModals();
-    setImportModalOpen(false);
     setSettingsOpen(true);
   }, [closeShellModals]);
   const openOnboarding = useCallback(() => {
     closeShellModals();
-    setImportModalOpen(false);
     setOnboardingOpen(true);
   }, [closeShellModals]);
   useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]', { respectModal: true });
@@ -156,10 +161,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.repeat) return;
+      if (e.defaultPrevented || isImeComposing(e) || e.repeat) return;
 
       const isCtrlK = !e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k');
-      const isQuestion = !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?';
+      const isQuestion =
+        !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '?' || (e.shiftKey && e.code === 'Slash'));
       if (isCtrlK && paletteOpen) {
         e.preventDefault();
         setPaletteOpen(false);
@@ -180,8 +186,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       if (isQuestion) {
         if (!isEditable) {
           e.preventDefault();
-          setOpenPopover(null);
-          setPaletteOpen(false);
+          closeShellModals();
           setQuickCheatOpen((v) => !v);
         }
         return;
@@ -189,7 +194,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       if (e.shiftKey) return;
       if (isCtrlK) {
         e.preventDefault();
-        setOpenPopover(null);
+        closeShellModals();
         setPaletteOpen((v) => !v);
       } else if (
         !isEditable &&
@@ -207,7 +212,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [store, paletteOpen, quickCheatOpen]);
+  }, [store, paletteOpen, quickCheatOpen, closeShellModals]);
 
   useEffect(() => {
     mainRef.current?.scrollTo(0, 0);
@@ -379,7 +384,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             }
             onClick={() => {
               closeShellModals();
-              setImportModalOpen(false);
               store.setAuthModalOpen(true);
             }}
           >
@@ -417,10 +421,15 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             aria-label={
               updater.hasVisibleUpdate && updater.checkResult
                 ? `새 버전 v${updater.checkResult.latestVersion} 업데이트`
-                : `현재 버전 v${updater.currentVersion} · 업데이트 확인`
+                : store.isDesktop
+                  ? `현재 버전 v${updater.currentVersion} · 업데이트 확인`
+                  : `현재 버전 v${updater.currentVersion} · 데스크톱 앱 안내`
             }
             title={store.isDesktop ? '클릭해 앱 업데이트 확인' : '현재 버전 · 데스크톱 앱 다운로드 안내'}
-            onClick={() => updater.openModal(store.isDesktop)}
+            onClick={() => {
+              closeShellModals();
+              updater.openModal(store.isDesktop);
+            }}
           >
             <span className="version-pill-left">
               <span className={`status-dot ${updater.hasVisibleUpdate ? 'gold' : 'online'}`} />
@@ -429,7 +438,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <span className="version-pill-tag">
               {updater.hasVisibleUpdate && updater.checkResult
                 ? `v${updater.checkResult.latestVersion} 업데이트`
-                : '업데이트'}
+                : store.isDesktop
+                  ? '업데이트'
+                  : '앱 안내'}
             </span>
           </button>
           <div className="tos-note">안전한 읽기 전용 도우미 · GGG 비제휴</div>
@@ -463,7 +474,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           {store.isDemoDataActive && (
             <button
               type="button"
-              className="tag tag-gold"
+              className="tag tag-gold topbar-demo-badge"
               style={{ cursor: 'pointer', border: '1px solid var(--gold-border)' }}
               title="클릭해 예시 데이터 체험 종료 및 원래 상태 복원"
               onClick={() => store.clearDemoData()}
@@ -524,7 +535,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                       aria-label="새 프로필 이름"
                       onChange={(e) => setDatasetNameDraft(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) submitNewDataset();
+                        if (e.key === 'Enter' && !isImeComposing(e)) void submitNewDataset();
                       }}
                     />
                     <button type="button" className="btn btn-primary btn-sm" onClick={submitNewDataset}>
@@ -544,11 +555,14 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               className="topbar-btn update-pill-btn"
               aria-label={`새 버전 v${updater.checkResult.latestVersion} 업데이트 열기`}
               title="새 버전 업데이트 확인 및 설치"
-              onClick={() => updater.openModal(false)}
+              onClick={() => {
+                closeShellModals();
+                updater.openModal(false);
+              }}
             >
               <span className="status-dot gold" style={{ marginRight: 0 }} />
               <ArrowUpCircle size={13} style={{ color: 'var(--gold)' }} />
-              <span className="num">v{updater.checkResult.latestVersion}</span>
+              <span className="num update-pill-version">v{updater.checkResult.latestVersion}</span>
             </button>
           )}
 
@@ -556,7 +570,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             type="button"
             className="topbar-btn topbar-import-btn"
             aria-label="빌드 · 파일 가져오기"
-            title="Mobalytics · Maxroll · poe.ninja · pobb.in 링크 또는 .build · PoB2 파일 끌어넣기"
+            title={
+              store.isDesktop
+                ? 'Mobalytics · Maxroll · poe.ninja · pobb.in 링크 또는 .build · PoB2 파일 끌어넣기'
+                : '.build · .filter 파일, PoB2 코드, 가이드 본문(Ctrl+A) 가져오기 (외부 URL은 파티 로그인 또는 데스크톱 앱)'
+            }
             onClick={() => openImportModal()}
           >
             <Upload size={13} />
@@ -565,7 +583,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
           <button
             type="button"
-            className={`topbar-btn-quiet keep-label ${uiMode === 'expert' ? 'active' : ''}`}
+            className={`topbar-btn-quiet keep-label topbar-mode-btn ${uiMode === 'expert' ? 'active' : ''}`}
             aria-label={`화면 난이도 전환 (현재 ${uiMode === 'simple' ? '간편 모드' : '전문가 모드'})`}
             title="간편 모드(핵심만 보기)와 전문가 모드(PoB2 전체 도구)를 전환합니다"
             onClick={() =>
@@ -582,7 +600,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             aria-label="빠른 치트시트 열기 (?)"
             title="보스 최대 생존 · 단축키 · 제작 퀵 치트시트 (?)"
             onClick={() => {
-              setOpenPopover(null);
+              closeShellModals();
               setQuickCheatOpen(true);
             }}
           >
@@ -596,7 +614,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             aria-label="빠른 검색 열기 (Ctrl+K)"
             title="빠른 검색 (Ctrl / ⌘ + K)"
             onClick={() => {
-              setOpenPopover(null);
+              closeShellModals();
               setPaletteOpen(true);
             }}
           >
@@ -718,11 +736,38 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           </div>
         )}
         {store.saveFailed && (
-          <p className="panel panel-body" role="alert">
-            기기에 최근 변경 사항을 저장하지 못했습니다. 창을 닫기 전에 빌드 보관함에서 내보내기하고 저장 공간을 확인하세요.
-          </p>
+          <div
+            className="panel panel-body"
+            role="alert"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              marginBottom: 12,
+              borderColor: 'var(--crimson-border)',
+              background: 'var(--crimson-dim)',
+              color: '#ffd3d3',
+              padding: '10px 14px',
+            }}
+          >
+            <span style={{ fontSize: 12.5 }}>
+              <strong>저장 공간 경고</strong> — 기기에 최근 변경 사항을 저장하지 못했습니다. 창을 닫기 전에 빌드 보관함에서 내보내기하고 브라우저 저장 공간을 확인하세요.
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-crimson-outline"
+              onClick={() => {
+                store.setBuildSubTab('vault');
+                store.setActiveView('build');
+              }}
+            >
+              빌드 보관함 백업 열기
+            </button>
+          </div>
         )}
-        {!quickStartDismissed && !onboardingOpen && (
+        {!quickStartDismissed && !onboardingOpen && !store.activePublicShare && (
           <QuickStart
             store={store}
             onOpenImport={openImportModal}
@@ -822,7 +867,7 @@ function QuickStart({
         }}
       >
         <Upload size={12} />
-        링크 · .build 파일 바로 가져오기
+        {store.isDesktop ? '링크 · .build 파일 바로 가져오기' : '.build 파일 · 코드 바로 가져오기'}
       </button>
       <button
         type="button"
@@ -855,7 +900,11 @@ function QuickStart({
       >
         내 장비 개선
       </button>
-      <span className="panel-hint">어디든 링크 붙여넣기(Ctrl+V) · .build 파일 드래그 가능 · Ctrl / ⌘ + K 검색</span>
+      <span className="panel-hint">
+        {store.isDesktop
+          ? '어디든 링크 붙여넣기(Ctrl+V) · .build 파일 드래그 가능 · Ctrl / ⌘ + K 검색'
+          : '어디든 .build 파일 드래그 · PoB2 코드/가이드 붙여넣기(Ctrl+V) · Ctrl / ⌘ + K 검색'}
+      </span>
       <button type="button" className="btn btn-sm btn-ghost" onClick={onDismiss}>
         닫기
       </button>
