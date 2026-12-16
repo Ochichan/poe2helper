@@ -226,7 +226,6 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'bilibili.com',
   'www.bilibili.com',
   'm.bilibili.com',
-  'b23.tv',
 ]);
 
 const TISTORY_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.tistory\.com$/;

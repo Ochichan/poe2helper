@@ -672,7 +672,7 @@ const RENTRY_SLUG_SEG = /^[A-Za-z0-9_-]{2,64}$/;
 const GIST_USER_SEG = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const GIST_HEX_SEG = /^[a-f0-9]{16,40}$/i;
 const GIST_REV_SEG = /^[A-Za-z0-9_-]{1,64}$/;
-const GIST_RAW_FILE_RE = /^[A-Za-z0-9._-]{1,120}$/;
+const GIST_RAW_FILE_INVALID_RE = /[\u0000-\u001f\u007f/\\]/;
 const BANNED_GIST_EXT_RE =
   /\.(?:exe|dll|so|dylib|dmg|pkg|msi|zip|tar|gz|tgz|bz2|xz|7z|rar|png|jpg|jpeg|gif|webp|bmp|ico|svg|pdf|mp4|mov|avi|mkv|mp3|wav|bin|apk|jar|wasm|iso|bat|cmd|scr|ps1|vbs)$/i;
 const LOCALIZED_POE_FORUM_HOSTS = new Set([
@@ -689,13 +689,18 @@ const LOCALIZED_POE_FORUM_HOSTS = new Set([
 ]);
 
 function isSafeGistRawFilename(name) {
-  return (
-    GIST_RAW_FILE_RE.test(name) &&
-    !name.startsWith('.') &&
-    !name.endsWith('.') &&
-    !name.includes('..') &&
-    !BANNED_GIST_EXT_RE.test(name)
-  );
+  if (!name || name.length > 255 || GIST_RAW_FILE_INVALID_RE.test(name)) return false;
+  if (name.startsWith('.') || name.endsWith('.') || name.includes('..')) return false;
+  if (/%2e|%2f|%5c|%00/i.test(name)) return false;
+  let decoded = name;
+  try {
+    decoded = decodeURIComponent(name);
+  } catch {
+    return false;
+  }
+  if (!decoded || decoded.startsWith('.') || decoded.endsWith('.') || decoded.includes('..')) return false;
+  if (GIST_RAW_FILE_INVALID_RE.test(decoded)) return false;
+  return !BANNED_GIST_EXT_RE.test(name) && !BANNED_GIST_EXT_RE.test(decoded);
 }
 
 function isSafeGistRawTail(segs) {

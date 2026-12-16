@@ -890,7 +890,7 @@ export function useUniversalImporter(store: AppStore) {
           const firstFail = failures[0];
           const partialMsg = `${succeeded}개 성공 · ${failures.length}개 실패 (${firstFail.name}: ${firstFail.error})${capNote}`;
           store.pushToast('gold', `파일 ${succeeded}/${list.length}개 부분 반영`, partialMsg);
-          return fail(partialMsg, anyRequiresAuth, authRetryText ?? firstRetryText);
+          return fail(partialMsg, anyRequiresAuth, anyRequiresAuth ? authRetryText : firstRetryText);
         }
         return lastOutcome;
       } finally {
@@ -1128,7 +1128,7 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
           window.dispatchEvent(
             new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
               detail: {
-                text: pasted.length <= 20000 ? pasted : pasted.slice(0, 20000),
+                text: outcome.retryText ?? pasted,
                 error: outcome.error,
                 requiresAuth: Boolean(outcome.requiresAuth),
               },

@@ -193,7 +193,6 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "bilibili.com",
     "www.bilibili.com",
     "m.bilibili.com",
-    "b23.tv",
 ];
 
 pub struct AiBridgeState {
@@ -796,7 +795,7 @@ mod tests {
         assert!(validate_external_url("https://x.com/waggle/status/12345").is_ok());
         assert!(validate_external_url("https://mobile.twitter.com/waggle/status/12345").is_ok());
         assert!(validate_external_url("https://www.bilibili.com/video/BV1xx").is_ok());
-        assert!(validate_external_url("https://b23.tv/abc123").is_ok());
+        assert!(validate_external_url("https://b23.tv/abc123").is_err());
         assert!(validate_external_url("https://m.poe2.inven.co.kr/board/poe2/6255/1234").is_ok());
         assert!(validate_external_url("https://webzine.inven.co.kr/board/poe2/6255/1234").is_ok());
         assert!(
