@@ -913,20 +913,63 @@ const BANNED_GIST_RAW_EXTENSIONS: &[&str] = &[
 ];
 
 fn is_safe_gist_raw_filename(name: &str) -> bool {
-    if !(1..=120).contains(&name.len())
+    if !(1..=255).contains(&name.len())
         || name.starts_with('.')
         || name.ends_with('.')
         || name.contains("..")
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
     {
         return false;
     }
     let lower = name.to_ascii_lowercase();
+    if lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
+    {
+        return false;
+    }
+    let bytes = name.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len()
+                || !bytes[i + 1].is_ascii_hexdigit()
+                || !bytes[i + 2].is_ascii_hexdigit()
+            {
+                return false;
+            }
+            let hex = &name[i + 1..i + 3];
+            let Ok(byte) = u8::from_str_radix(hex, 16) else {
+                return false;
+            };
+            decoded.push(byte);
+            i += 3;
+            continue;
+        }
+        decoded.push(bytes[i]);
+        i += 1;
+    }
+    if !name
+        .chars()
+        .all(|c| !c.is_control() && !matches!(c, '/' | '\\'))
+    {
+        return false;
+    }
+    let decoded_str = String::from_utf8_lossy(&decoded).to_ascii_lowercase();
+    if decoded_str.is_empty()
+        || decoded_str.starts_with('.')
+        || decoded_str.ends_with('.')
+        || decoded_str.contains("..")
+        || decoded_str
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+    {
+        return false;
+    }
     !BANNED_GIST_RAW_EXTENSIONS
         .iter()
-        .any(|ext| lower.ends_with(ext))
+        .any(|ext| lower.ends_with(ext) || decoded_str.ends_with(ext))
 }
 
 fn is_safe_gist_raw_tail(segments: &[&str]) -> bool {
