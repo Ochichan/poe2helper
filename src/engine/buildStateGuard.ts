@@ -166,15 +166,73 @@ const isWeaponSetNodes = (value: unknown): boolean =>
 const isWeaponSetShared = (value: unknown): boolean =>
   value === undefined || (isRecord(value) && typeof value.weapon === 'boolean' && typeof value.offhand === 'boolean');
 
+const isSkillSetup = (setup: unknown): boolean =>
+  isRecord(setup) &&
+  isText(setup.id) &&
+  isText(setup.nameKo) &&
+  isText(setup.activeSkillId) &&
+  isWholeInRange(setup.linkSockets, 2, 6) &&
+  inRange(setup.gemLevel, 1, 40) &&
+  inRange(setup.quality, 0, 40) &&
+  typeof setup.enabled === 'boolean' &&
+  isTextList(setup.supportIds) &&
+  (setup.activeGemEnabled === undefined || typeof setup.activeGemEnabled === 'boolean') &&
+  (setup.mainActiveSkill === undefined || isWholeInRange(setup.mainActiveSkill, 1, 100)) &&
+  (setup.mainActiveSkillCalcs === undefined || isWholeInRange(setup.mainActiveSkillCalcs, 1, 100)) &&
+  (setup.linkedActiveIndices === undefined || (Array.isArray(setup.linkedActiveIndices) &&
+    setup.linkedActiveIndices.length <= 5 && new Set(setup.linkedActiveIndices).size === setup.linkedActiveIndices.length &&
+    setup.linkedActiveIndices.every(idx => isWholeInRange(idx, 0, 4) && !!(setup.supportIds as string[])[idx]))) &&
+  (setup.linkedGemSettings === undefined || (isRecord(setup.linkedGemSettings) &&
+    Object.entries(setup.linkedGemSettings).every(([index, gem]) => /^[0-4]$/.test(index) && isRecord(gem) &&
+      [gem.skillPart, gem.statSet, gem.count].every(v => v === undefined || isWholeInRange(v, 1, 100))))) &&
+  isOptionalNumberList(setup.supportLevels, 5, 1, 40) &&
+  isOptionalNumberList(setup.supportQualities, 5, 0, 40) &&
+  (setup.corruptLevel === undefined || isCorruptLevel(setup.corruptLevel)) &&
+  (setup.supportCorruptLevels === undefined ||
+    (Array.isArray(setup.supportCorruptLevels) && setup.supportCorruptLevels.length <= 5 && setup.supportCorruptLevels.every(isCorruptLevel))) &&
+  (setup.groupName === undefined || isText(setup.groupName)) &&
+  (setup.includeInFullDps === undefined || typeof setup.includeInFullDps === 'boolean') &&
+  (setup.weaponSet === undefined || setup.weaponSet === 'both' || setup.weaponSet === 1 || setup.weaponSet === 2 || setup.weaponSet === 3) &&
+  (setup.allowedWeaponSets === undefined || (Array.isArray(setup.allowedWeaponSets) && setup.allowedWeaponSets.length <= 3 && setup.allowedWeaponSets.every(id => id === 1 || id === 2 || id === 3))) &&
+  (setup.weaponSetExcluded === undefined || typeof setup.weaponSetExcluded === 'boolean') &&
+  (setup.disabledSupportIndices === undefined ||
+    (Array.isArray(setup.disabledSupportIndices) &&
+      setup.disabledSupportIndices.every((idx) => isWholeInRange(idx, 0, 4)))) &&
+  (setup.grantedBySlot === undefined || GEAR_SLOTS.includes(setup.grantedBySlot as GearSlotId)) &&
+  (setup.grantedWeaponSet === undefined || setup.grantedWeaponSet === 1 || setup.grantedWeaponSet === 2 || setup.grantedWeaponSet === 3) &&
+  (setup.count === undefined || isWholeInRange(setup.count, 1, 100)) &&
+  (setup.dpsCount === undefined || isWholeInRange(setup.dpsCount, 1, 100)) &&
+  (setup.skillPart === undefined || isWholeInRange(setup.skillPart, 1, 100)) &&
+  (setup.statSet === undefined || isWholeInRange(setup.statSet, 1, 100));
+
+export const MAX_MODIFIER_BLOCKS = 64;
+export const MAX_MODIFIER_TEXT = 64_000;
+
+function validPobDetails(value: Record<string, unknown>): boolean {
+  const blocks = value.customModifierBlocks;
+  if (blocks !== undefined && (!Array.isArray(blocks) || blocks.length > MAX_MODIFIER_BLOCKS ||
+    !blocks.every(b => isRecord(b) && isText(b.title) && b.title.length <= 256 && isText(b.text) && typeof b.enabled === 'boolean') ||
+    blocks.reduce((total, b) => total + b.text.length, 0) > MAX_MODIFIER_TEXT)) return false;
+  const granted = value.grantedSkills;
+  return (value.activeGrantedSkillId === undefined || isText(value.activeGrantedSkillId)) &&
+    (granted === undefined || (Array.isArray(granted) && granted.length <= 100 && granted.every(s =>
+      isRecord(s) && isSkillSetup(s) && isText(s.source) && s.source.length <= 512 &&
+      (s.sourceSlot === undefined || (isText(s.sourceSlot) && s.sourceSlot.length <= 100)))));
+}
+
 const isFormatDiagnostics = (value: unknown): boolean =>
   value === undefined ||
   (isRecord(value) &&
     (value.source === 'official_character' || value.source === 'pob2_xml' || value.source === 'ggg_build') &&
+    (value.inputLosses === undefined || (Array.isArray(value.inputLosses) && value.inputLosses.length <= 500 &&
+      value.inputLosses.every(loss => isRecord(loss) && isText(loss.groupId) && isText(loss.reason) &&
+        (loss.gemId === undefined || isText(loss.gemId)) && (loss.scope === 'skills' || loss.scope === 'config')))) &&
     (value.duplicateNodeIds === undefined || isNodeIdList(value.duplicateNodeIds, BUILD_NODE_IDS_MAX_ENTRIES)) &&
     (value.unknownNodeIds === undefined || isNodeIdList(value.unknownNodeIds, BUILD_NODE_IDS_MAX_ENTRIES)) &&
     (value.unsupportedWeaponSets === undefined ||
       (Array.isArray(value.unsupportedWeaponSets) && value.unsupportedWeaponSets.length <= 100 &&
         value.unsupportedWeaponSets.every((set) => isWholeInRange(set, 1, 100)))) &&
+    (value.buildBlockedReasons === undefined || isBoundedTextList(value.buildBlockedReasons, 100)) &&
     (value.verificationBlockedReasons === undefined || isBoundedTextList(value.verificationBlockedReasons, 100)));
 
 const isPassivePointBudget = (value: unknown): boolean =>
@@ -192,6 +250,7 @@ const isTreeSpecs = (value: unknown): boolean =>
       (spec) =>
         isRecord(spec) &&
         isText(spec.id) &&
+        isFormatDiagnostics(spec.formatDiagnostics) &&
         isText(spec.nameKo) &&
         (spec.classId === undefined || isText(spec.classId)) &&
         (spec.ascendancyId === undefined || isText(spec.ascendancyId)) &&
@@ -209,6 +268,7 @@ const isTreeSpecs = (value: unknown): boolean =>
 const isPatchModeProfile = (value: unknown, mode: '0.5' | '1.0'): boolean =>
   isRecord(value) &&
   (value.treeVersion === undefined || (isText(value.treeVersion) && value.treeVersion.length <= 32)) &&
+  validPobDetails(value) &&
   (mode === '1.0' ? value.treeVersion === '1_0' : value.treeVersion !== '1_0') &&
   isText(value.classId) &&
   isText(value.ascendancyId) &&
@@ -322,37 +382,8 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     isRecord(gear) &&
     GEAR_SLOTS.every((slot) => isGearSlotItem(gear[slot])) &&
     Array.isArray(skills) &&
-    (skills.length === 0 ? value.activeSkillSetupId === '' : skills.every(
-      (setup) =>
-        isRecord(setup) &&
-        isText(setup.id) &&
-        isText(setup.nameKo) &&
-        isText(setup.activeSkillId) &&
-        isWholeInRange(setup.linkSockets, 2, 6) &&
-        inRange(setup.gemLevel, 1, 40) &&
-        inRange(setup.quality, 0, 40) &&
-        typeof setup.enabled === 'boolean' &&
-        isTextList(setup.supportIds) &&
-        isOptionalNumberList(setup.supportLevels, 5, 1, 40) &&
-        isOptionalNumberList(setup.supportQualities, 5, 0, 40) &&
-        (setup.corruptLevel === undefined || isCorruptLevel(setup.corruptLevel)) &&
-        (setup.supportCorruptLevels === undefined ||
-          (Array.isArray(setup.supportCorruptLevels) && setup.supportCorruptLevels.length <= 5 && setup.supportCorruptLevels.every(isCorruptLevel))) &&
-        (setup.groupName === undefined || isText(setup.groupName)) &&
-        (setup.includeInFullDps === undefined || typeof setup.includeInFullDps === 'boolean') &&
-        (setup.weaponSet === undefined || setup.weaponSet === 'both' || setup.weaponSet === 1 || setup.weaponSet === 2 || setup.weaponSet === 3) &&
-        (setup.allowedWeaponSets === undefined || (Array.isArray(setup.allowedWeaponSets) && setup.allowedWeaponSets.length <= 3 && setup.allowedWeaponSets.every(id => id === 1 || id === 2 || id === 3))) &&
-        (setup.weaponSetExcluded === undefined || typeof setup.weaponSetExcluded === 'boolean') &&
-        (setup.disabledSupportIndices === undefined ||
-          (Array.isArray(setup.disabledSupportIndices) &&
-            setup.disabledSupportIndices.every((idx) => isWholeInRange(idx, 0, 4)))) &&
-        (setup.grantedBySlot === undefined || GEAR_SLOTS.includes(setup.grantedBySlot as GearSlotId)) &&
-        (setup.grantedWeaponSet === undefined || setup.grantedWeaponSet === 1 || setup.grantedWeaponSet === 2 || setup.grantedWeaponSet === 3) &&
-        (setup.count === undefined || isWholeInRange(setup.count, 1, 100)) &&
-        (setup.dpsCount === undefined || isWholeInRange(setup.dpsCount, 1, 100)) &&
-        (setup.skillPart === undefined || isWholeInRange(setup.skillPart, 1, 100)) &&
-        (setup.statSet === undefined || isWholeInRange(setup.statSet, 1, 100)),
-    )) &&
+    (skills.length === 0 ? value.activeSkillSetupId === '' : skills.every(isSkillSetup)) &&
+    validPobDetails(value) &&
     isFormatDiagnostics(value.formatDiagnostics) &&
     isPassivePointBudget(value.passivePointBudget) &&
     (value.ascendancyPointBudget === undefined || isWholeInRange(value.ascendancyPointBudget, 0, 8))

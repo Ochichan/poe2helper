@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { activeGearSet, emptyThirdWeaponSet, equipActiveSlot, gearInWeaponSet, hasThirdWeaponSet, type ActiveGearSet } from '../../engine/activeGear';
 import type { OfficialBuildGuide } from '../../data/buildData';
 import { BUILD_PRESETS } from '../../data/buildPresets';
-import { createAppStartupPob2State } from '../../data/pob2Defaults';
+import { createFreshAppStartupPob2State } from '../../data/pob2Defaults';
 import { tryToggleAtlasNodeWithDeps } from '../../data/poe2AtlasTree';
 import {
   createDefaultCharms,
@@ -32,6 +32,7 @@ import { currentResults } from '../../engine/calculationEvidence';
 import type { DeathDefenceNow } from '../../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../../engine/itemParser';
 import { normalizePassiveVariantChoices, selectPassiveClassAscendancy, setPassiveVariantChoice } from '../../engine/passiveVariantChoices';
+import { calculationVersionForTreeSpec, switchPob2TreeSpecState, validatePob2TreeSpec } from '../../engine/pob2TreeSpecs';
 import {
   buildInitialAllocatedNodesForClass,
   calculatePob2Build,
@@ -68,6 +69,8 @@ function finitePobNum(map: Record<string, number | boolean | string | null>, key
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
+const FRESH_STARTUP_STATE_JSON = JSON.stringify(createFreshAppStartupPob2State());
+
 export interface UsePob2BuildSliceParams {
   saved: Partial<DatasetPayload>;
   activeView: ViewId;
@@ -93,10 +96,11 @@ export function usePob2BuildSlice({
 }: UsePob2BuildSliceParams) {
   const [loadedPob2Bundles, setPob2Bundles] = useState<Pob2RuntimeBundles>({});
   const initialPob2State = useMemo(
-    () => (isCompleteBuildState(saved.pob2State) ? saved.pob2State : createAppStartupPob2State()),
+    () => (isCompleteBuildState(saved.pob2State) ? saved.pob2State : createFreshAppStartupPob2State()),
     [saved],
   );
   const presetApplyGenRef = useRef(0);
+  const treeSpecSwitchGenRef = useRef(0);
   const deletedActiveJsonRef = useRef<string | null>(null);
   const [pob2State, setRawPob2State] = useState<Pob2BuildState>(initialPob2State);
   const setPob2State = useCallback((update: React.SetStateAction<Pob2BuildState>) => {
@@ -128,7 +132,8 @@ export function usePob2BuildSlice({
     activeSavedBuildIdRef.current = next;
     setRawActiveSavedBuildId(next);
   }, []);
-  const startupDefaultJsonRef = useRef<string>(JSON.stringify(createAppStartupPob2State()));
+  const startupDefaultJsonRef = useRef<string>(FRESH_STARTUP_STATE_JSON);
+  const startupCalculationVersion = '1_0';
   const [displayPrefs, setDisplayPrefs] = useState<DisplayPreferences>(() => ({
     ...DEFAULT_DISPLAY_PREFS,
     ...(saved.displayPrefs ?? {}),
@@ -174,8 +179,8 @@ export function usePob2BuildSlice({
       .then((bundle) => {
         if (!mounted) return;
         setPob2Bundles((prev) => (prev[calculationVersion] === bundle ? prev : { ...prev, [calculationVersion]: bundle }));
-        if (calculationVersion === '0_5') {
-          const baseStartup = createAppStartupPob2State();
+        if (calculationVersion === startupCalculationVersion) {
+          const baseStartup = createFreshAppStartupPob2State();
           const startupInit = buildInitialAllocatedNodesForClass(bundle.tree, baseStartup.classId, baseStartup.ascendancyId);
           const startupJewels = { ...baseStartup.socketedJewels };
           if (startupInit.defaultJewelSocketId && !startupJewels[startupInit.defaultJewelSocketId]) {
@@ -190,7 +195,7 @@ export function usePob2BuildSlice({
         setPob2State((prev) => {
           if (prev.allocatedNodeIds.length > 0 || calculationVersionForPatchMode(prev.patchMode, prev.treeVersion) !== calculationVersion) return prev;
           // Only the first-launch example owns the sample path and its jewel.
-          if (saved.pob2State || prev !== initialPob2State || calculationVersion !== '0_5') {
+          if (saved.pob2State || prev !== initialPob2State || calculationVersion !== startupCalculationVersion) {
             if (!prev.patchModeProfiles) return prev;
             const cls = bundle.tree.classes.find((entry) => entry.id === prev.classId);
             if (!cls) return prev;
@@ -220,12 +225,14 @@ export function usePob2BuildSlice({
     return () => {
       mounted = false;
     };
-  }, [pob2State.patchMode, pob2State.treeVersion, initialPob2State, saved, setPob2State]);
+  }, [pob2State.patchMode, pob2State.treeVersion, initialPob2State, saved, setPob2State, startupCalculationVersion]);
 
   useEffect(() => {
     let mounted = true;
     const versions = new Set([
       ...savedBuilds.map((entry) => calculationVersionForPatchMode(entry.state.patchMode, entry.state.treeVersion)),
+      ...savedBuilds.flatMap((entry) => (entry.state.treeSpecs ?? []).map(calculationVersionForTreeSpec)),
+      ...(pob2State.treeSpecs ?? []).map(calculationVersionForTreeSpec),
       ...(pob2CompareRef
         ? [calculationVersionForPatchMode(pob2CompareRef.state.patchMode, pob2CompareRef.state.treeVersion)]
         : []),
@@ -241,7 +248,7 @@ export function usePob2BuildSlice({
     return () => {
       mounted = false;
     };
-  }, [loadedPob2Bundles, pob2CompareRef, savedBuilds]);
+  }, [loadedPob2Bundles, pob2CompareRef, pob2State.treeSpecs, savedBuilds]);
 
   const pob2Report = useMemo(
     () =>
@@ -900,6 +907,7 @@ export function usePob2BuildSlice({
           ...(prev.variantOverrides ? { variantOverrides: { ...prev.variantOverrides } } : {}),
           ...(prev.jewelItems ? { jewelItems: { ...prev.jewelItems } } : {}),
         };
+        spec.formatDiagnostics = validatePob2TreeSpec(spec, pob2Bundle, prev.formatDiagnostics);
         return {
           ...prev,
           treeSpecs: [...(prev.treeSpecs ?? []), spec].slice(-20),
@@ -913,29 +921,42 @@ export function usePob2BuildSlice({
 
   const switchPob2TreeSpec = useCallback(
     (specId: string) => {
-      setPob2State((prev) => {
-        const spec = (prev.treeSpecs ?? []).find((s) => s.id === specId);
-        if (!spec) return prev;
-        const restored: Pob2BuildState = {
-          ...prev,
-          treeVersion: spec.treeVersion ?? prev.treeVersion,
-          patchMode: spec.treeVersion ? (spec.treeVersion === '1_0' ? '1.0' : '0.5') : prev.patchMode,
-          classId: spec.classId ?? prev.classId,
-          ascendancyId: spec.ascendancyId ?? prev.ascendancyId,
-          allocatedNodeIds: [...spec.allocatedNodeIds],
-          socketedJewels: { ...spec.socketedJewels },
-          weaponSetNodes: spec.weaponSetNodes ? structuredClone(spec.weaponSetNodes) : undefined,
-          anointedNodeId: spec.anointedNodeId ?? null,
-          // A spec saved before these fields existed leaves the current choices in place.
-          attributeNodeChoices: spec.attributeNodeChoices ? { ...spec.attributeNodeChoices } : undefined,
-          variantOverrides: spec.variantOverrides ? { ...spec.variantOverrides } : undefined,
-          jewelItems: spec.jewelItems ? { ...spec.jewelItems } : undefined,
-          activeTreeSpecId: spec.id,
-        };
-        const restoredBundle = pob2BundleForState(restored);
-        return restoredBundle ? normalizePassiveVariantChoices(restoredBundle.tree, restored) : restored;
-      });
-      pushToast('gold', '트리 스펙 전환 완료', '저장된 패시브 트리와 주얼·성유 구성을 적용했습니다.');
+      const switchGeneration = ++treeSpecSwitchGenRef.current;
+      const current = pob2StateRef.current;
+      const spec = (current.treeSpecs ?? []).find((entry) => entry.id === specId);
+      if (!spec) return;
+      const targetState = {
+        treeVersion: spec.treeVersion ?? current.treeVersion,
+        patchMode: spec.treeVersion ? (spec.treeVersion === '1_0' ? '1.0' as const : '0.5' as const) : current.patchMode,
+      };
+      const applyWithBundle = (restoredBundle: NonNullable<ReturnType<typeof pob2BundleForState>>) => {
+        if (
+          switchGeneration !== treeSpecSwitchGenRef.current ||
+          !(pob2StateRef.current.treeSpecs ?? []).some((entry) => entry.id === specId)
+        ) return;
+        setPob2State((prev) => {
+          if (!(prev.treeSpecs ?? []).some((entry) => entry.id === specId)) return prev;
+          const restored = switchPob2TreeSpecState(prev, specId, restoredBundle);
+          return normalizePassiveVariantChoices(restoredBundle.tree, restored);
+        });
+        pushToast('gold', '트리 스펙 전환 완료', '선택한 버전으로 다시 검증한 패시브 트리와 주얼·성유 구성을 적용했습니다.');
+      };
+      const restoredBundle = pob2BundleForState(targetState);
+      if (restoredBundle) {
+        applyWithBundle(restoredBundle);
+        return;
+      }
+      const targetVersion = calculationVersionForPatchMode(targetState.patchMode, targetState.treeVersion);
+      pushToast('gold', '트리 데이터 불러오는 중', `${targetVersion.replace('_', '.')} 트리를 검증한 뒤 전환합니다.`);
+      void loadFullPob2Bundle(targetVersion)
+        .then((bundle) => {
+          setPob2Bundles((prev) => (prev[targetVersion] === bundle ? prev : { ...prev, [targetVersion]: bundle }));
+          applyWithBundle(bundle);
+        })
+        .catch(() => {
+          if (switchGeneration !== treeSpecSwitchGenRef.current) return;
+          pushToast('crimson', '트리 스펙 전환 실패', `${targetVersion.replace('_', '.')} 트리 데이터를 불러오지 못했습니다.`);
+        });
     },
     [pob2BundleForState, pushToast, setPob2State],
   );
@@ -998,7 +1019,7 @@ export function usePob2BuildSlice({
       if (activeId && builds.some((entry) => entry.id === activeId)) return false;
       const isUnmodifiedStartup =
         currentJson === startupDefaultJsonRef.current ||
-        currentJson === JSON.stringify(createAppStartupPob2State());
+        currentJson === FRESH_STARTUP_STATE_JSON;
       const isDeletedActive = deletedActiveJsonRef.current !== null && currentJson === deletedActiveJsonRef.current;
       const alreadySaved = builds.some((entry) => JSON.stringify(entry.state) === currentJson);
       return !isUnmodifiedStartup && !isDeletedActive && !alreadySaved;

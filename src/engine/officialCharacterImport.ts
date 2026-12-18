@@ -131,8 +131,9 @@ function parseCharacterResponse(raw: string, release: boolean): { character: Jso
   if (![...equipment, ...skills, ...jewels].every(isRecord)) {
     throw new OfficialCharacterImportError('equipment, skills, jewels의 각 항목은 객체여야 합니다.');
   }
-  const missingPassives = release && character.passives == null;
-  const passives = missingPassives ? { hashes: [] } : character.passives;
+  const passiveData = character.passives ?? character.passive_skills;
+  const missingPassives = release && passiveData == null;
+  const passives = missingPassives ? { hashes: [] } : passiveData;
   if (!isRecord(passives)) {
     throw new OfficialCharacterImportError('character.passives 객체가 없습니다.');
   }
@@ -267,6 +268,11 @@ export async function importOfficialCharacterJson(
   if (sourceSets.set3.length > 0) blocked.push('무기 세트 III는 내장 PoB2 0.5 엔진에서 지원하지 않습니다.');
   if (duplicateNodeIds.length > 0) blocked.push(`여러 무기 세트에 중복된 패시브 ID가 ${duplicateNodeIds.length}개 있습니다.`);
   if (unknownNodeIds.length > 0) blocked.push(`현재 트리에 없는 패시브 ID가 ${unknownNodeIds.length}개 있습니다.`);
+  const convertedDiagnostics = converted.state.formatDiagnostics;
+  const verificationBlockedReasons = unique([
+    ...(convertedDiagnostics?.verificationBlockedReasons ?? []),
+    ...blocked,
+  ]);
   const importedState: Pob2BuildState = {
     ...converted.state,
     buildName: name,
@@ -278,13 +284,15 @@ export async function importOfficialCharacterJson(
           ...(sourceSets.set3.length > 0 ? { set3: sourceSets.set3 } : {}),
         } }
       : {}),
-    ...((blocked.length > 0 || duplicateNodeIds.length > 0 || unknownNodeIds.length > 0)
+    ...((convertedDiagnostics || blocked.length > 0 || duplicateNodeIds.length > 0 || unknownNodeIds.length > 0)
       ? { formatDiagnostics: {
+          ...(convertedDiagnostics ?? {}),
           source: 'official_character' as const,
+          buildBlockedReasons: convertedDiagnostics?.buildBlockedReasons ?? [],
           ...(duplicateNodeIds.length > 0 ? { duplicateNodeIds } : {}),
           ...(unknownNodeIds.length > 0 ? { unknownNodeIds } : {}),
           ...(sourceSets.set3.length > 0 ? { unsupportedWeaponSets: [3] } : {}),
-          ...(blocked.length > 0 ? { verificationBlockedReasons: blocked } : {}),
+          ...(verificationBlockedReasons.length > 0 ? { verificationBlockedReasons } : {}),
         } }
       : {}),
   };

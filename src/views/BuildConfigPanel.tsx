@@ -1,3 +1,4 @@
+import { MAX_MODIFIER_TEXT } from '../engine/buildStateGuard';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import {
@@ -376,6 +377,21 @@ export function BuildConfigPanel({ store }: PanelProps) {
         )}
       </section>
 
+      {pob.customModifierBlocks?.map((block, index) => (
+        <section key={index} className="panel panel-body" aria-label={`가져온 옵션 ${index + 1}`}>
+          <label><input type="checkbox" checked={block.enabled} onChange={() => store.setPob2State(prev => ({
+            ...prev, customModifierBlocks: prev.customModifierBlocks?.map((b, i) => i === index ? { ...b, enabled: !b.enabled } : b),
+          }))}/> 가져온 옵션 · {block.title}</label>
+          <textarea aria-label={`옵션 내용 ${index + 1}`} className="textarea mono" rows={3} value={block.text}
+            maxLength={MAX_MODIFIER_TEXT - (pob.customModifierBlocks ?? []).reduce((n, b, i) => n + (i === index ? 0 : b.text.length), 0)}
+            onChange={e => {
+              const text = e.target.value;
+              store.setPob2State(prev => ({
+                ...prev, customModifierBlocks: prev.customModifierBlocks?.map((b, i) => i === index ? { ...b, text } : b),
+              }));
+            }}/>
+        </section>
+      ))}
       <section className="panel panel-body" aria-label="사용자 지정 옵션" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
           <label htmlFor={customId} style={{ fontSize: 13.5, fontWeight: 600 }}>

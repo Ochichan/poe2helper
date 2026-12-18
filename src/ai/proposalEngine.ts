@@ -493,6 +493,10 @@ export function applyProposalOperationsToClone(
           warningsKo.push(`스킬 세팅(${targetId})을 찾지 못했습니다.`);
           break;
         }
+        if (setup.linkedActiveIndices?.length) {
+          warningsKo.push('연결된 발동 주문을 보존하기 위해 보조 젬 일괄 변경을 건너뛰었습니다.');
+          break;
+        }
         const validSupportIds = op.supportGemIds
           .map((raw) =>
             bundle.gems.supportGems.find(

@@ -275,17 +275,16 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
       let usedPobPrecise = false;
       let result: ListingSearchResult;
       let excluded: Array<{ id: string; reason: string }>;
+      const blockers = pob2VerificationBlockers(store.pob2State);
+      if (blockers.length) throw new Error(blockers.join(' · '));
       const prepared = await prepareListingQuotes(priced, bundle);
       excluded = prepared.excluded;
       result = await searchListings(
         bundle, store.pob2State, prepared.listings, options, controller.signal,
       );
       if (pobNativeAvailable) {
-        const blockers = pob2VerificationBlockers(store.pob2State);
-        const xmlCheck = blockers.length === 0 ? exportPob2XmlDetailed(store.pob2State, bundle) : null;
-        const fatalExportWarnings = xmlCheck
-          ? xmlCheck.warnings.filter((msg) => !isNonFatalPobExportWarning(msg))
-          : blockers;
+        const xmlCheck = exportPob2XmlDetailed(store.pob2State, bundle);
+        const fatalExportWarnings = xmlCheck.warnings.filter((msg) => !isNonFatalPobExportWarning(msg));
         if (fatalExportWarnings.length > 0) {
           preciseAudit = ` · PoB2 정밀 검증 생략 (${fatalExportWarnings[0]})`;
         } else {

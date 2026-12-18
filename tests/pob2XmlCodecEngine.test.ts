@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { createAppStartupPob2State, createInitialPob2State } from '../src/data/pob2Defaults';
+import { createAppStartupPob2State, createFreshAppStartupPob2State, createInitialPob2State } from '../src/data/pob2Defaults';
+import { buildInitialAllocatedNodesForClass } from '../src/engine/pob2Engine';
 import { POB2_ABSENT_GEM_IDS, exportPob2Xml, exportPob2XmlDetailed, parsePob2Xml } from '../src/engine/pob2XmlCodec';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { SkillLinkSetup } from '../src/types/pob2';
@@ -18,6 +19,11 @@ const bundle: LoadedPob2Bundle = {
   tree: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-tree.json'), 'utf8')),
   gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-gems.json'), 'utf8')),
   socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8')),
+};
+const releaseBundle: LoadedPob2Bundle = {
+  tree: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-tree.json'), 'utf8')),
+  gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-gems.json'), 'utf8')),
+  socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-socketables.json'), 'utf8')),
 };
 
 interface Outputs {
@@ -82,6 +88,24 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', { concurrent: true }
     ...fs.readdirSync(path.join(ROOT, 'tests/fixtures/pob2')).filter((f) => f.endsWith('.xml')).map((f) => `tests/fixtures/pob2/${f}`),
     ...fs.readdirSync(path.join(ROOT, 'tests/fixtures/pob2-codec')).filter((f) => f.endsWith('.xml')).map((f) => `tests/fixtures/pob2-codec/${f}`),
   ];
+
+  it('loads the fresh 1.0 starter with its generated roots and jewel without gem or requirement warnings', async () => {
+    const base = createFreshAppStartupPob2State();
+    const initial = buildInitialAllocatedNodesForClass(releaseBundle.tree, base.classId, base.ascendancyId);
+    const socketedJewels = { ...base.socketedJewels };
+    if (initial.defaultJewelSocketId) socketedJewels[initial.defaultJewelSocketId] = 'jewel-timelost-small';
+    const state = { ...base, allocatedNodeIds: initial.allocatedNodeIds, socketedJewels };
+    expect(state.allocatedNodeIds.every((id) => Boolean(releaseBundle.tree.nodes[id]))).toBe(true);
+    expect(Object.keys(state.socketedJewels).every((id) => Boolean(releaseBundle.tree.nodes[id]))).toBe(true);
+    const exported = exportPob2XmlDetailed(state, releaseBundle);
+    expect(exported.warnings).toEqual([]);
+    const [loaded] = await runEngine([exported.xml]);
+    expect(loaded.outputs.warnings).toEqual([]);
+    expect(loaded.outputs.socketGroups[0].gems.map((gem) => gem.nameSpec)).toEqual(expect.arrayContaining([
+      'Arc', 'Elemental Focus', 'Elemental Penetration', 'Rapid Casting II', 'Considered Casting', 'Supercritical',
+    ]));
+    expect(Number(loaded.outputs.player.TotalDPS)).toBeGreaterThan(0);
+  }, 60_000);
 
   // Each case still loads its own XML. Keep the VM and its bundle alive only
   // for this batch, and reload the first build to check for state leakage.

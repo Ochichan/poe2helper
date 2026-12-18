@@ -1,3 +1,4 @@
+import { enabledLinkedSockets } from '../engine/pobIntegrity';
 import { calculationEvidence, currentResults, preciseSummary } from '../engine/calculationEvidence';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
@@ -1225,7 +1226,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
           patchMode !== undefined
             ? applyPob2PatchModeTransition(prev, patchMode as Pob2PatchMode)
             : prev;
-        return { ...transitioned, ...rest };
+        return { ...transitioned, ...rest, ...(rest.activeSkillSetupId ? {activeGrantedSkillId: undefined} : {}) };
       });
       const next = await settled(ctx);
       return { ...changes, ...buildNumbers(next) };
@@ -1672,7 +1673,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.skill.update',
     group: 'build',
-    summary: 'Change a skill setup: activeSkillId, gemLevel, quality, corruptLevel, linkSockets, supportIds, supportLevels, supportQualities, supportCorruptLevels, disabledSupportIndices, enabled, groupName, includeInFullDps, count, weaponSet or allowedWeaponSets.',
+    summary: 'Change a skill setup: activeSkillId, gemLevel, quality, corruptLevel, linkSockets, supportIds (including linked spells), activeGemEnabled, mainActiveSkill, supportLevels, supportQualities, supportCorruptLevels, disabledSupportIndices, enabled, groupName, includeInFullDps, count, weaponSet or allowedWeaponSets.',
     args: [
       { name: 'setup', type: 'string', required: true, help: 'setup id from `state build`' },
       { name: 'patch', type: 'json', required: true, help: 'for example {"linkSockets":5,"includeInFullDps":true,"disabledSupportIndices":[1]}' },
@@ -1691,6 +1692,8 @@ export const AGENT_COMMANDS: AgentCommand[] = [
           quality: 'number',
           linkSockets: 'number',
           supportIds: 'string[]',
+          activeGemEnabled: 'boolean',
+          mainActiveSkill: 'number',
           supportLevels: 'json',
           supportQualities: 'json',
           supportCorruptLevels: 'json',
@@ -1748,7 +1751,16 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         throw new AgentError('bad_argument', '--patch.count must be a whole number from 1 to 50.');
       }
       const supports = changes.supportIds ?? current.supportIds;
-      for (const id of changes.supportIds ?? []) findById(gems.supportGems, id, 'support gem');
+      if (changes.supportIds) {
+        const parent = gems.activeSkills.find(g => g.id === (changes.activeSkillId ?? current.activeSkillId));
+        const linked: number[] = [];
+        changes.supportIds.forEach((id, index) => {
+          if (parent?.tags.includes('meta') && gems.activeSkills.some(g => g.id === id && !g.id.startsWith('Support'))) {
+            linked.push(index);
+          } else if (id) findById(gems.supportGems, id, 'support gem');
+        });
+        changes.linkedActiveIndices = linked.length ? linked : undefined;
+      }
       const usedSockets = new Set<number>();
       const previousSockets = changes.supportIds?.map(id => {
         const index = current.supportIds.findIndex((old, i) => old === id && !usedSockets.has(i));
@@ -1769,8 +1781,34 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (previousSockets && changes.disabledSupportIndices === undefined && current.disabledSupportIndices) {
         changes.disabledSupportIndices = previousSockets.flatMap((previous, i) => current.disabledSupportIndices!.includes(previous) ? [i] : []);
       }
+      if (previousSockets) {
+        changes.linkedGemSettings = Object.fromEntries(previousSockets.flatMap((previous, i) => {
+          const settings = current.linkedGemSettings?.[previous];
+          return settings ? [[i, settings]] : [];
+        }));
+      }
+      if (changes.mainActiveSkill !== undefined) {
+        const merged = { ...current, ...changes };
+        const max = enabledLinkedSockets(merged).length + Number(merged.activeGemEnabled !== false);
+        if (!Number.isInteger(changes.mainActiveSkill) || changes.mainActiveSkill < 1 || changes.mainActiveSkill > max) {
+          throw new AgentError('bad_argument', 'Choose an enabled active skill in this socket group.');
+        }
+        changes.mainActiveSkillCalcs = changes.mainActiveSkill;
+      } else if (current.linkedActiveIndices?.length) {
+        const next = { ...current, ...changes };
+        const oldSlots = enabledLinkedSockets(current);
+        const newSlots = enabledLinkedSockets(next);
+        const remap = (number = 1) => {
+          const old = oldSlots[number - (current.activeGemEnabled === false ? 1 : 2)];
+          const slot = previousSockets ? previousSockets.indexOf(old) : old;
+          const idx = newSlots.indexOf(slot);
+          return idx < 0 ? 1 : idx + (next.activeGemEnabled === false ? 1 : 2);
+        };
+        changes.mainActiveSkill = remap(current.mainActiveSkill);
+        changes.mainActiveSkillCalcs = remap(current.mainActiveSkillCalcs);
+      }
       const links = changes.linkSockets ?? current.linkSockets;
-      if (supports.length > links - 1) {
+      if (supports.slice(links - 1).some(Boolean) || supports.length > 5) {
         throw new AgentError('bad_argument', `${links} links hold ${links - 1} support gem(s), but ${supports.length} are set.`);
       }
       store.updatePob2SkillSetup(current.id, changes.weaponSet === undefined ? changes : { ...changes, allowedWeaponSets: undefined });

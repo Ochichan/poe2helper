@@ -192,7 +192,7 @@ local function misc_calculator(b, gemSnap)
 	if not ok then
 		error(calcFunc, 0)
 	end
-	return calcFunc, calcBase
+	return wl.pactCalculator(b, calcFunc), calcBase
 end
 
 local function resolve_boss_preset(b, rawPreset)

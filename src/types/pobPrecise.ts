@@ -58,10 +58,20 @@ export interface PobNotCountedLine {
 export interface PobFullDps {
   combinedDPS: number | null;
   dotDPS?: number | null;
-  skills: Array<{ name: string; dps: number | null; count: number }>;
+  skills: Array<{ name: string; dps: number | null; count: number; trigger?: string; source?: string }>;
 }
 
 export interface PobOutputs {
+  pactVersion?: string;
+  pact?: {
+    currentMana: number;
+    maximumMana: number;
+    highMana: boolean;
+    extraFirePct: number;
+    extraCostPct: number;
+    assumed: boolean;
+    version: string;
+  } | null;
   weaponSet?: 1 | 2 | 3;
   passiveOwnership?: Record<string, number>;
   calcMode?: string;

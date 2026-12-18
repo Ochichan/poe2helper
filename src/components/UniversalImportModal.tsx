@@ -20,7 +20,8 @@ import {
 } from '../engine/guideImportEngine';
 import { officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import { CharacterUploadCancelled, importOfficialCharacterJson, MAX_OFFICIAL_CHARACTER_JSON_BYTES } from '../engine/officialCharacterImport';
-import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { detectPoe1PobInput, importUniversalBuildCode, inspectPob2TreeVersionInput } from '../engine/pob2XmlCodec';
+import { describePob2NodeMeanings, describePob2TreeCandidate, inspectOfficialCharacterTreeEvidence } from '../engine/pob2TreeVersions';
 import {
   buildStateFromOfficialBuild,
   classifyDroppedOrPastedInput,
@@ -335,6 +336,43 @@ export function useUniversalImporter(store: AppStore) {
           store.pob2State.patchMode,
           store.pob2State.treeVersion,
         );
+        const bundleForPob2Input = async (code: string, source: string) => {
+          const inspection = await inspectPob2TreeVersionInput(code);
+          if (!inspection?.ambiguous) {
+            return {
+              bundle: store.pob2Bundle ?? (await loadFullPob2Bundle(version)),
+              selectionWarning: null as string | null,
+            };
+          }
+          const [legacy, release] = await Promise.all([
+            loadFullPob2Bundle('0_5'),
+            loadFullPob2Bundle('1_0'),
+          ]);
+          if (signal?.aborted) return null;
+          const selected = await requestReviewChoice(
+            {
+              source: `${source} 트리 버전 확인`,
+              name: inspection.title,
+              guide: true,
+              counts: `활성 트리 ${inspection.activeSpecIndex + 1}/${Math.max(inspection.specCount, 1)} · treeVersion 표시 없음`,
+              warnings: [
+                '같은 패시브 숫자 ID도 버전에 따라 뜻이 달라 자동 변환하지 않습니다. 원본 빌드가 사용한 트리를 선택하세요.',
+                describePob2TreeCandidate(inspection, '0_5', legacy, release),
+                describePob2TreeCandidate(inspection, '1_0', release, legacy),
+              ],
+            },
+            [
+              { id: '0_5', label: '0.5 의미로 가져오기', primary: version === '0_5' },
+              { id: '1_0', label: '1.0 의미로 가져오기', primary: version === '1_0' },
+            ],
+          );
+          if (!selected || signal?.aborted) return null;
+          const selectedVersion = selected as '0_5' | '1_0';
+          return {
+            bundle: selectedVersion === '1_0' ? release : legacy,
+            selectionWarning: `treeVersion이 없어 사용자가 ${selectedVersion.replace('_', '.')} 트리 의미를 선택했습니다.`,
+          };
+        };
 
         // 1. Item text -> Appraisal view
         if (classified.kind === 'item_text') {
@@ -458,20 +496,38 @@ export function useUniversalImporter(store: AppStore) {
 
         // 4. GGG Official Character JSON
         if (classified.kind === 'official_character_json') {
-          let classProbeText = text.slice(0, 12000);
-          try {
-            const parsedObj = JSON.parse(text) as { character?: { class?: string }; class?: string };
-            const charClass = parsedObj.character?.class ?? parsedObj.class ?? '';
-            if (charClass) classProbeText = `${charClass} ${classProbeText}`;
-          } catch {
-            // Fall back to text probe.
+          const treeEvidence = inspectOfficialCharacterTreeEvidence(text);
+          const wantsRelease10 = needsRelease10BundleForText(treeEvidence.className);
+          let targetVersion = treeEvidence.explicitVersion ?? (wantsRelease10 ? '1_0' : null);
+          let bundle = targetVersion && store.pob2Bundle?.tree.version === targetVersion ? store.pob2Bundle : null;
+          if (!targetVersion) {
+            const [legacy, release] = await Promise.all([
+              loadFullPob2Bundle('0_5'),
+              loadFullPob2Bundle('1_0'),
+            ]);
+            if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+            const selected = await requestReviewChoice(
+              {
+                source: '공식 캐릭터 트리 버전 확인',
+                name: treeEvidence.className || '직업 표시 없음',
+                guide: true,
+                counts: `패시브 ${treeEvidence.nodeIds.length}개 · 패치 버전 표시 없음`,
+                warnings: [
+                  '이 직업·전직은 0.5와 1.0에 모두 있어 이름만으로 트리를 정할 수 없습니다. 캐릭터를 저장한 패치를 선택하세요.',
+                  describePob2NodeMeanings(treeEvidence.nodeIds, '0_5', legacy, release),
+                  describePob2NodeMeanings(treeEvidence.nodeIds, '1_0', release, legacy),
+                ],
+              },
+              [
+                { id: '0_5', label: '0.5 캐릭터로 가져오기', primary: version === '0_5' },
+                { id: '1_0', label: '1.0 캐릭터로 가져오기', primary: version === '1_0' },
+              ],
+            );
+            if (!selected || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+            targetVersion = selected as '0_5' | '1_0';
+            bundle = targetVersion === '1_0' ? release : legacy;
           }
-          const wantsRelease10 = needsRelease10BundleForText(classProbeText);
-          const targetVersion = wantsRelease10 ? '1_0' : version;
-          const bundle =
-            store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
-              ? store.pob2Bundle
-              : await loadFullPob2Bundle(targetVersion);
+          bundle ??= await loadFullPob2Bundle(targetVersion);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const result = await importOfficialCharacterJson(text, bundle, confirmCharacterUpload);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
@@ -661,7 +717,9 @@ export function useUniversalImporter(store: AppStore) {
               if (routed.ok || routed.cancelled || routed.error === VAULT_FULL_IMPORT_ERROR) return routed;
               continue;
             }
-            const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle('1_0'));
+            const treeChoice = await bundleForPob2Input(resolved.codeText, hints?.hostLabel ?? '가이드 내장 PoB2');
+            if (!treeChoice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+            const bundle = treeChoice.bundle;
             if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             const imported = await importUniversalBuildCode(resolved.codeText, bundle);
             if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
@@ -669,7 +727,7 @@ export function useUniversalImporter(store: AppStore) {
               const draft = await reviewBuild(
                 `${hints?.hostLabel ?? '가이드'} 내장 PoB2`,
                 imported.state,
-                imported.warnings ?? [],
+                [...(imported.warnings ?? []), ...(treeChoice.selectionWarning ? [treeChoice.selectionWarning] : [])],
                 bundle,
               );
               const choice = await requestReviewChoice(draft.review, [
@@ -856,7 +914,9 @@ export function useUniversalImporter(store: AppStore) {
                 : undefined;
             return executeImport(resolved.codeText, derivedName, depth + 1, options, signal);
           }
-          const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
+          const treeChoice = await bundleForPob2Input(resolved.codeText, resolved.sourceLabel);
+          if (!treeChoice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+          const bundle = treeChoice.bundle;
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const imported = await importUniversalBuildCode(resolved.codeText, bundle);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
@@ -873,7 +933,7 @@ export function useUniversalImporter(store: AppStore) {
           const draft = await reviewBuild(
             resolved.sourceLabel,
             imported.state,
-            imported.warnings ?? [],
+            [...(imported.warnings ?? []), ...(treeChoice.selectionWarning ? [treeChoice.selectionWarning] : [])],
             bundle,
           );
           const choice = await requestReviewChoice(draft.review, [

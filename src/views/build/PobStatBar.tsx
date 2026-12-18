@@ -1,3 +1,4 @@
+import { selectedFullDps } from '../../engine/pobIntegrity';
 import { calculationEvidence, currentResults } from '../../engine/calculationEvidence';
 import { AlertTriangle, Cpu, RefreshCw } from 'lucide-react';
 import type { AppStore } from '../../store/useAppStore';
@@ -50,7 +51,9 @@ function preciseGroups(outputs: PobOutputs): Array<{ titleKo: string; cells: Cel
   const minion = outputs.mainSkill?.isMinion ? outputs.minion : null;
   const off = offenceOutput(outputs) ?? p;
   const offActor: 'player' | 'minion' = minion ? 'minion' : 'player';
-  const dps = headlineDps(p, minion);
+  const dps = selectedFullDps(outputs) === 0
+    ? { value: 0, stat: 'FullDPS', labelKo: 'Full DPS' }
+    : headlineDps(p, minion);
   const dpsStat = dps.stat ?? (minion ? (pobNum(minion, 'CombinedDPS') ? 'CombinedDPS' : 'TotalDPS') : undefined);
   const dpsActor: 'player' | 'minion' = dps.stat === 'FullDPS' ? 'player' : offActor;
   const fullDps = pobNum(p, 'FullDPS');
@@ -221,7 +224,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
     completeDpsAvailable: !incomplete,
     hasPreciseOutputs: Boolean(precise),
   });
-  const treeLabel = (view.calculationTreeVersion ?? store.pob2Bundle?.tree.version ?? POB2_TREE_VERSION).replaceAll('_', '.');
+  const treeLabel = (store.pob2State.treeVersion ?? store.pob2Bundle?.tree.version ?? view.calculationTreeVersion ?? POB2_TREE_VERSION).replaceAll('_', '.');
   const runtimeLabelKo =
     view.runtime === 'web_wasm'
       ? '웹 WASM'

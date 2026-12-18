@@ -1,3 +1,5 @@
+import { enabledLinkedSockets, remapMainSelection, isTriggerGroup, selectedFullDps, socketSelection } from '../engine/pobIntegrity';
+import { TriggerDetails } from './build/TriggerDetails';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { gemLevelWithCorruption } from '../engine/gemLevel';
 import { useEffect, useMemo, useState } from 'react';
@@ -162,7 +164,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     setSupportSearch('');
   }, [store.activeSavedBuildId, pob.buildName]);
   const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
-  const activeSetup = report?.activeSetup ?? pob.skills[0];
+  const activeSetup = pob.skills.find(s => s.id === pob.activeSkillSetupId) ?? report?.activeSetup ?? pob.skills[0];
 
   const skillsSummary = useMemo(
     () => (bundle ? evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
@@ -275,6 +277,14 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     );
   }
 
+  const selectedGem = bundle.gems.activeSkills.find(g => g.id === activeSetup.activeSkillId);
+  const canLink = selectedGem?.tags.includes('meta') || isTriggerGroup(activeSetup);
+  const linked = activeSetup.linkedActiveIndices ?? [];
+  const spells = canLink ? bundle.gems.activeSkills.filter(g =>
+    !g.name.startsWith('[DNT') && !g.id.startsWith('Support') && !g.tags.includes('meta') &&
+    (g.tags.includes('spell') || g.tags.includes('curse')) &&
+    (!supportSearch.trim() || [g.nameKo, g.name].some(name => name.toLowerCase().includes(supportSearch.trim().toLowerCase())))
+  ) : [];
   const activeRow = skillsSummary.rows.find((r) => r.setupId === activeSetup.id);
   const disabledSet = new Set(activeSetup.disabledSupportIndices ?? []);
   const releaseData = report.calculation.gameVersion === spellIntrinsicsSource.gameVersion;
@@ -294,16 +304,21 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     const next = new Set(activeSetup.disabledSupportIndices ?? []);
     if (next.has(idx)) next.delete(idx);
     else next.add(idx);
-    store.updatePob2SkillSetup(activeSetup.id, { disabledSupportIndices: [...next].sort((a, b) => a - b) });
+    const disabledSupportIndices = [...next].sort((a,b) => a-b);
+    store.updatePob2SkillSetup(activeSetup.id, {
+      disabledSupportIndices,
+      ...remapMainSelection(activeSetup, { ...activeSetup, disabledSupportIndices }),
+    });
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <TriggerDetails store={store} out={preciseOutputs}/>
       {!isSimple && (preciseOutputs ? (
         <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
           <div className="metric-cell">
             <span className="kpi-label">
-              PoB2 주력 유효 DPS ({report.activeSkill?.nameKo} · Lv.{report.effectiveGemLevel} · {activeSetup.linkSockets}링크)
+              PoB2 주력 유효 DPS ({preciseOutputs.mainSkill.name ?? selectedGem?.nameKo} · Lv.{report.effectiveGemLevel} · {activeSetup.linkSockets}링크)
             </span>
             <span className="kpi-value gold">
               {fmtCompact(pobNum(preciseOffence, 'CombinedDPS') ?? pobNum(preciseOffence, 'TotalDPS'))}
@@ -324,11 +339,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               )
             </span>
             <span className="kpi-value jade">
-              {(() => {
-                const full = pobNum(precisePlayer, 'FullDPS') ?? 0;
-                const main = pobNum(preciseOffence, 'CombinedDPS') ?? pobNum(preciseOffence, 'TotalDPS') ?? 0;
-                return fmtCompact(full > 0 ? full : main);
-              })()}
+              {fmtCompact(selectedFullDps(preciseOutputs))}
             </span>
             <span className="kpi-meta">
               유효 체력 {fmtCompact(pobNum(precisePlayer, 'TotalEHP'))} · 물리 최대피격{' '}
@@ -371,7 +382,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               합산 Full DPS ({skillsSummary.fullDpsSkillCount > 0 ? `${skillsSummary.fullDpsSkillCount}개 스킬 합산` : '포함 체크 시 집계'})
             </span>
             <span className="kpi-value jade">
-              {(skillsSummary.fullDps > 0 ? skillsSummary.fullDps : report.effectiveDps).toLocaleString()}
+              {skillsSummary.fullDps.toLocaleString()}
             </span>
             <span className="kpi-meta">
               유효 체력 {report.overallEhp.toLocaleString()} · 물리 최대피격 {report.physMaxHit.toLocaleString()} · 무기 세트 {'I'.repeat(activeGearSet(pob))}
@@ -433,6 +444,13 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 const pobGroup = preciseGroups[index] ?? preciseGroups.find((g) => g.index === index + 1) ?? null;
                 const fullDpsChecked = setup.includeInFullDps ?? row.includeInFullDps ?? pobGroup?.includeInFullDPS ?? false;
                 const fullDpsCount = setup.dpsCount ?? setup.count ?? row.count ?? pobGroup?.count ?? 1;
+                const partSocket = enabledLinkedSockets(setup)[(setup.mainActiveSkill ?? 1) - (setup.activeGemEnabled === false ? 1 : 2)];
+                const selectedSettings = partSocket == null ? setup : setup.linkedGemSettings?.[partSocket];
+                const updatePart = (patch: { skillPart?: number; statSet?: number }) => {
+                  store.updatePob2SkillSetup(setup.id, partSocket == null ? patch : {
+                    linkedGemSettings: { ...setup.linkedGemSettings, [partSocket]: { ...setup.linkedGemSettings?.[partSocket], ...patch } },
+                  });
+                };
                 const groupParts = pobGroup?.parts ?? [];
                 const groupStatSets = pobGroup?.statSets ?? [];
                 const scopedCalculation = scopedDpsBySetup.get(setup.id);
@@ -458,7 +476,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       background: isSelected ? 'rgba(255, 255, 255, 0.055)' : undefined,
                       boxShadow: isSelected ? 'inset 3px 0 0 var(--gold)' : undefined,
                     }}
-                    onClick={() => store.setPob2State((prev) => ({ ...prev, activeSkillSetupId: setup.id }))}
+                    onClick={() => store.setPob2State((prev) => ({ ...prev, activeGrantedSkillId: undefined, activeSkillSetupId: setup.id }))}
                   >
                     <td onClick={(e) => e.stopPropagation()}>
                       <button
@@ -487,11 +505,11 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                             className="select"
                             style={{ height: 22, fontSize: 11, padding: '0 6px' }}
                             aria-label={`${row.skillNameKo} 스킬 파트`}
-                            value={setup.skillPart ?? pobGroup?.part ?? 1}
+                            value={selectedSettings?.skillPart ?? pobGroup?.part ?? 1}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => {
                               const skillPart = Math.max(1, Number(e.target.value) || 1);
-                              store.updatePob2SkillSetup(setup.id, { skillPart });
+                              updatePart({ skillPart });
                               syncMainSkillEngine({ part: skillPart });
                             }}
                           >
@@ -507,11 +525,11 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                             className="select"
                             style={{ height: 22, fontSize: 11, padding: '0 6px' }}
                             aria-label={`${row.skillNameKo} 스탯 세트`}
-                            value={setup.statSet ?? pobGroup?.statSet ?? 1}
+                            value={selectedSettings?.statSet ?? pobGroup?.statSet ?? 1}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => {
                               const statSet = Math.max(1, Number(e.target.value) || 1);
-                              store.updatePob2SkillSetup(setup.id, { statSet });
+                              updatePart({ statSet });
                               syncMainSkillEngine({ statSet });
                             }}
                           >
@@ -774,8 +792,10 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   style={{ width: '100%', minWidth: 0 }}
                   aria-label="사용할 주력 스킬 선택"
                   value={activeSetup.activeSkillId}
+                  disabled={linked.length > 0}
+                  title={linked.length ? '연결 주문을 비운 뒤 메타 스킬을 변경하세요.' : undefined}
                   onChange={(e) =>
-                    store.updatePob2SkillSetup(activeSetup.id, { activeSkillId: e.target.value })
+                    store.updatePob2SkillSetup(activeSetup.id, { activeSkillId: e.target.value, mainActiveSkill: 1, mainActiveSkillCalcs: 1 })
                   }
                 >
                   {!filteredActiveSkills.some((g) => g.id === activeSetup.activeSkillId) && report.activeSkill && (
@@ -793,6 +813,22 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 10 }}>
+              <label className="calc-field">
+                <span><input type="checkbox" checked={activeSetup.activeGemEnabled !== false}
+                  onChange={e => store.updatePob2SkillSetup(activeSetup.id, {
+                    activeGemEnabled: e.target.checked,
+                    ...remapMainSelection(activeSetup, { ...activeSetup, activeGemEnabled: e.target.checked }),
+                  })}/> 액티브 젬 사용</span>
+              </label>
+              {canLink && <label className="calc-field">그룹 내 주력 주문
+                <select className="select" value={activeSetup.mainActiveSkill ?? 1}
+                  onChange={e => store.updatePob2SkillSetup(activeSetup.id, { mainActiveSkill: Number(e.target.value), mainActiveSkillCalcs: Number(e.target.value) })}>
+                  {activeSetup.activeGemEnabled !== false && <option value={1}>{selectedGem?.nameKo ?? activeSetup.nameKo}</option>}
+                  {enabledLinkedSockets(activeSetup).map((idx, i) => <option key={idx} value={i + (activeSetup.activeGemEnabled === false ? 1 : 2)}>
+                    홈 {idx + 1} · {bundle.gems.activeSkills.find(g => g.id === activeSetup.supportIds[idx])?.nameKo ?? activeSetup.supportIds[idx]}
+                  </option>)}
+                </select>
+              </label>}
               <label className="calc-field" style={{ minWidth: 0 }}>
                 {completeDpsAvailable ? `기본 젬 레벨 (유효 ${report.effectiveGemLevel})` : '기본 젬 레벨'}
                 {activeSetup.corruptLevel ? ` · 타락 ${activeSetup.corruptLevel > 0 ? '+' : ''}${activeSetup.corruptLevel}` : ''}
@@ -911,6 +947,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     type="button"
                     className={`segmented-btn ${activeSetup.linkSockets === lt.links ? 'active' : ''}`}
                     style={{ minWidth: 0, minHeight: 38, padding: '3px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
+                    disabled={linked.some(i => i >= lt.links - 1)}
                     onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: lt.links })}
                   >
                     <span style={{ fontSize: 13 }}>{lt.shortKo}</span>
@@ -924,7 +961,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               <input
                 className="input"
                 style={{ height: 32, flex: '1 1 180px', minWidth: 0 }}
-                placeholder={`보조 젬 ${bundle.gems.supportGems.length}종 검색 (예: 집중, 신속, 초임계, 관통)`}
+                placeholder={canLink ? '연결 주문 또는 보조 젬 검색' : `보조 젬 ${bundle.gems.supportGems.length}종 검색 (예: 집중, 신속, 초임계, 관통)`}
                 value={supportSearch}
                 onChange={(e) => setSupportSearch(e.target.value)}
               />
@@ -948,7 +985,8 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 const currentSupId = activeSetup.supportIds[idx] ?? '';
                 const isDisabled = disabledSet.has(idx);
                 const chosenGem = bundle.gems.supportGems.find((g) => g.id === currentSupId);
-                const statSummary = chosenGem
+                const spell = linked.includes(idx) ? bundle.gems.activeSkills.find(g => g.id === currentSupId) : undefined;
+                const statSummary = spell ? (isDisabled ? '비활성화됨' : '연결 주문') : chosenGem
                   ? isDisabled
                     ? '비활성화됨'
                     : chosenGem.calculationAvailable === false
@@ -1001,10 +1039,15 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         store.updatePob2SkillSetup(activeSetup.id, {
                           supportIds: next,
                           ...resetSupportMetaForSwap(activeSetup, idx, next.length),
+                          ...socketSelection(activeSetup, idx, e.target.value, spells.some(g => g.id === e.target.value)),
                         });
                       }}
                     >
-                      <option value="">(보조 젬 비우기)</option>
+                      <option value="">(홈 비우기)</option>
+                      {spell && !spells.some(g => g.id === spell.id) && <option value={spell.id}>{spell.nameKo}</option>}
+                      {canLink && <optgroup label="연결 주문">
+                        {spells.map(g => <option key={g.id} value={g.id}>{g.nameKo} · {g.name}</option>)}
+                      </optgroup>}
                       {chosenGem && !filteredSupports.some((g) => g.id === chosenGem.id) && (
                         <option value={chosenGem.id}>{chosenGem.nameKo}</option>
                       )}
@@ -1014,6 +1057,15 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         </option>
                       ))}
                     </select>
+                    {spell && (['supportLevels', 'supportQualities'] as const).map(key => {
+                      const level = key === 'supportLevels';
+                      const fallback = level ? 20 : 0;
+                      return <label key={key}>{level ? '레벨' : '품질'} <NumericInput className="input" style={{width:60}}
+                        min={level ? 1 : 0} max={40} integer value={activeSetup[key]?.[idx] ?? fallback}
+                        onChangeValue={v => store.updatePob2SkillSetup(activeSetup.id, {
+                          [key]: activeSetup.supportIds.map((_, i) => i === idx ? v : activeSetup[key]?.[i] ?? fallback),
+                        })}/></label>;
+                    })}
                     <span
                       className="num"
                       title={statSummary}
@@ -1118,7 +1170,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             </div>
           </section>}
 
-          {completeDpsAvailable && <section className="panel" aria-label="최적 보조 젬 추천">
+          {completeDpsAvailable && !canLink && <section className="panel" aria-label="최적 보조 젬 추천">
             <div className="panel-header" style={{ padding: '9px 16px' }}>
               <h2 className="panel-title">추천 보조 젬 TOP 3</h2>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>

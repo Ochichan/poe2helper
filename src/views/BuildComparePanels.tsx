@@ -711,7 +711,7 @@ export function BuildComparePanel({ store }: PanelProps) {
                         {isActiveWs && <span className="tag tag-gold" style={{ marginLeft: 6, fontSize: 10.5 }}>현재</span>}
                       </th>
                       <td className="right num gold">{off ? fmtCompact(dps) : '—'}</td>
-                      <td className="right num">{p && full && full > 0 ? fmtCompact(full) : '—'}</td>
+                      <td className="right num">{p && full != null ? fmtCompact(full) : '—'}</td>
                       <td className="right num jade">{p ? fmtCompact(pobNum(p, 'TotalEHP')) : '—'}</td>
                       <td className="right num">
                         {p ? `${fmtInt(pobNum(p, 'Life'))} / ${fmtInt(pobNum(p, 'EnergyShield'))}` : '—'}
