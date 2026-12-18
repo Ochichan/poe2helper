@@ -322,8 +322,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     isRecord(gear) &&
     GEAR_SLOTS.every((slot) => isGearSlotItem(gear[slot])) &&
     Array.isArray(skills) &&
-    skills.length > 0 &&
-    skills.every(
+    (skills.length === 0 ? value.activeSkillSetupId === '' : skills.every(
       (setup) =>
         isRecord(setup) &&
         isText(setup.id) &&
@@ -353,7 +352,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
         (setup.dpsCount === undefined || isWholeInRange(setup.dpsCount, 1, 100)) &&
         (setup.skillPart === undefined || isWholeInRange(setup.skillPart, 1, 100)) &&
         (setup.statSet === undefined || isWholeInRange(setup.statSet, 1, 100)),
-    ) &&
+    )) &&
     isFormatDiagnostics(value.formatDiagnostics) &&
     isPassivePointBudget(value.passivePointBudget) &&
     (value.ascendancyPointBudget === undefined || isWholeInRange(value.ascendancyPointBudget, 0, 8))

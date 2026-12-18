@@ -1,3 +1,5 @@
+import { useBuildTransfer } from './build/BuildTransfer';
+import { requestOnboardingHelp } from '../components/onboardingGuides';
 import { reviewBuild, useImportReview } from './build/ImportReview';
 import { useState } from 'react';
 import {
@@ -21,7 +23,7 @@ import {
 } from '../components/UniversalImportModal';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition, legacyModeUnavailable } from '../data/poe2ItemCatalog';
-import { detectPoe1PobInput, encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import {
   classifyDroppedOrPastedInput,
   needsRelease10BundleForText,
@@ -30,12 +32,13 @@ import {
 } from '../engine/universalImport';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import {
+  CharacterUploadCancelled,
   importOfficialCharacterJson,
   MAX_OFFICIAL_CHARACTER_JSON_BYTES,
   OfficialCharacterImportError,
 } from '../engine/officialCharacterImport';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
+import { isTauriRuntime } from '../services/nativeBridge';
 import { hasPob2Engine } from '../services/pob2Bridge';
 import { loadFullPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
@@ -59,7 +62,8 @@ interface BuildVaultPanelProps {
 }
 
 export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
-  const { requestReview, reviewDialog } = useImportReview();
+  const transfer = useBuildTransfer(store);
+  const { requestReview, confirmCharacterUpload, reviewDialog } = useImportReview();
   const [newBuildName, setNewBuildName] = useState<string>('');
   const [newBuildTags, setNewBuildTags] = useState<string>('');
   const [universalCodeDraft, setUniversalCodeDraft] = useState<string>('');
@@ -78,11 +82,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const savedBuilds = store.savedBuilds;
   const prefs = store.displayPrefs;
   const isExpert = prefs?.uiMode === 'expert';
-  const currentClsKo = bundle?.tree.classes.find((c) => c.id === pob.classId)?.nameKo ?? pob.classId;
-  const currentAscKo =
-    bundle?.tree.classes
-      .find((c) => c.id === pob.classId)
-      ?.ascendancies.find((a) => a.id === pob.ascendancyId)?.nameKo ?? pob.ascendancyId;
   const patchMode: Pob2PatchMode = pob.treeVersion === '1_0' ? '1.0' : pob.patchMode ?? '0.5';
   const releaseCharacterImport = bundle?.gems.version === '1_0' || bundle?.tree.version === '1_0';
   const canImportOfficialCharacter = releaseCharacterImport || isTauriRuntime() || hasPob2Engine();
@@ -97,22 +96,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     if (!store.saveCurrentBuildToVault(name, tags)) return;
     setNewBuildName('');
     setNewBuildTags('');
-  };
-
-  const handleCopyWlp2 = async () => {
-    const code = store.exportPob2ShareCode();
-    await writeClipboard(code);
-    store.pushToast('jade', '수첩 공유 코드 복사 완료', '전체 빌드(트리·장비·플라스크·호신부·설정·메모)를 복사했습니다.');
-  };
-
-  const handleCopyPob2XmlCode = async () => {
-    try {
-      const code = await encodePob2XmlCode(pob, bundle);
-      await writeClipboard(code);
-      store.pushToast('jade', 'PoB2 호환 코드 복사 완료', 'Path of Building 2 / pobb.in 호환 zlib XML 코드를 복사했습니다.');
-    } catch {
-      store.pushToast('crimson', 'PoB2 코드 생성 실패', '브라우저 압축 API를 사용할 수 없습니다.');
-    }
   };
 
   const handleUniversalImport = async (input = universalCodeDraft) => {
@@ -136,7 +119,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         const outcome = await universalImporter.runImport(trimmed);
         if (outcome.ok) {
           setUniversalCodeDraft('');
-        } else {
+        } else if (!outcome.cancelled) {
           window.dispatchEvent(
             new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
               detail: {
@@ -198,7 +181,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         const outcome = await universalImporter.runImport(resolved.codeText, derivedName);
         if (outcome.ok) {
           setUniversalCodeDraft('');
-        } else {
+        } else if (!outcome.cancelled) {
           window.dispatchEvent(
             new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
               detail: {
@@ -277,7 +260,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         bundle.tree.version !== '1_0' && needsRelease10BundleForText(rawText.slice(0, 12000))
           ? await loadFullPob2Bundle('1_0')
           : bundle;
-      const result = await importOfficialCharacterJson(rawText, targetBundle);
+      const result = await importOfficialCharacterJson(rawText, targetBundle, confirmCharacterUpload);
       const draft = await reviewBuild('공식 캐릭터 파일', result.state, [...result.warnings, ...result.limitations], targetBundle);
       requestReview(draft.review, () => {
         if (!store.canCreateBuildInVault()) {
@@ -299,6 +282,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         );
       });
     } catch (error) {
+      if (error instanceof CharacterUploadCancelled) return;
       const message = error instanceof OfficialCharacterImportError
         ? error.message
         : '내장 PoB2 엔진이 이 파일을 변환하지 못했습니다.';
@@ -320,6 +304,8 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {transfer.dialog}
+      {universalImporter.reviewDialog}
       {reviewDialog}
       {isExpert && report && <CalculationCoverageNotice report={report} precise={store.pobPrecise?.view} />}
       <div className="equal-split">
@@ -392,7 +378,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               />
               <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveNewBuild}>
                 <Plus size={13} />
-                현재 빌드 저장
+                {store.activeSavedBuildId ? '사본 만들기' : '현재 빌드 저장'}
               </button>
             </div>
 
@@ -548,7 +534,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                     }} />
                 </label>
                 <small className="panel-hint">
-                  공식 홈페이지에서 내려받은 캐릭터 정보 파일을 기기에서 바로 읽습니다. 계정 로그인이나 API 연결 기능이 아닙니다.
+                  공식 캐릭터 상세 파일을 선택하세요. 계정 로그인이나 API 연결 기능이 아닙니다. 웹 서버에서 변환할 때는 전송 전에 확인합니다.
                   {releaseCharacterImport && ' 1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다.'}
                 </small>
               </div>
@@ -584,30 +570,31 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                     } catch (error) { store.pushToast('crimson','파일 읽기 실패',error instanceof Error ? error.message : file.name); }
                   }}/>
                 </label>
-                <small>웹에서 편집 후 파일을 저장하고 데스크톱 보관함에서 열어 정밀 계산하세요. 메모와 장비가 포함됩니다.</small>
-                <button type="button" className="btn btn-sm" onClick={() => void handleCopyWlp2()}>
+                <small>다른 PC에서 이어 할 때는 .wlp2 파일을 저장하고 그 PC의 수첩에서 여세요. 현재 빌드의 메모와 장비가 포함됩니다.</small>
+                <button type="button" className="btn btn-sm" onClick={() => transfer.open({ target: 'wlp' })}>
                   <Copy size={12} />
                   수첩 공유 코드 복사
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => void handleCopyPob2XmlCode()}>
+                <button type="button" className="btn btn-sm" onClick={() => transfer.open({ target: 'pob' })}>
                   <Download size={12} />
                   PoB2 / pobb.in 코드 복사
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() =>
-                    void store.createPublicShortLink(
-                      'build',
-                      pob.buildName,
-                      `${currentClsKo}${currentAscKo ? ` · ${currentAscKo}` : ''} Lv.${pob.level}`,
-                      { code: store.exportPob2ShareCode() },
-                    )
-                  }
+                  onClick={() => transfer.open({ target: 'public' })}
                 >
                   <Share2 size={12} />
-                  짧은 링크 공유 (/b/...)
+                  공개 링크 공유
                 </button>
+              </div>
+              <div className="road-actions">
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => transfer.open({ target: 'game' })}>
+                  <Download size={13}/> 게임용 가이드로 내보내기
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => requestOnboardingHelp('pob2-import')}>PoB2에서 가져오는 법</button>
+                <button type="button" className="btn btn-sm" onClick={() => requestOnboardingHelp('pob2-export')}>PoB2로 보내는 법</button>
+                <button type="button" className="btn btn-sm" onClick={() => requestOnboardingHelp('game-guide')}>게임에서 여는 법</button>
               </div>
               <textarea
                 className="textarea mono"

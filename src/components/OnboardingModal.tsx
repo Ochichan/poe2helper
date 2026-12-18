@@ -1,134 +1,224 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2,
+  ArrowLeft,
+  ArrowRight,
+  BookOpenCheck,
+  Boxes,
+  Check,
+  CircleHelp,
+  ExternalLink,
+  FileInput,
   Filter,
-  FolderSearch,
   Hammer,
-  Layers,
-  ShieldCheck,
+  PackageOpen,
+  Search,
+  Share2,
   Sparkles,
   Upload,
   X,
 } from 'lucide-react';
 import { BUILD_PRESETS } from '../data/buildPresets';
-import { detectBuildPlannerDir, detectClientLogPath, isTauriRuntime } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { OnboardingGuide } from './OnboardingGuide';
+import {
+  getSavedOnboardingTopic,
+  ONBOARDING_DONE_KEY,
+  ONBOARDING_GUIDES,
+  OPEN_ONBOARDING_EVENT,
+  requestRegexWorkspace,
+  saveOnboardingOutcome,
+  shouldAutoOpenOnboarding,
+  type OnboardingOutcome,
+  type OnboardingTopic,
+} from './onboardingGuides';
+import './onboarding.css';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
 
-export const ONBOARDING_DONE_KEY = 'wl.onboarded.v1';
+export { ONBOARDING_DONE_KEY, shouldAutoOpenOnboarding };
+export type { OnboardingOutcome, OnboardingTopic } from './onboardingGuides';
 
 interface OnboardingModalProps {
   store: AppStore;
   open: boolean;
-  onClose: () => void;
+  onClose: (outcome: OnboardingOutcome) => void;
   onOpenImport: () => void;
 }
 
-export function shouldAutoOpenOnboarding(): boolean {
-  if (typeof window === 'undefined') return false;
-  // Never block deep links, public share links (/b/<id> or ?share=<id>), or automated tests specifying ?view=...
-  const params = new URLSearchParams(window.location.search);
-  if (params.has('view') || params.has('share')) return false;
-  if (/^\/b\/[A-Za-z0-9_-]{4,32}\/?$/.test(window.location.pathname)) return false;
-  try {
-    return !window.localStorage.getItem(ONBOARDING_DONE_KEY);
-  } catch {
-    return false;
-  }
-}
+type OnboardingStage = 'choose' | 'guide' | 'ready';
 
-export function markOnboardingDone(): void {
-  try {
-    window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
-    window.localStorage.setItem('wl.started.v1', '1');
-  } catch {
-    // Session-only fallback.
-  }
-}
+const TOPIC_ACTION_LABELS: Record<OnboardingTopic, string> = {
+  sample: '예제 빌드 열기',
+  import: '빌드 가져오기 열기',
+  'pob2-import': '보관함의 코드 입력 열기',
+  'pob2-export': 'PoB2 코드 복사 화면 열기',
+  'wlp2-transfer': '.wlp2 저장 화면 열기',
+  'game-guide': '게임용 가이드 내보내기 열기',
+  share: '공유 형식 고르기',
+  item: '아이템 감정 칸 열기',
+  filter: '아이템 필터 만들기 열기',
+  search: '상점 · 창고 검색어 열기',
+};
+
+const PURPOSES: Array<{
+  topic: OnboardingTopic;
+  title: string;
+  description: string;
+  icon: typeof Sparkles;
+  tone: 'gold' | 'jade' | 'steel';
+}> = [
+  {
+    topic: 'sample',
+    title: '아직 빌드가 없어요',
+    description: '게임 없이 예제로 주력 스킬과 다음 목표 하나를 찾아봅니다.',
+    icon: Sparkles,
+    tone: 'gold',
+  },
+  {
+    topic: 'import',
+    title: '공략이나 내 캐릭터를 가져올래요',
+    description: '주소 · 긴 코드 · 파일 중 받은 자료의 모양부터 고릅니다.',
+    icon: Upload,
+    tone: 'steel',
+  },
+  {
+    topic: 'pob2-export',
+    title: '게임이나 다른 프로그램에서 볼래요',
+    description: 'PoB2 · 다른 PC · 친구 · 게임 중 보낼 곳에 맞는 형식을 찾습니다.',
+    icon: ExternalLink,
+    tone: 'jade',
+  },
+  {
+    topic: 'item',
+    title: '아이템을 확인할래요',
+    description: '직접 복사한 아이템 글로 감정하고, 확인 후 실시간 시세를 찾습니다.',
+    icon: Hammer,
+    tone: 'gold',
+  },
+  {
+    topic: 'filter',
+    title: '바닥 아이템 표시를 바꿀래요',
+    description: '.filter 파일을 만들고 게임 설정에서 직접 선택합니다.',
+    icon: Filter,
+    tone: 'steel',
+  },
+  {
+    topic: 'search',
+    title: '창고나 상점에서 찾을래요',
+    description: 'Ctrl+F 검색창에 붙여넣을 한 줄을 만듭니다.',
+    icon: Search,
+    tone: 'jade',
+  },
+];
+
+const RELATED_TOPICS: Record<OnboardingTopic, OnboardingTopic[]> = {
+  sample: ['sample'],
+  import: ['import', 'pob2-import'],
+  'pob2-import': ['pob2-import', 'import'],
+  'pob2-export': ['pob2-export', 'wlp2-transfer', 'game-guide', 'share'],
+  'wlp2-transfer': ['pob2-export', 'wlp2-transfer', 'game-guide', 'share'],
+  'game-guide': ['pob2-export', 'wlp2-transfer', 'game-guide', 'share'],
+  share: ['pob2-export', 'wlp2-transfer', 'game-guide', 'share'],
+  item: ['item'],
+  filter: ['filter', 'search'],
+  search: ['search', 'filter'],
+};
 
 export function OnboardingModal({ store, open, onClose, onOpenImport }: OnboardingModalProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedStart, setSelectedStart] = useState<'appraise' | 'regex' | 'starter' | null>(null);
-  const [detecting, setDetecting] = useState(false);
-  const [detectNote, setDetectNote] = useState<string>('');
+  const [stage, setStage] = useState<OnboardingStage>('choose');
+  const [topic, setTopic] = useState<OnboardingTopic>('sample');
+  const [checkedSteps, setCheckedSteps] = useState<boolean[]>([false, false, false]);
+  const [launching, setLaunching] = useState(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
-  const isDesktop = isTauriRuntime();
-  const uiMode = store.displayPrefs?.uiMode ?? 'simple';
+  const requestedTopicRef = useRef<OnboardingTopic | null>(null);
 
-  const beginnerStarter =
-    BUILD_PRESETS.find((p) => p.id === 'titan-shield-wall-supercharged-slam') ??
-    BUILD_PRESETS.find((p) => p.id !== 'shaman-empty-charm-reactor') ??
-    BUILD_PRESETS[0];
+  const beginnerStarter = useMemo(
+    () =>
+      BUILD_PRESETS.find((preset) => preset.id === 'titan-shield-wall-supercharged-slam') ??
+      BUILD_PRESETS.find((preset) => preset.id !== 'shaman-empty-charm-reactor') ??
+      BUILD_PRESETS[0],
+    [],
+  );
+  const sampleSkill = beginnerStarter?.skills.find((skill) => skill.id === beginnerStarter.activeSkillSetupId) ?? beginnerStarter?.skills[0];
+  const relatedTopics = RELATED_TOPICS[topic];
 
-  const finish = (applyChoice = false) => {
-    if (applyChoice) {
-      if (selectedStart === 'appraise') {
-        store.setReforgeSubTab('appraise');
-        store.setActiveView('reforge');
-      } else if (selectedStart === 'regex') {
-        store.setActiveView('regex');
-      } else if (selectedStart === 'starter' && beginnerStarter && !store.activePublicShare) {
-        if (store.isDemoDataActive) store.clearDemoData();
-        store.applyBuildPreset(beginnerStarter.id);
-        store.setBuildSubTab('tree');
-        store.setActiveView('build');
-      }
-    }
-    markOnboardingDone();
-    onClose();
+  const closeWith = (outcome: OnboardingOutcome) => {
+    saveOnboardingOutcome(outcome, stage === 'choose' ? undefined : topic);
+    onClose(outcome);
   };
 
-  useDismiss(open, () => finish(false), null);
+  useDismiss(open, () => closeWith('close'), null);
   useModalFocus(open, modalRef);
 
   useEffect(() => {
-    if (open) {
-      setStep(1);
-      setSelectedStart(null);
-      setDetectNote('');
+    const onRequested = (event: Event) => {
+      const requested = (event as CustomEvent<{ topic?: OnboardingTopic }>).detail?.topic;
+      if (!requested || !(requested in ONBOARDING_GUIDES)) return;
+      requestedTopicRef.current = requested;
+      setTopic(requested);
+      setCheckedSteps([false, false, false]);
+      setStage('guide');
+    };
+    window.addEventListener(OPEN_ONBOARDING_EVENT, onRequested);
+    return () => window.removeEventListener(OPEN_ONBOARDING_EVENT, onRequested);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const resumeTopic = requestedTopicRef.current ?? getSavedOnboardingTopic();
+    requestedTopicRef.current = null;
+    setCheckedSteps([false, false, false]);
+    setLaunching(false);
+    if (resumeTopic) {
+      setTopic(resumeTopic);
+      setStage('guide');
+    } else {
+      setStage('choose');
     }
   }, [open]);
 
   if (!open) return null;
 
-  const handleAutoDetect = async () => {
-    setDetecting(true);
-    setDetectNote('');
-    try {
-      const [logPath, plannerDir] = await Promise.all([
-        detectClientLogPath(),
-        detectBuildPlannerDir(store.buildPlannerDir),
-      ]);
-      if (logPath) {
-        store.setClientLogPath(logPath);
+  const chooseTopic = (nextTopic: OnboardingTopic) => {
+    setTopic(nextTopic);
+    setCheckedSteps([false, false, false]);
+    setStage('guide');
+  };
+
+  const performAction = (outcome: 'action-started' | 'completed') => {
+    if (launching) return;
+    if (topic === 'sample') {
+      if (!beginnerStarter || store.activePublicShare) {
+        store.pushToast('gold', '공유 빌드를 먼저 닫아 주세요', '현재 공유 빌드를 보존한 채로 예제 안내를 열 수 없습니다.');
+        return;
       }
-      if (plannerDir) {
-        await store.setBuildPlannerDir(plannerDir);
+      setLaunching(true);
+      const enteredDemo = !store.isDemoDataActive;
+      if (enteredDemo) store.loadDemoData();
+      const applied = store.applyBuildPreset(beginnerStarter.id);
+      if (!applied) {
+        if (enteredDemo) store.clearDemoData();
+        setLaunching(false);
+        return;
       }
-      let watchOk = store.logWatchActive;
-      if (logPath && !store.logWatchActive) {
-        watchOk = await store.toggleLogWatcher(logPath);
-      }
-      if (logPath || plannerDir) {
-        setDetectNote(
-          [
-            logPath
-              ? watchOk
-                ? '게임 로그(Client.txt)를 자동으로 찾아 연동을 켰습니다.'
-                : '게임 로그 경로는 찾았지만 자동 연동을 켜지 못했습니다. [설정]에서 경로 권한을 확인해 주세요.'
-              : '게임 로그는 아직 찾지 못했습니다.',
-            plannerDir ? '공식 빌드 폴더도 연결했습니다.' : '',
-          ]
-            .filter(Boolean)
-            .join(' '),
-        );
-      } else {
-        setDetectNote('자동으로 설치 폴더를 찾지 못했습니다. 게임을 한 번 실행한 뒤 다시 누르거나 설정에서 경로를 고를 수 있습니다.');
-      }
-    } finally {
-      setDetecting(false);
+      store.setBuildSubTab('skills');
+      store.setActiveView('build');
+    } else if (topic === 'import') {
+      saveOnboardingOutcome(outcome, topic);
+      onClose(outcome);
+      onOpenImport();
+      return;
+    } else if (topic === 'item') {
+      store.setReforgeSubTab('appraise');
+      store.setActiveView('reforge');
+    } else if (topic === 'filter' || topic === 'search') {
+      requestRegexWorkspace(topic);
+      store.setActiveView('regex');
+    } else {
+      store.setBuildSubTab('vault');
+      store.setActiveView('build');
     }
+    closeWith(outcome);
   };
 
   return (
@@ -136,217 +226,155 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="레이클라스트 수첩 처음 시작 안내"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) finish(false);
+      aria-labelledby="onboarding-title"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeWith('close');
       }}
     >
-      <div className="modal-card onboarding-modal" ref={modalRef} tabIndex={-1}>
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <Sparkles size={15} style={{ color: 'var(--gold)' }} />
-            레이클라스트 수첩 빠른 시작 ({step} / 3)
-          </h2>
-          <button type="button" className="btn btn-sm btn-ghost" aria-label="안내 닫기" onClick={() => finish(false)}>
+      <div className="modal-card onboarding-modal onboarding-v2" ref={modalRef} tabIndex={-1}>
+        <div className="panel-header onboarding-header">
+          <div>
+            <h2 className="panel-title" id="onboarding-title">
+              <BookOpenCheck size={17} aria-hidden="true" />
+              처음 할 일 찾기
+            </h2>
+            <span>{stage === 'choose' ? '연습부터 게임에 옮기기까지' : stage === 'guide' ? '화면을 열기 전에 순서를 확인해요' : '이제 직접 해 볼 차례예요'}</span>
+          </div>
+          <button type="button" className="btn btn-sm btn-ghost" aria-label="안내 닫기" onClick={() => closeWith('close')}>
             <X size={15} />
           </button>
         </div>
 
-        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="onboarding-stepper" aria-hidden="true">
-            <span className={step >= 1 ? 'active' : ''}>1. 시작 방법</span>
-            <span className={step >= 2 ? 'active' : ''}>{isDesktop ? '2. 게임 자동 연동' : '2. 핵심 사용 팁'}</span>
-            <span className={step >= 3 ? 'active' : ''}>3. 화면 난이도</span>
-          </div>
+        <div className="onboarding-progress" aria-label="안내 진행 단계">
+          <span className="is-active">목적 선택</span>
+          <span className={stage !== 'choose' ? 'is-active' : ''}>순서 확인</span>
+          <span className={stage === 'ready' ? 'is-active' : ''}>직접 해 보기</span>
+        </div>
 
-          {step === 1 && (
+        <div className="panel-body onboarding-body">
+          {stage === 'choose' && (
             <>
-              <div>
-                <h3 style={{ margin: '0 0 6px', fontSize: 'calc(16px * var(--font-scale, 1))' }}>
-                  어려운 설정 없이, 지금 필요한 것부터 바로 시작하세요
-                </h3>
-                <p style={{ margin: 0, fontSize: 'calc(13px * var(--font-scale, 1))', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                  별도 프로그램 설치나 회원가입 없이 아래 3가지 중 하나만 눌러도 바로 PoE 2 도우미를 쓸 수 있습니다.
-                </p>
+              <div className="onboarding-intro">
+                <h3>무엇을 해 볼까요?</h3>
+                <p>게임을 켜지 않아도 예제로 연습할 수 있어요. 연동이나 로그인은 필요해질 때만 안내합니다.</p>
               </div>
-              <div className="onboarding-choice-grid">
-                <button
-                  type="button"
-                  className="sub-card onboarding-choice"
-                  onClick={() => {
-                    finish(false);
-                    onOpenImport();
-                  }}
-                >
-                  <Upload size={20} style={{ color: 'var(--gold)' }} />
-                  <strong>1. 유튜브·해외 빌드 링크 그대로 가져오기</strong>
-                  <span>
-                    {isDesktop
-                      ? '유튜브 설명란·해외 공략 주소나 .build 파일을 그대로 붙여넣으면 패시브·스킬·장비 순서를 한글로 정리해 줍니다.'
-                      : '내 .build 파일이나 해외 공략 페이지 본문(Ctrl+A 복사)을 붙여넣으면 한글 빌드 가이드로 자동 정리해 줍니다.'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={selectedStart === 'appraise'}
-                  className={`sub-card onboarding-choice ${selectedStart === 'appraise' ? 'is-selected' : ''}`}
-                  onClick={() => {
-                    setSelectedStart('appraise');
-                    setStep(2);
-                  }}
-                >
-                  <Hammer size={20} style={{ color: 'var(--jade)' }} />
-                  <strong>2. 인게임 템 Ctrl+C 감정 · 시세 확인</strong>
-                  <span>
-                    게임에서 아이템 위에 마우스를 올리고 Ctrl+C 복사 후 붙여넣으면 내 빌드 업그레이드 여부와 적정 시세를 바로 알려줍니다.
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={selectedStart === 'regex'}
-                  className={`sub-card onboarding-choice ${selectedStart === 'regex' ? 'is-selected' : ''}`}
-                  onClick={() => {
-                    setSelectedStart('regex');
-                    setStep(2);
-                  }}
-                >
-                  <Filter size={20} style={{ color: 'var(--steel)' }} />
-                  <strong>3. 1클릭 아이템 필터 · 창고 검색어 만들기</strong>
-                  <span>
-                    초보도 1클릭으로 1.0 아이템 필터(.filter)를 내려받고, 상인·창고·지도 검색어를 한글로 바로 복사할 수 있습니다.
-                  </span>
-                </button>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${selectedStart === 'starter' ? 'btn-gold-outline' : 'btn-ghost'}`}
-                  aria-pressed={selectedStart === 'starter'}
-                  onClick={() => {
-                    setSelectedStart('starter');
-                    setStep(2);
-                  }}
-                >
-                  <Sparkles size={13} />
-                  아직 정한 빌드가 없다면? 1.0 추천 초보 스타터로 바로 시작하기
-                </button>
-              </div>
-            </>
-          )}
-
-          {step === 2 && (
-            isDesktop ? (
-              <>
-                <div>
-                  <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>게임과 자동으로 연결할까요? (선택)</h3>
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                    PoE 2가 기록하는 로그 파일만 <strong>읽기 전용</strong>으로 확인해 현재 구역 가이드, 사망 알림, 은신처 복귀 알림을 자동으로 띄워 줍니다.
-                  </p>
-                </div>
-
-                <div className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 600 }}>
-                      <CheckCircle2 size={15} style={{ color: store.logWatchActive ? 'var(--jade)' : 'var(--text-muted)' }} />
-                      {store.logWatchActive ? '게임 자동 연동이 켜져 있습니다' : '게임 자동 연동 대기 중'}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      disabled={detecting}
-                      onClick={() => void handleAutoDetect()}
-                    >
-                      <FolderSearch size={13} />
-                      {detecting ? '찾는 중…' : '설치 폴더 자동 찾기 & 켜기'}
+              <div className="onboarding-purpose-list">
+                {PURPOSES.map((purpose) => {
+                  const Icon = purpose.icon;
+                  return (
+                    <button key={purpose.topic} type="button" className="onboarding-purpose" onClick={() => chooseTopic(purpose.topic)}>
+                      <span className={`onboarding-purpose-icon tone-${purpose.tone}`} aria-hidden="true">
+                        <Icon size={19} />
+                      </span>
+                      <span>
+                        <strong>{purpose.title}</strong>
+                        <small>{purpose.description}</small>
+                      </span>
+                      <ArrowRight size={16} aria-hidden="true" />
                     </button>
-                  </div>
-                  {detectNote && <div style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{detectNote}</div>}
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: 'var(--text-muted)' }}>
-                    <ShieldCheck size={14} style={{ color: 'var(--jade)', flexShrink: 0, marginTop: 2 }} />
-                    <span>화면 캡처·메모리 읽기·자동 매크로가 전혀 없는 안전한 도우미입니다. 연동하지 않아도 모든 빌드·시세·치트시트 기능을 그대로 쓸 수 있습니다.</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <div>
-                  <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>알아두면 10배 편한 3가지 사용 팁</h3>
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                    별도 설정 없이 지금 웹 화면에서 바로 쓸 수 있는 핵심 기능들입니다.
-                  </p>
-                </div>
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <div className="sub-card" style={{ fontSize: 'calc(12.5px * var(--font-scale, 1))', lineHeight: 1.5 }}>
-                    <strong>① 어디서나 파일 드래그 · Ctrl+V 붙여넣기</strong>
-                    <div style={{ color: 'var(--text-secondary)' }}><code>.build</code> · <code>.filter</code> 파일, 빌드 공유 코드, 또는 해외 공략 페이지 전체 복사(<code>Ctrl+A → Ctrl+C</code>)를 창에 붙여넣으면 바로 열립니다. (외부 URL 원클릭 불러오기는 데스크톱 앱 또는 파티 서버 로그인 시 지원)</div>
-                  </div>
-                  <div className="sub-card" style={{ fontSize: 'calc(12.5px * var(--font-scale, 1))', lineHeight: 1.5 }}>
-                    <strong>② 게임 아이템 Ctrl+C → 시세·업그레이드 즉시 확인</strong>
-                    <div style={{ color: 'var(--text-secondary)' }}>게임에서 아이템에 마우스를 올리고 <code>Ctrl+C</code> 복사한 뒤 <strong>감정 · 제작 · 시세</strong> 탭에 붙여넣으세요.</div>
-                  </div>
-                  <div className="sub-card" style={{ fontSize: 'calc(12.5px * var(--font-scale, 1))', lineHeight: 1.5 }}>
-                    <strong>③ 구역 자동 추적·원클릭 필터 설치는 데스크톱 앱</strong>
-                    <div style={{ color: 'var(--text-secondary)' }}>데스크톱 앱(Windows/macOS)을 설치하면 게임 구역 자동 연동과 PoE 2 폴더 직접 저장까지 지원됩니다.</div>
-                  </div>
-                </div>
-              </>
-            )
-          )}
-
-          {step === 3 && (
-            <>
-              <div>
-                <h3 style={{ margin: '0 0 6px', fontSize: 'calc(16px * var(--font-scale, 1))' }}>원하는 화면 복잡도를 골라 주세요</h3>
-                <p style={{ margin: 0, fontSize: 'calc(13px * var(--font-scale, 1))', color: 'var(--text-secondary)' }}>
-                  언제든 화면 오른쪽 위의 <strong>[간편 / 전문가]</strong> 버튼이나 설정에서 바꿀 수 있습니다. 처음이라면 <strong>간편 모드</strong>를 추천합니다.
-                </p>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-                <button
-                  type="button"
-                  aria-pressed={uiMode === 'simple'}
-                  className={`sub-card onboarding-choice ${uiMode === 'simple' ? 'is-selected' : ''}`}
-                  onClick={() => store.updateDisplayPrefs({ uiMode: 'simple' })}
-                >
-                  <Sparkles size={18} style={{ color: 'var(--gold)' }} />
-                  <strong>간편 모드 (추천)</strong>
-                  <span>복잡한 계산표·개발자 옵션·중복 패널을 숨기고, 빌드 따라가기·아이템 감정·필터 같은 핵심 기능만 깔끔하게 보여줍니다.</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={uiMode === 'expert'}
-                  className={`sub-card onboarding-choice ${uiMode === 'expert' ? 'is-selected' : ''}`}
-                  onClick={() => store.updateDisplayPrefs({ uiMode: 'expert' })}
-                >
-                  <Layers size={18} style={{ color: 'var(--steel)' }} />
-                  <strong>전문가 모드 (상세 분석)</strong>
-                  <span>상세 데미지 계산식, 고급 제작 확률 시뮬레이터, 필터 규칙 코드 편집 등 모든 세부 분석 도구를 표시합니다.</span>
-                </button>
+                  );
+                })}
               </div>
             </>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => finish(false)}>
-              건너뛰기
-            </button>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {step > 1 && (
-                <button type="button" className="btn btn-sm" onClick={() => setStep((s) => (s === 3 ? 2 : 1))}>
-                  이전
-                </button>
+          {stage === 'guide' && (
+            <>
+              {relatedTopics.length > 1 && (
+                <div className="onboarding-topic-picker" role="group" aria-label="자세한 도움말 선택">
+                  {relatedTopics.map((candidate) => (
+                    <button
+                      key={candidate}
+                      type="button"
+                      className={candidate === topic ? 'is-active' : ''}
+                      aria-pressed={candidate === topic}
+                      onClick={() => chooseTopic(candidate)}
+                    >
+                      {candidate === 'pob2-export' && <Share2 size={13} />}
+                      {candidate === 'wlp2-transfer' && <PackageOpen size={13} />}
+                      {candidate === 'game-guide' && <Boxes size={13} />}
+                      {candidate === 'share' && <ExternalLink size={13} />}
+                      {candidate === 'pob2-import' && <FileInput size={13} />}
+                      {candidate === 'import' && <Upload size={13} />}
+                      {(candidate === 'filter' || candidate === 'search') && <Filter size={13} />}
+                      {ONBOARDING_GUIDES[candidate].title}
+                    </button>
+                  ))}
+                </div>
               )}
-              {step < 3 ? (
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => setStep((s) => (s === 1 ? 2 : 3))}>
-                  다음
-                </button>
-              ) : (
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => finish(true)}>
-                  시작하기
-                </button>
+
+              <OnboardingGuide
+                topic={topic}
+                checkedSteps={checkedSteps}
+                onToggleStep={(index) =>
+                  setCheckedSteps((current) => current.map((value, itemIndex) => (itemIndex === index ? !value : value)))
+                }
+              />
+
+              {topic === 'sample' && beginnerStarter && (
+                <div className="onboarding-sample" role="note">
+                  <span className="tag tag-gold">오프라인 예제</span>
+                  <div>
+                    <strong>{beginnerStarter.nameKo}</strong>
+                    <span>주력 스킬: {sampleSkill?.nameKo ?? '스킬 탭에서 확인'} · 다음 목표: {beginnerStarter.guide.level_intervals[0]?.title ?? '첫 구간 목표 확인'}</span>
+                  </div>
+                </div>
               )}
+            </>
+          )}
+
+          {stage === 'ready' && (
+            <div className="onboarding-ready">
+              <span className="onboarding-ready-icon" aria-hidden="true"><Check size={24} /></span>
+              <h3>이제 직접 해 볼 차례예요</h3>
+              <p>아래 화면에서 실제 작업을 마친 뒤 이 안내로 돌아오면 완료로 표시할 수 있어요.</p>
+              <button type="button" className="btn btn-primary" disabled={launching} onClick={() => performAction('action-started')}>
+                {TOPIC_ACTION_LABELS[topic]}
+                <ArrowRight size={15} />
+              </button>
+              <div>
+                <button type="button" className="btn btn-sm" onClick={() => closeWith('completed')}>
+                  <Check size={13} /> 이미 직접 해 봤어요 · 완료
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStage('guide')}>
+                  순서 다시 보기
+                </button>
+              </div>
             </div>
+          )}
+        </div>
+
+        <div className="onboarding-footer">
+          <div>
+            {stage !== 'choose' && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStage(stage === 'ready' ? 'guide' : 'choose')}>
+                <ArrowLeft size={14} />
+                {stage === 'ready' ? '이전' : '다른 목적 고르기'}
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => closeWith('later')}>
+              나중에 이어 하기
+            </button>
           </div>
+          {stage === 'guide' && (
+            <div className="onboarding-footer-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setStage('ready')}
+              >
+                <Check size={14} />
+                순서 확인 완료
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" disabled={launching} onClick={() => performAction('action-started')}>
+                {launching ? '예제 준비 중…' : TOPIC_ACTION_LABELS[topic]}
+                <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
+          {stage === 'choose' && (
+            <span className="onboarding-safe-note"><CircleHelp size={14} /> 언제든 설정에서 다시 볼 수 있어요.</span>
+          )}
         </div>
       </div>
     </div>

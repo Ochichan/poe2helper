@@ -750,6 +750,7 @@ export function useSquadSlice({
             buildName: share.title?.trim() || imported.state.buildName,
           };
           const preserved = loadExternalBuildIntoWorkspaceRef.current(previewState, '공유 링크 열람 전 백업');
+          if (preserved.skippedAtCap) return;
           setActivePublicShare(share);
           setActiveViewRef.current('build');
           setBuildSubTabRef.current('tree');
@@ -757,11 +758,9 @@ export function useSquadSlice({
             ? ` 기존 "${preserved.savedSlotName}" 변경 사항은 자동 저장했습니다.`
             : preserved.backupSlotName
               ? ` 기존 작업은 "${preserved.backupSlotName}"에 백업했습니다.`
-              : preserved.skippedAtCap
-                ? ' (보관함이 50개로 가득 차 이전 미저장 편집은 자동 백업되지 않았습니다.)'
-                : '';
+              : '';
           pushToastRef.current(
-            preserved.skippedAtCap ? 'gold' : 'jade',
+            'jade',
             `공유 빌드 불러오기 · ${share.title}`,
             `${share.authorName}님의 빌드를 열람 중입니다. 상단 [내 보관함에 저장]을 누르면 내 보관함에 저장됩니다.${backupNote}`,
           );
@@ -1043,8 +1042,12 @@ export function useSquadSlice({
           squadToken || undefined,
         );
         const fullUrl = `${targetBase}${res.path}`;
-        await writeClipboard(fullUrl);
-        pushToast('jade', '단축 공유 링크 복사 완료', `${fullUrl} (비로그인으로도 바로 열람 가능)`);
+        const copied = await writeClipboard(fullUrl);
+        if (copied) pushToast('jade', '공개 링크 복사 완료', '링크를 가진 사람은 로그인 없이 볼 수 있습니다.');
+        else {
+          pushToast('gold', '링크 생성 완료 · 복사 실패', '표시된 링크를 직접 복사하세요. 새로 만들 필요가 없습니다.');
+          window.dispatchEvent(new CustomEvent('wl:manual-copy', { detail: fullUrl }));
+        }
         return fullUrl;
       } catch (err) {
         pushToast(

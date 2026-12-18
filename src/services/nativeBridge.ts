@@ -35,6 +35,21 @@ export async function detectBuildPlannerDir(preferred?: string): Promise<string 
   }
 }
 
+export async function chooseBuildPlannerDir(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return tauriInvoke<string | null>('choose_build_planner_dir');
+}
+
+export async function buildPlannerDirExists(path: string): Promise<boolean> {
+  if (!isTauriRuntime() || !path.trim()) return false;
+  return tauriInvoke<boolean>('build_planner_dir_exists', { path }).catch(() => false);
+}
+
+export async function openBuildPlannerDir(path: string): Promise<void> {
+  if (!isTauriRuntime()) throw new Error('데스크톱 앱에서 폴더를 열 수 있습니다.');
+  await tauriInvoke<void>('open_build_planner_dir', { path });
+}
+
 export async function listBuildFiles(dir: string): Promise<string[]> {
   if (!isTauriRuntime()) return [];
   try {
@@ -53,13 +68,13 @@ export async function readBuildFile(path: string): Promise<string | null> {
   }
 }
 
-export async function writeBuildFile(path: string, content: string): Promise<{ ok: boolean; error?: string }> {
+export async function writeBuildFile(path: string, content: string, replace = false): Promise<{ ok: boolean; path?: string; error?: string }> {
   if (!isTauriRuntime()) {
     return { ok: false, error: '웹 브라우저에서는 [.build 파일 다운로드] 버튼으로 저장한 뒤 BuildPlanner 폴더에 넣어 주세요.' };
   }
   try {
-    await tauriInvoke<string>('write_build_file', { path, content });
-    return { ok: true };
+    const written = await tauriInvoke<string>('write_build_file', { path, content, replace });
+    return { ok: true, path: written };
   } catch (err) {
     return { ok: false, error: String(err) };
   }
@@ -79,10 +94,7 @@ export async function startLogWatcher(path: string): Promise<{ ok: boolean; erro
 
 export async function stopLogWatcher(): Promise<void> {
   if (!isTauriRuntime()) return;
-  try {
-    await tauriInvoke<void>('stop_log_watcher');
-  } catch {
-  }
+  await tauriInvoke<void>('stop_log_watcher');
 }
 
 // GGG 3.30.0 Compliant: Manual single-shot read only (NO background polling)
@@ -262,6 +274,17 @@ export interface InstallUpdateResult {
   messageKo: string;
   filePath: string;
   verifiedSha256: string;
+  attemptId?: string;
+  diagnosticFileName?: string;
+  backupPending?: boolean;
+}
+
+export interface WindowsUpdateStartupStatus {
+  attemptId: string;
+  targetVersion: string;
+  lastStage: string;
+  errorCode: string | null;
+  backupPending: boolean;
 }
 
 export type UpdateProgressStage = 'downloading' | 'verifying' | 'installing' | 'error';
@@ -281,6 +304,11 @@ export async function checkAppUpdate(preferredMode?: UpdateInstallMode): Promise
   return tauriInvoke<AppUpdateCheckResult>('check_app_update', {
     preferredMode: preferredMode ?? null,
   });
+}
+
+export async function confirmWindowsUpdateStarted(): Promise<WindowsUpdateStartupStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return tauriInvoke<WindowsUpdateStartupStatus | null>('confirm_windows_update_started');
 }
 
 export async function downloadAndInstallUpdate(request: InstallUpdateRequest): Promise<InstallUpdateResult> {

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { importOfficialCharacterJson } from '../src/engine/officialCharacterImport';
 import { parsePob2XmlDetailed } from '../src/engine/pob2XmlCodec';
 import { setPob2Transport, type Pob2Transport } from '../src/services/pob2Bridge';
+import { createServerPob2Transport } from '../src/services/pob2WebTransport';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
 const data = (name: string) => JSON.parse(readFileSync(`public/data/poe2-${name}.json`, 'utf8'));
@@ -56,6 +57,48 @@ describe('official Account Character JSON import', () => {
       'pinned PoB limitation',
     ]));
     expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends no character without approval and binds approval to the chosen server', async () => {
+    const call = vi.fn(async () => JSON.stringify({ ok: true, result: { xml: convertedXml } }));
+    const transport: Pob2Transport = {
+      characterUploadUrl: 'https://ledger.invalid/api/pob2/calc',
+      status: async () => ({ available: true, booted: true, pobCommit: 'test', bootMs: 1, lastError: null }),
+      call,
+    };
+    setPob2Transport(transport);
+    await expect(importOfficialCharacterJson(characterRaw, bundle)).rejects.toThrow(/취소/);
+    await expect(importOfficialCharacterJson(characterRaw, bundle, async () => false)).rejects.toThrow(/취소/);
+    await expect(importOfficialCharacterJson(characterRaw, bundle, async () => {
+      setPob2Transport({ ...transport, characterUploadUrl: 'https://other.invalid/api/pob2/calc' });
+      return true;
+    })).rejects.toThrow(/서버가 바뀌었습니다/);
+    expect(call).not.toHaveBeenCalled();
+    setPob2Transport(transport);
+    await importOfficialCharacterJson(characterRaw, bundle, async url => url === transport.characterUploadUrl);
+    expect(call).toHaveBeenCalledTimes(1);
+    const [, raw] = vi.mocked(transport.call).mock.calls[0];
+    expect(Object.keys(JSON.parse(raw).character).sort()).toEqual(
+      ['class', 'equipment', 'jewels', 'level', 'name', 'passives', 'skills'],
+    );
+  });
+
+  it('keeps previously loaded XML out of the character conversion request only', async () => {
+    const requests: Array<{ method: string; xml?: string }> = [];
+    vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+      requests.push(JSON.parse(String(options.body)));
+      return new Response('{}');
+    });
+    try {
+      const server = createServerPob2Transport('https://ledger.invalid');
+      await server.call('loadBuild', JSON.stringify({ xml: 'unrelated notes' }));
+      await server.call('importCharacter', '{}');
+      await server.call('outputs', '{}');
+      expect(requests[1]).not.toHaveProperty('xml');
+      expect(requests[2].xml).toBe('unrelated notes');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

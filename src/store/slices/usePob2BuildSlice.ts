@@ -979,7 +979,7 @@ export function usePob2BuildSlice({
   const vaultHasRoom = useCallback(
     (needed: number) => {
       if (savedBuildsRef.current.length + needed <= 50) return true;
-      pushToast('crimson', '보관함 공간이 부족합니다', '빈 슬롯을 확보하거나 기존 빌드를 선택해 덮어쓸 수 있습니다.');
+      pushToast('crimson', '보관함 공간이 부족합니다', `빈칸 ${needed}개가 필요하고 ${50 - savedBuildsRef.current.length}개 남았습니다. 현재 작업을 파일로 저장한 뒤 보관함을 정리하세요.`);
       return false;
     },
     [pushToast],
@@ -1078,11 +1078,12 @@ export function usePob2BuildSlice({
           setSavedBuilds((prev) => [...prev, backupEntry]);
           return { savedSlotName: null, backupSlotName: backupEntry.nameKo, skippedAtCap: false };
         }
+        pushToast('crimson', '기존 작업을 유지했습니다', '보관함이 가득 차 전환을 멈췄습니다. 내 빌드 파일(.wlp2)을 저장하고 빈칸을 마련하세요.');
         return { savedSlotName: null, backupSlotName: null, skippedAtCap: true };
       }
       return { savedSlotName: null, backupSlotName: null, skippedAtCap: false };
     },
-    [setSavedBuilds, shouldAutoBackupUnlinked],
+    [pushToast, setSavedBuilds, shouldAutoBackupUnlinked],
   );
 
   /** Loads an external/shared build directly into the workspace without allocating a duplicate vault slot. */
@@ -1090,6 +1091,7 @@ export function usePob2BuildSlice({
     (importedState: Pob2BuildState, backupTag = '공유 링크 열람 전 백업') => {
       presetApplyGenRef.current += 1;
       const preserved = preserveOutgoingBuildEdits(backupTag);
+      if (preserved.skippedAtCap) return preserved;
       const importedBundle = pob2BundleForState(importedState);
       const cloned = structuredClone(importedState);
       const nextState = importedBundle ? normalizePassiveVariantChoices(importedBundle.tree, cloned) : cloned;
@@ -1111,6 +1113,7 @@ export function usePob2BuildSlice({
       }
       presetApplyGenRef.current += 1;
       const preserved = preserveOutgoingBuildEdits('코드 가져오기 전 백업');
+      if (preserved.skippedAtCap) return false;
       const importedBundle = pob2BundleForState(decoded);
       const nextState = importedBundle ? normalizePassiveVariantChoices(importedBundle.tree, decoded) : decoded;
       setActiveSavedBuildId('');
@@ -1121,11 +1124,9 @@ export function usePob2BuildSlice({
         ? ` (이전 "${preserved.savedSlotName}" 자동 저장됨)`
         : preserved.backupSlotName
           ? ` (이전 작업 "${preserved.backupSlotName}" 백업됨)`
-          : preserved.skippedAtCap
-            ? ' (주의: 보관함이 50개로 가득 차 이전 미저장 편집은 자동 백업되지 않았습니다.)'
-            : '';
+          : '';
       pushToast(
-        preserved.skippedAtCap ? 'crimson' : 'jade',
+        'jade',
         `빌드 불러오기 완료 · ${decoded.buildName}`,
         `패시브 트리, 주얼, 장비, 스킬 링크가 모두 복원되었습니다.${backupNote}`,
       );
@@ -1232,6 +1233,7 @@ export function usePob2BuildSlice({
       if (!found) return false;
       presetApplyGenRef.current += 1;
       const preserved = preserveOutgoingBuildEdits('전환 전 백업', found.id);
+      if (preserved.skippedAtCap) return false;
       const nextState = structuredClone(found.state);
       setActiveSavedBuildId(found.id);
       baselineNextRef.current = true;
@@ -1241,10 +1243,8 @@ export function usePob2BuildSlice({
         ? `보관함에서 불러왔고, 편집 중이던 "${preserved.savedSlotName}" 변경 사항을 자동 저장했습니다.`
         : preserved.backupSlotName
           ? `보관함에서 불러왔고, 미저장 작업을 "${preserved.backupSlotName}"에 백업했습니다.`
-          : preserved.skippedAtCap
-            ? '보관함에서 불러왔습니다. (주의: 보관함이 50개로 가득 차 이전 미저장 편집은 자동 백업되지 않았습니다.)'
-            : '보관함에 저장된 빌드를 불러왔습니다.';
-      pushToast(preserved.skippedAtCap ? 'crimson' : 'gold', `빌드 전환 · ${found.nameKo}`, detail);
+          : '보관함에 저장된 빌드를 불러왔습니다.';
+      pushToast('gold', `빌드 전환 · ${found.nameKo}`, detail);
       return true;
     },
     [preserveOutgoingBuildEdits, pushToast, setActiveSavedBuildId, setPob2State],
@@ -1303,6 +1303,7 @@ export function usePob2BuildSlice({
         }
         const missingCount = resolved.missingPassives.length + resolved.missingAscendancy.length;
         const preserved = preserveOutgoingBuildEdits('프리셋 적용 전 백업');
+        if (preserved.skippedAtCap) return false;
         setActiveSavedBuildId('');
         pob2StateRef.current = resolved.state;
         setPob2State(resolved.state);
@@ -1311,11 +1312,9 @@ export function usePob2BuildSlice({
           ? ` (이전 "${preserved.savedSlotName}" 자동 저장됨)`
           : preserved.backupSlotName
             ? ` (이전 작업 "${preserved.backupSlotName}" 백업됨)`
-            : preserved.skippedAtCap
-              ? ' (주의: 보관함이 50개로 가득 차 이전 미저장 편집은 자동 백업되지 않았습니다.)'
-              : '';
+          : '';
         pushToast(
-          preserved.skippedAtCap ? 'crimson' : 'jade',
+          'jade',
           `빌드 프리셋 적용 · ${preset.nameKo}`,
           (missingCount > 0
             ? `패시브 ${resolved.mainPointCount}점과 전직 ${resolved.ascendancyPointCount}점을 찍었습니다. 1.0 신규 노드 ${missingCount}개는 트리 데이터가 갱신된 뒤 프리셋을 다시 적용하면 찍힙니다.`

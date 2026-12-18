@@ -13,6 +13,22 @@ const bundle: LoadedPob2Bundle = { tree: data('tree'), gems: data('gems'), socke
 const guide = parseBuildGuide(readFileSync('tests/fixtures/guides/next-guide.html', 'utf8'), bundle, data('craft-db'));
 afterEach(() => vi.unstubAllGlobals());
 
+it('reports guide progress persistence failure instead of silently succeeding', () => {
+  vi.stubGlobal('localStorage', {
+    getItem: () => null,
+    setItem: () => { throw new DOMException('quota exceeded', 'QuotaExceededError'); },
+  });
+  const result = saveGuideProgress({
+    guide,
+    checked: [],
+    starred: [],
+    translation: '',
+    sourceUrl: '',
+  });
+  expect(result.ok).toBe(false);
+  expect(result.error).toContain('quota exceeded');
+});
+
 it('uses the selected stage and clears sample equipment when creating a guide build', () => {
   const stage = guide.stages[1];
   const state = workstationFromGuide(guide, stage.id, guide.classId!, bundle)!;

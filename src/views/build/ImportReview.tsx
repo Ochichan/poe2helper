@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OfficialBuildGuide } from '../../data/buildData';
 import type { Pob2BuildState } from '../../types/pob2';
 import { exportPob2XmlDetailed } from '../../engine/pob2XmlCodec';
@@ -8,6 +8,9 @@ import {
   type LoadedPob2Bundle,
 } from '../../services/pob2DataLoader';
 import { normalizePassiveVariantChoices } from '../../engine/passiveVariantChoices';
+import { parsePoe2Filter } from '../../engine/filterParser';
+import { validateFilterAst } from '../../engine/filterAst';
+import { isEmptyGearSlot } from '../../engine/pobItemText';
 
 export interface ImportReview {
   source: string;
@@ -15,6 +18,14 @@ export interface ImportReview {
   counts: string;
   warnings: string[];
   guide?: boolean;
+  limitations?: string[];
+}
+
+export interface ImportReviewChoice {
+  id: string;
+  label: string;
+  primary?: boolean;
+  description?: string;
 }
 
 export async function reviewBuild(
@@ -26,6 +37,12 @@ export async function reviewBuild(
   const version = calculationVersionForPatchMode(state.patchMode, state.treeVersion);
   const bundle = active?.tree.version === version ? active : await loadFullPob2Bundle(version);
   const normalized = normalizePassiveVariantChoices(bundle.tree, state);
+  const matchedClass = bundle.tree.classes.find((entry) => entry.id === normalized.classId);
+  const automaticNodeIds = new Set([
+    matchedClass?.startNodeId,
+    matchedClass?.ascendancies.find((entry) => entry.id === normalized.ascendancyId)?.startNodeId,
+  ].filter((id): id is string => Boolean(id)));
+  const selectedPassiveCount = normalized.allocatedNodeIds.filter((id) => !automaticNodeIds.has(id)).length;
   const lost = state.allocatedNodeIds.filter(
     (id) => !bundle.tree.nodes[id] || !normalized.allocatedNodeIds.includes(id),
   );
@@ -41,15 +58,38 @@ export async function reviewBuild(
     name: state.buildName,
     counts: [
       '트리 ' + version.replace('_', '.'),
+      matchedClass?.nameKo || normalized.classId,
       'Lv.' + state.level,
-      '패시브 ' + normalized.allocatedNodeIds.length,
+      '직접 선택 패시브 ' + selectedPassiveCount,
+      automaticNodeIds.size > 0 ? '자동 시작점 ' + normalized.allocatedNodeIds.filter((id) => automaticNodeIds.has(id)).length : '',
       '스킬 ' + state.skills.length,
       '활성 세트 ' + (state.activeWeaponSet ?? 1),
-      '장비 ' + Object.values(state.gear).filter((item) => item.rawText || item.baseType).length,
-    ].join(' · '),
+      '실제 장비 ' + Object.values(state.gear).filter((item) => !isEmptyGearSlot(item)).length,
+    ].filter(Boolean).join(' · '),
     warnings: [...new Set(notes)],
   };
   return { review, state: normalized };
+}
+
+export function reviewFilter(text: string, name: string) {
+  const parsed = parsePoe2Filter(text, name);
+  if (!parsed.rules.length) throw new Error('표시하거나 숨길 규칙이 없습니다. Show, Hide 또는 Minimal이 들어 있는 .filter 파일을 선택하세요.');
+  const validation = validateFilterAst(parsed);
+  const count = (action: string) => parsed.rules.filter(rule => rule.action === action).length;
+  const warnings = [
+    '수첩에서 편집 중인 필터를 교체합니다. 기존 규칙이 필요하면 먼저 파일로 저장하세요.',
+    '게임에는 아직 적용되지 않습니다. 저장 후 게임 설정에서 직접 선택하세요.',
+  ];
+  if (!validation.valid) warnings.push(`오류 ${validation.errors.length}건을 수정해야 저장할 수 있습니다.`);
+  const review: ImportReview = {
+    source: '아이템 필터',
+    name,
+    guide: true,
+    counts: `규칙 ${parsed.rules.length}개 · 표시 ${count('Show')} · 숨김 ${count('Hide')} · 간소화 ${count('Minimal')}`,
+    warnings: [...warnings, ...validation.errors.slice(0, 3), ...validation.warnings.slice(0, 3)],
+  };
+  const choices = [{ id: 'filter', label: '필터 편집기에 열기', primary: true }];
+  return { parsed, review, choices };
 }
 
 export function reviewGuide(guide: OfficialBuildGuide): ImportReview {
@@ -65,7 +105,7 @@ export function reviewGuide(guide: OfficialBuildGuide): ImportReview {
       (guide.passives?.length ?? 0) +
       ' · 스킬 ' +
       (guide.skills?.length ?? 0) +
-      ' · 장비 슬롯 ' +
+      ' · 장비 안내 ' +
       (guide.inventory_slots?.length ?? 0) +
       ' · 레벨 구간 ' +
       (guide.sourceFormat === 'ggg-v1'
@@ -81,12 +121,70 @@ export function reviewGuide(guide: OfficialBuildGuide): ImportReview {
 }
 
 export function useImportReview() {
-  const [pending, setPending] = useState<{ item: ImportReview; accept: () => void } | null>(null);
+  const [pending, setPending] = useState<{
+    item: ImportReview;
+    choices: ImportReviewChoice[];
+    settle: (choiceId: string | null) => void;
+  } | null>(null);
+  const pendingRef = useRef<typeof pending>(null);
   const ref = useRef<HTMLDialogElement>(null);
+  const closingChoice = useRef<string | null>(null);
+  const replacePending = useCallback((next: typeof pending) => {
+    pendingRef.current?.settle(null);
+    pendingRef.current = next;
+    setPending(next);
+  }, []);
+  useEffect(() => () => {
+    const current = pendingRef.current;
+    pendingRef.current = null;
+    current?.settle(null);
+  }, []);
   useEffect(() => {
     if (pending && !ref.current?.open) ref.current?.showModal();
   }, [pending]);
-  const requestReview = (item: ImportReview, accept: () => void) => setPending({ item, accept });
+  const requestReview = (item: ImportReview, accept: () => void) =>
+    replacePending({
+      item,
+      choices: [{ id: 'accept', label: item.guide ? '가이드 열기' : '새 슬롯에서 열기', primary: true }],
+      settle: (choiceId) => {
+        if (choiceId === 'accept') accept();
+      },
+    });
+  const requestReviewChoice = (item: ImportReview, choices: ImportReviewChoice[]) =>
+    new Promise<string | null>((resolve) => replacePending({ item, choices, settle: resolve }));
+  const confirmCharacterUpload = async (url: string) => {
+    const choice = await requestReviewChoice({
+      source: '0.5 캐릭터 변환',
+      name: '서버에 보낼까요?',
+      guide: true,
+      counts: `전송 대상 · ${url}`,
+      warnings: [
+        '웹 서버 계산이 켜져 있습니다. 캐릭터 이름, 직업, 레벨, 장비, 스킬, 주얼과 패시브 정보를 이 서버로 보냅니다.',
+        '전송 후에는 빌드 저장을 취소해도 보낸 정보를 되돌릴 수 없습니다. 기기에서만 열려면 취소하고 데스크톱 앱을 사용하세요.',
+      ],
+    }, [{ id: 'upload', label: '서버로 보내고 변환', primary: true }]);
+    return choice === 'upload';
+  };
+  const settle = (choiceId: string | null) => {
+    const finish = pendingRef.current?.settle;
+    pendingRef.current = null;
+    setPending(null);
+    finish?.(choiceId);
+  };
+  const cancelReview = useCallback(() => {
+    closingChoice.current = null;
+    if (ref.current?.open) ref.current.close();
+    else {
+      const finish = pendingRef.current?.settle;
+      pendingRef.current = null;
+      setPending(null);
+      finish?.(null);
+    }
+  }, []);
+  const closeWith = (choiceId: string | null) => {
+    closingChoice.current = choiceId;
+    ref.current?.close();
+  };
   const reviewDialog = pending && (
     <dialog
       ref={ref}
@@ -107,7 +205,11 @@ export function useImportReview() {
           ref.current?.close();
         }
       }}
-      onClose={() => setPending(null)}
+      onClose={() => {
+        const choice = closingChoice.current;
+        closingChoice.current = null;
+        if (pending) settle(choice);
+      }}
     >
       <h2 className="panel-title">
         {pending.item.source} · {pending.item.name}
@@ -121,24 +223,32 @@ export function useImportReview() {
           ))}
         </ul>
       )}
+      {pending.item.limitations && pending.item.limitations.length > 0 && (
+        <div className="a2ui-alert a2ui-alert-gold" data-testid="import-limitations">
+          <strong>형식 제한</strong>
+          <ul>
+            {pending.item.limitations.map((item, index) => <li key={index}>{item}</li>)}
+          </ul>
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'end', flexWrap: 'wrap' }}>
-        <button type="button" className="btn" onClick={() => ref.current?.close()}>
+        <button type="button" className="btn" onClick={() => closeWith(null)} data-testid="import-review-cancel">
           취소
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            const accept = pending.accept;
-            setPending(null);
-            ref.current?.close();
-            accept();
-          }}
-        >
-          {pending.item.guide ? '가이드 열기' : '새 슬롯에서 열기'}
-        </button>
+        {pending.choices.map((choice) => (
+          <button
+            key={choice.id}
+            type="button"
+            className={choice.primary ? 'btn btn-primary' : 'btn'}
+            title={choice.description}
+            data-testid={`import-review-${choice.id}`}
+            onClick={() => closeWith(choice.id)}
+          >
+            {choice.label}
+          </button>
+        ))}
       </div>
     </dialog>
   );
-  return { requestReview, reviewDialog };
+  return { requestReview, requestReviewChoice, confirmCharacterUpload, cancelReview, reviewDialog };
 }

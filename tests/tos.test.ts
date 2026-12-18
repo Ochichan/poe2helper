@@ -85,3 +85,17 @@ describe('ToS agent command registry', () => {
     expect(fnBody.match(/read_clipboard_text/g) ?? []).toHaveLength(1);
   });
 });
+
+describe('game folder and update confirmation boundaries', () => {
+  it('confines new native commands to the UI bridge and keeps them away from agent and AI commands', () => {
+    const commands = ['choose_build_planner_dir', 'open_build_planner_dir', 'build_planner_dir_exists', 'confirm_windows_update_started'];
+    const root = new URL('../src/', import.meta.url);
+    for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.tsx?$/.test(file) || file.replaceAll('\\', '/') === 'services/nativeBridge.ts') continue;
+      const source = readFileSync(new URL(file.replaceAll('\\', '/'), root), 'utf8');
+      for (const command of commands) expect(source, file).not.toContain(command);
+    }
+    const planner = readFileSync(new URL('../src-tauri/src/planner.rs', import.meta.url), 'utf8');
+    expect(planner).not.toMatch(/clipboard|mouse_event|SendInput|GetAsyncKeyState|ReadProcessMemory|screenshot/i);
+  });
+});

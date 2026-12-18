@@ -34,6 +34,7 @@ export class Pob2BridgeError extends Error {
 }
 
 export type Pob2Transport = {
+  characterUploadUrl?: string;
   status: () => Promise<Pob2EngineStatus>;
   call: (method: string, argsJson: string) => Promise<string>;
 };
@@ -139,6 +140,10 @@ function transport(): Pob2Transport | null {
   return resolved;
 }
 
+export function characterUploadUrl(): string | undefined {
+  return transport()?.characterUploadUrl;
+}
+
 export function hasPob2Engine(): boolean {
   return transport() !== null;
 }
@@ -169,9 +174,13 @@ function enqueue<T>(job: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function callNow<T>(method: string, args: unknown): Promise<T> {
+async function callNow<T>(method: string, args: unknown, approvedServer?: string): Promise<T> {
   const t = transport();
   if (!t) throw new Pob2BridgeError(method, 'PoB2 정밀 엔진을 사용할 수 없습니다 (데스크톱 앱 또는 브라우저 WASM/서버 모드 필요).');
+  // A queued conversion may run after the player changed the selected engine.
+  if (method === 'importCharacter' && t.characterUploadUrl && t.characterUploadUrl !== approvedServer) {
+    throw new Pob2BridgeError(method, '캐릭터를 보낼 서버가 바뀌었습니다. 파일을 다시 열고 전송 대상을 확인하세요.');
+  }
   let text: string;
   try {
     text = await t.call(method, JSON.stringify(args ?? {}));
@@ -189,8 +198,8 @@ async function callNow<T>(method: string, args: unknown): Promise<T> {
   return reply.result as T;
 }
 
-export function pob2Call<T>(method: string, args?: unknown): Promise<T> {
-  return enqueue(() => callNow<T>(method, args));
+export function pob2Call<T>(method: string, args?: unknown, approvedServer?: string): Promise<T> {
+  return enqueue(() => callNow<T>(method, args, approvedServer));
 }
 
 /** Runs a batch of calls atomically on the serialized engine queue. */

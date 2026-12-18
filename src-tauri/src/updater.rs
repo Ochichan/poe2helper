@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+#[cfg(any(target_os = "windows", test))]
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
@@ -80,6 +82,37 @@ pub struct InstallUpdateResult {
     pub message_ko: String,
     pub file_path: String,
     pub verified_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostic_file_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_pending: Option<bool>,
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct WindowsUpdateDiagnostic {
+    schema_version: u8,
+    attempt_id: String,
+    previous_version: String,
+    target_version: String,
+    detected_mode: String,
+    selected_mode: String,
+    last_stage: String,
+    elapsed_ms: u64,
+    error_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsUpdateStartupStatus {
+    pub attempt_id: String,
+    pub target_version: String,
+    pub last_stage: String,
+    pub error_code: Option<String>,
+    pub backup_pending: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -661,6 +694,37 @@ pub fn asset_name_for_install_mode(mode: &str) -> Option<&'static str> {
     }
 }
 
+pub fn validate_install_mode_asset(mode: &str, asset_name: &str) -> Result<(), String> {
+    let expected = asset_name_for_install_mode(mode)
+        .ok_or_else(|| format!("자동 설치를 지원하지 않는 설치 방식입니다: {mode}"))?;
+    if asset_name != expected {
+        return Err(format!(
+            "선택한 설치 방식과 업데이트 파일이 일치하지 않습니다. ({mode} / {asset_name})"
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_windows_mode_transition(
+    detected_mode: &str,
+    selected_mode: &str,
+) -> Result<(), String> {
+    let detected_is_windows = matches!(
+        detected_mode,
+        INSTALL_MODE_WINDOWS_NSIS | INSTALL_MODE_WINDOWS_PORTABLE
+    );
+    let selected_is_windows = matches!(
+        selected_mode,
+        INSTALL_MODE_WINDOWS_NSIS | INSTALL_MODE_WINDOWS_PORTABLE
+    );
+    if detected_is_windows && selected_is_windows && detected_mode != selected_mode {
+        return Err(format!(
+            "실행 중인 Windows 설치 방식({detected_mode})과 선택한 방식({selected_mode})이 다릅니다. 다른 복사본을 교체하지 않도록 자동 전환을 중단했습니다. 검증된 파일로 수동 전환해 주세요."
+        ));
+    }
+    Ok(())
+}
+
 fn is_dev_runtime() -> bool {
     if cfg!(debug_assertions) {
         return true;
@@ -980,6 +1044,12 @@ pub async fn download_and_install_update(
     if !is_valid_sha256_hex(&request.expected_sha256) {
         return Err("유효한 SHA-256 해시가 제공되지 않았습니다.".to_string());
     }
+    let detected_mode = current_install_mode(None);
+    let selected_mode = request.install_mode.as_deref().unwrap_or(&detected_mode);
+    validate_install_mode_asset(selected_mode, &request.asset_name)?;
+    if cfg!(target_os = "windows") {
+        validate_windows_mode_transition(&detected_mode, selected_mode)?;
+    }
     let (validated_url, url_tag, url_asset) = validate_asset_download_url(&request.asset_url)?;
     if url_asset != request.asset_name {
         return Err("요청한 파일명과 다운로드 URL이 일치하지 않습니다.".to_string());
@@ -988,6 +1058,13 @@ pub async fn download_and_install_update(
         if req_tag != &url_tag {
             return Err("요청한 태그와 다운로드 URL 태그가 일치하지 않습니다.".to_string());
         }
+    }
+    let requested_version = SemVer::parse(&request.version)?;
+    let tagged_version = SemVer::parse(&url_tag)?;
+    if requested_version != tagged_version {
+        return Err(
+            "요청한 대상 버전과 다운로드 URL의 릴리스 태그가 일치하지 않습니다.".to_string(),
+        );
     }
 
     // Never trust client-supplied hash alone: re-verify against the release checksums file.
@@ -1127,12 +1204,20 @@ pub async fn download_and_install_update(
         "업데이트를 적용하고 앱을 다시 시작하는 중입니다...",
     );
 
-    let effective_mode = current_install_mode(request.install_mode.as_deref());
+    // Re-detect immediately before execution so a stale UI choice cannot target another copy.
+    let install_detected_mode = current_install_mode(None);
+    validate_install_mode_asset(selected_mode, &request.asset_name)?;
+    if cfg!(target_os = "windows") {
+        validate_windows_mode_transition(&install_detected_mode, selected_mode)?;
+    }
+
     apply_verified_update(
         &app,
         &update_dir,
         &final_path,
-        &effective_mode,
+        &install_detected_mode,
+        selected_mode,
+        &request.version,
         &actual_sha256,
     )
 }
@@ -1146,12 +1231,340 @@ fn schedule_app_exit(app: &AppHandle) {
     });
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn windows_update_attempt_id() -> String {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    format!("win-{millis}-{}", std::process::id())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_update_diagnostic_path(current_exe: &Path) -> PathBuf {
+    current_exe.with_extension("update-state.json")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_update_recovery_path(current_exe: &Path) -> PathBuf {
+    current_exe.with_extension("update-recovery.txt")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_update_backup_path(current_exe: &Path, attempt_id: &str) -> Result<PathBuf, String> {
+    if attempt_id.is_empty()
+        || attempt_id.len() > 96
+        || !attempt_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        return Err("업데이트 시도 ID 형식이 올바르지 않습니다.".to_string());
+    }
+    let file_name = current_exe
+        .file_name()
+        .ok_or_else(|| "현재 실행 파일 이름을 확인하지 못했습니다.".to_string())?
+        .to_string_lossy();
+    Ok(current_exe.with_file_name(format!("{file_name}.{attempt_id}.bak")))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn existing_portable_backup(exe: &Path) -> Result<Option<PathBuf>, String> {
+    let parent = exe.parent().ok_or("실행 폴더를 찾을 수 없습니다.")?;
+    let file_name = exe
+        .file_name()
+        .ok_or("실행 파일 이름을 찾을 수 없습니다.")?;
+    let prefix = format!("{}.", file_name.to_string_lossy().to_lowercase());
+    let scan_error = |e| format!("이전 업데이트 백업을 확인할 수 없어 교체를 중단했습니다. {e}");
+    for entry in fs::read_dir(parent).map_err(scan_error)? {
+        let entry = entry.map_err(scan_error)?;
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if let Some(suffix) = name.strip_prefix(&prefix) {
+            if (suffix == "bak" || suffix.ends_with(".bak"))
+                && !entry.file_type().map_err(scan_error)?.is_dir()
+            {
+                return Ok(Some(entry.path()));
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn write_windows_update_diagnostic(
+    path: &Path,
+    diagnostic: &WindowsUpdateDiagnostic,
+) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(diagnostic)
+        .map_err(|e| format!("업데이트 진단 정보 직렬화 실패: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("업데이트 진단 정보 기록 실패: {e}"))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn read_windows_update_diagnostic(path: &Path) -> Result<WindowsUpdateDiagnostic, String> {
+    let bytes = fs::read(path).map_err(|e| format!("업데이트 진단 정보를 읽지 못했습니다: {e}"))?;
+    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
+    serde_json::from_slice(bytes).map_err(|e| format!("업데이트 진단 정보 파싱 실패: {e}"))
+}
+
+#[cfg(target_os = "windows")]
+fn wait_for_windows_helper_ready(
+    path: &Path,
+    attempt_id: &str,
+    timeout: Duration,
+) -> Result<(), String> {
+    let started = Instant::now();
+    while started.elapsed() < timeout {
+        if let Ok(diagnostic) = read_windows_update_diagnostic(path) {
+            if diagnostic.attempt_id == attempt_id && diagnostic.last_stage == "waiting_for_exit" {
+                return Ok(());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Err("업데이트 도우미가 준비 상태를 확인하지 못해 기존 앱을 유지합니다.".to_string())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_startup_status(
+    diagnostic: &WindowsUpdateDiagnostic,
+    backup_pending: bool,
+) -> WindowsUpdateStartupStatus {
+    WindowsUpdateStartupStatus {
+        attempt_id: diagnostic.attempt_id.clone(),
+        target_version: diagnostic.target_version.clone(),
+        last_stage: diagnostic.last_stage.clone(),
+        error_code: diagnostic.error_code.clone(),
+        backup_pending,
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_nsis_helper_script() -> &'static str {
+    r#"$ErrorActionPreference = 'Stop'
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+$failureCode = 'helper_initialization_failed'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Write-State([string]$stage, [string]$errorCode) {
+  $payload = [ordered]@{
+    schemaVersion = 1
+    attemptId = $env:WL_ATTEMPT_ID
+    previousVersion = $env:WL_PREVIOUS_VERSION
+    targetVersion = $env:WL_TARGET_VERSION
+    detectedMode = $env:WL_DETECTED_MODE
+    selectedMode = $env:WL_SELECTED_MODE
+    lastStage = $stage
+    elapsedMs = [uint64]$stopwatch.ElapsedMilliseconds
+    errorCode = $(if ($errorCode) { $errorCode } else { $null })
+  }
+  [System.IO.File]::WriteAllText($env:WL_STATE_FILE, ($payload | ConvertTo-Json -Compress), $utf8)
+}
+function Write-Recovery {
+  $text = "Wraeclast Ledger update did not finish.`r`nRun the verified installer shown in Explorer again, or download it from the official GitHub release.`r`nDiagnostic: $env:WL_ATTEMPT_ID / $failureCode"
+  [System.IO.File]::WriteAllText($env:WL_RECOVERY_FILE, $text, $utf8)
+}
+function Test-TargetVersion([string]$actual, [string]$target) {
+  if ([string]::IsNullOrWhiteSpace($actual)) { return $false }
+  $actualCore = ($actual -split '[ +\-]')[0]
+  $targetCore = ($target -split '[ +\-]')[0]
+  return ($actualCore -eq $targetCore -or $actualCore -eq ($targetCore + '.0'))
+}
+function Test-StartupConfirmed {
+  try {
+    $state = Get-Content -LiteralPath $env:WL_STATE_FILE -Raw | ConvertFrom-Json
+    return ($state.lastStage -eq 'startup_confirmed')
+  } catch { return $false }
+}
+try {
+  Write-State 'waiting_for_exit' $null
+  $targetPid = [int]$env:WL_PID
+  $exited = $false
+  for ($i = 0; $i -lt 150; $i++) {
+    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { $exited = $true; break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $exited) {
+    $failureCode = 'process_exit_timeout'
+    throw 'The running app did not exit before the safety timeout.'
+  }
+
+  $failureCode = 'installer_start_failed'
+  Write-State 'running_installer' $null
+  $installerArgs = @('/S', ('/D=' + $env:WL_TARGET_DIR))
+  $proc = Start-Process -FilePath $env:WL_INSTALLER -ArgumentList $installerArgs -Wait -PassThru
+  if ($proc.ExitCode -ne 0) {
+    $failureCode = 'installer_exit_nonzero'
+    throw "Installer exit code: $($proc.ExitCode)"
+  }
+
+  $failureCode = 'installed_target_missing'
+  if (-not (Test-Path -LiteralPath $env:WL_TARGET_EXE -PathType Leaf)) {
+    throw 'The installed executable was not found at the running app target.'
+  }
+  $failureCode = 'installed_version_mismatch'
+  $actualVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:WL_TARGET_EXE).ProductVersion
+  if (-not (Test-TargetVersion $actualVersion $env:WL_TARGET_VERSION)) {
+    throw "Installed version did not match target: $actualVersion"
+  }
+
+  $failureCode = 'relaunch_failed'
+  Write-State 'relaunch_started' $null
+  $launched = Start-Process -FilePath $env:WL_TARGET_EXE -PassThru
+  Start-Sleep -Seconds 3
+  $startupConfirmed = Test-StartupConfirmed
+  if ($launched.HasExited -and -not $startupConfirmed) { throw 'The updated app exited before startup confirmation.' }
+  if (-not $startupConfirmed) { Write-State 'awaiting_startup_confirmation' $null }
+  exit 0
+} catch {
+  try { Write-State 'failed' $failureCode } catch {}
+  try { Write-Recovery } catch {}
+  try { Start-Process explorer.exe -ArgumentList '/select,', ('"' + $env:WL_INSTALLER + '"') } catch {}
+  exit 1
+}
+"#
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_portable_helper_script() -> &'static str {
+    r#"$ErrorActionPreference = 'Stop'
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+$failureCode = 'helper_initialization_failed'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Write-State([string]$stage, [string]$errorCode) {
+  $payload = [ordered]@{
+    schemaVersion = 1
+    attemptId = $env:WL_ATTEMPT_ID
+    previousVersion = $env:WL_PREVIOUS_VERSION
+    targetVersion = $env:WL_TARGET_VERSION
+    detectedMode = $env:WL_DETECTED_MODE
+    selectedMode = $env:WL_SELECTED_MODE
+    lastStage = $stage
+    elapsedMs = [uint64]$stopwatch.ElapsedMilliseconds
+    errorCode = $(if ($errorCode) { $errorCode } else { $null })
+  }
+  [System.IO.File]::WriteAllText($env:WL_STATE_FILE, ($payload | ConvertTo-Json -Compress), $utf8)
+}
+function Write-Recovery {
+  $text = "Wraeclast Ledger portable update was rolled back or needs manual recovery.`r`nKeep the .bak file until the original app is running.`r`nDiagnostic: $env:WL_ATTEMPT_ID / $failureCode"
+  [System.IO.File]::WriteAllText($env:WL_RECOVERY_FILE, $text, $utf8)
+}
+$backedUp = $false
+function Test-TargetVersion([string]$actual, [string]$target) {
+  if ([string]::IsNullOrWhiteSpace($actual)) { return $false }
+  $actualCore = ($actual -split '[ +\-]')[0]
+  $targetCore = ($target -split '[ +\-]')[0]
+  return ($actualCore -eq $targetCore -or $actualCore -eq ($targetCore + '.0'))
+}
+function Test-StartupConfirmed {
+  try {
+    $state = Get-Content -LiteralPath $env:WL_STATE_FILE -Raw | ConvertFrom-Json
+    return ($state.lastStage -eq 'startup_confirmed')
+  } catch { return $false }
+}
+try {
+  Write-State 'waiting_for_exit' $null
+  $targetPid = [int]$env:WL_PID
+  $exited = $false
+  for ($i = 0; $i -lt 150; $i++) {
+    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { $exited = $true; break }
+    Start-Sleep -Milliseconds 200
+  }
+  if (-not $exited) {
+    $failureCode = 'process_exit_timeout'
+    throw 'The running app did not exit before the safety timeout.'
+  }
+
+  $failureCode = 'portable_version_mismatch'
+  $actualVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:WL_NEW_EXE).ProductVersion
+  if (-not (Test-TargetVersion $actualVersion $env:WL_TARGET_VERSION)) {
+    throw "Portable version did not match target: $actualVersion"
+  }
+  $failureCode = 'backup_already_exists'
+  $prefix = [IO.Path]::GetFileName($env:WL_TARGET_EXE) + '.'
+  $dir = [IO.Path]::GetDirectoryName($env:WL_TARGET_EXE)
+  $leftover = Get-ChildItem -LiteralPath $dir -File -Force | Where-Object {
+    $_.Name.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+      $_.Name.EndsWith('.bak', [StringComparison]::OrdinalIgnoreCase)
+  } | Select-Object -First 1
+  if ($leftover) {
+    throw 'A previous update backup still exists.'
+  }
+
+  $failureCode = 'portable_backup_failed'
+  Move-Item -LiteralPath $env:WL_TARGET_EXE -Destination $env:WL_BAK_EXE
+  $backedUp = $true
+  $failureCode = 'portable_replace_failed'
+  Move-Item -LiteralPath $env:WL_NEW_EXE -Destination $env:WL_TARGET_EXE
+  $failureCode = 'relaunch_failed'
+  Write-State 'relaunch_started' $null
+  $launched = Start-Process -FilePath $env:WL_TARGET_EXE -PassThru
+  Start-Sleep -Seconds 5
+  $startupConfirmed = Test-StartupConfirmed
+  if ($launched.HasExited -and -not $startupConfirmed) { throw 'The updated portable app exited before startup confirmation.' }
+  if (-not $startupConfirmed) { Write-State 'awaiting_startup_confirmation' $null }
+  exit 0
+} catch {
+  try {
+    if ($backedUp -and (Test-Path -LiteralPath $env:WL_BAK_EXE)) {
+      if (Test-Path -LiteralPath $env:WL_TARGET_EXE) {
+        Remove-Item -LiteralPath $env:WL_TARGET_EXE -Force
+      }
+      Move-Item -LiteralPath $env:WL_BAK_EXE -Destination $env:WL_TARGET_EXE
+      Start-Process -FilePath $env:WL_TARGET_EXE
+    }
+  } catch { $failureCode = 'rollback_failed' }
+  try { Write-State 'failed' $failureCode } catch {}
+  try { Write-Recovery } catch {}
+  try { Start-Process explorer.exe -ArgumentList '/select,', ('"' + $env:WL_RECOVERY_FILE + '"') } catch {}
+  exit 1
+}
+"#
+}
+
+#[tauri::command]
+pub fn confirm_windows_update_started() -> Result<Option<WindowsUpdateStartupStatus>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("현재 실행 파일 경로를 확인하지 못했습니다: {e}"))?;
+        let state_path = windows_update_diagnostic_path(&current_exe);
+        if !state_path.is_file() {
+            return Ok(None);
+        }
+        let mut diagnostic = read_windows_update_diagnostic(&state_path)?;
+        let backup_pending = diagnostic.selected_mode == INSTALL_MODE_WINDOWS_PORTABLE
+            && existing_portable_backup(&current_exe)?.is_some();
+        if !matches!(
+            diagnostic.last_stage.as_str(),
+            "relaunch_started" | "awaiting_startup_confirmation"
+        ) || diagnostic.target_version != env!("CARGO_PKG_VERSION")
+        {
+            return Ok(Some(windows_startup_status(&diagnostic, backup_pending)));
+        }
+        if diagnostic.selected_mode == INSTALL_MODE_WINDOWS_PORTABLE {
+            let backup = windows_update_backup_path(&current_exe, &diagnostic.attempt_id)?;
+            if backup.exists() {
+                fs::remove_file(&backup)
+                    .map_err(|e| format!("확인된 업데이트 백업 정리 실패: {e}"))?;
+            }
+        }
+        diagnostic.last_stage = "startup_confirmed".to_string();
+        diagnostic.error_code = None;
+        write_windows_update_diagnostic(&state_path, &diagnostic)?;
+        let _ = fs::remove_file(windows_update_recovery_path(&current_exe));
+        return Ok(Some(windows_startup_status(&diagnostic, false)));
+    }
+    #[cfg(not(target_os = "windows"))]
+    Ok(None)
+}
+
 #[cfg(target_os = "windows")]
 fn apply_verified_update(
     app: &AppHandle,
     update_dir: &Path,
     verified_file: &Path,
-    install_mode: &str,
+    detected_mode: &str,
+    selected_mode: &str,
+    target_version: &str,
     verified_sha256: &str,
 ) -> Result<InstallUpdateResult, String> {
     use std::os::windows::process::CommandExt;
@@ -1161,58 +1574,116 @@ fn apply_verified_update(
     let current_exe = std::env::current_exe()
         .map_err(|e| format!("현재 실행 파일 경로를 확인하지 못했습니다: {e}"))?;
     let pid = std::process::id().to_string();
+    let attempt_id = windows_update_attempt_id();
+    let state_path = windows_update_diagnostic_path(&current_exe);
+    let recovery_path = windows_update_recovery_path(&current_exe);
+    let diagnostic = WindowsUpdateDiagnostic {
+        schema_version: 1,
+        attempt_id: attempt_id.clone(),
+        previous_version: env!("CARGO_PKG_VERSION").to_string(),
+        target_version: target_version.to_string(),
+        detected_mode: detected_mode.to_string(),
+        selected_mode: selected_mode.to_string(),
+        last_stage: "helper_prepared".to_string(),
+        elapsed_ms: 0,
+        error_code: None,
+    };
+    if let Err(err) = write_windows_update_diagnostic(&state_path, &diagnostic) {
+        let _ = Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(verified_file)
+            .spawn();
+        return Err(format!(
+            "업데이트 진단 파일을 현재 실행 폴더에 기록하지 못해 자동 교체를 중단했습니다({err}). 기존 앱은 그대로이며 검증된 파일 위치를 열었습니다."
+        ));
+    }
 
-    if install_mode == INSTALL_MODE_WINDOWS_NSIS
-        || verified_file
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n == ASSET_WINDOWS_SETUP)
-    {
+    if selected_mode == INSTALL_MODE_WINDOWS_NSIS {
+        let target_dir = current_exe
+            .parent()
+            .ok_or_else(|| "현재 NSIS 설치 폴더를 확인하지 못했습니다.".to_string())?;
         let script_path = update_dir.join("apply-nsis-update.ps1");
-        let ps_script = r#"
-$ErrorActionPreference = 'Stop'
-$targetPid = [int]$env:WL_PID
-for ($i = 0; $i -lt 150; $i++) {
-  if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 200
-}
-$proc = Start-Process -FilePath $env:WL_INSTALLER -ArgumentList '/S' -Wait -PassThru
-if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
-if (Test-Path -LiteralPath $env:WL_EXE) {
-  Start-Process -FilePath $env:WL_EXE
-}
-"#;
-        fs::write(&script_path, ps_script.trim_start())
+        fs::write(&script_path, windows_nsis_helper_script())
             .map_err(|e| format!("업데이트 스크립트 생성 실패: {e}"))?;
 
-        Command::new("powershell.exe")
+        let spawn_result = Command::new("powershell.exe")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(&script_path)
             .env("WL_PID", &pid)
             .env("WL_INSTALLER", verified_file)
-            .env("WL_EXE", &current_exe)
+            .env("WL_TARGET_EXE", &current_exe)
+            .env("WL_TARGET_DIR", target_dir)
+            .env("WL_ATTEMPT_ID", &attempt_id)
+            .env("WL_PREVIOUS_VERSION", env!("CARGO_PKG_VERSION"))
+            .env("WL_TARGET_VERSION", target_version)
+            .env("WL_DETECTED_MODE", detected_mode)
+            .env("WL_SELECTED_MODE", selected_mode)
+            .env("WL_STATE_FILE", &state_path)
+            .env("WL_RECOVERY_FILE", &recovery_path)
             .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("NSIS 설치 도우미 실행 실패: {e}"))?;
+            .spawn();
+        let mut child = match spawn_result {
+            Ok(child) => child,
+            Err(err) => {
+                let mut failed = diagnostic;
+                failed.last_stage = "failed".to_string();
+                failed.error_code = Some("helper_spawn_failed".to_string());
+                let _ = write_windows_update_diagnostic(&state_path, &failed);
+                let _ = Command::new("explorer.exe")
+                    .arg("/select,")
+                    .arg(verified_file)
+                    .spawn();
+                return Err(format!(
+                    "NSIS 설치 도우미 실행 실패: {err}. 검증된 설치 파일 위치를 열었습니다."
+                ));
+            }
+        };
+        if let Err(err) =
+            wait_for_windows_helper_ready(&state_path, &attempt_id, Duration::from_secs(3))
+        {
+            let _ = child.kill();
+            let mut failed = diagnostic;
+            failed.last_stage = "failed".to_string();
+            failed.error_code = Some("helper_not_ready".to_string());
+            let _ = write_windows_update_diagnostic(&state_path, &failed);
+            return Err(err);
+        }
 
         schedule_app_exit(app);
         return Ok(InstallUpdateResult {
             action: "relaunching".to_string(),
-            message_ko: "SHA-256 검증을 마쳤습니다. 설치 후 앱을 자동으로 다시 시작합니다."
-                .to_string(),
+            message_ko: "SHA-256 검증을 마쳤고 설치 도우미에 전달했습니다. 실제 설치와 재시작은 다음 실행에서 확인됩니다.".to_string(),
             file_path: verified_file.to_string_lossy().into_owned(),
             verified_sha256: verified_sha256.to_string(),
+            attempt_id: Some(attempt_id),
+            diagnostic_file_name: state_path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+            backup_pending: Some(false),
         });
     }
 
-    // Portable replacement: stage next to the running exe for atomic replace after exit.
     let staged_new = current_exe.with_extension("exe.new");
-    let backup_exe = current_exe.with_extension("exe.bak");
+    let backup_exe = windows_update_backup_path(&current_exe, &attempt_id)?;
+    if let Some(leftover) = existing_portable_backup(&current_exe)? {
+        let mut failed = diagnostic;
+        failed.last_stage = "failed".to_string();
+        failed.error_code = Some("backup_already_exists".to_string());
+        let _ = write_windows_update_diagnostic(&state_path, &failed);
+        let _ = Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(&leftover)
+            .spawn();
+        return Err("이전 업데이트 백업이 남아 있어 원본 보존을 위해 교체를 중단했습니다. 열린 폴더에서 선택된 .bak 파일과 실행 상태를 확인해 주세요.".to_string());
+    }
     if let Err(err) = fs::copy(verified_file, &staged_new) {
-        // If current folder is read-only, open Explorer at the verified file.
+        let mut failed = diagnostic;
+        failed.last_stage = "failed".to_string();
+        failed.error_code = Some("target_not_writable".to_string());
+        let _ = write_windows_update_diagnostic(&state_path, &failed);
         let _ = Command::new("explorer.exe")
             .arg("/select,")
             .arg(verified_file)
@@ -1223,54 +1694,68 @@ if (Test-Path -LiteralPath $env:WL_EXE) {
     }
 
     let script_path = update_dir.join("apply-portable-update.ps1");
-    let ps_script = r#"
-$ErrorActionPreference = 'Stop'
-$targetPid = [int]$env:WL_PID
-for ($i = 0; $i -lt 150; $i++) {
-  if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 200
-}
-if (Test-Path -LiteralPath $env:WL_BAK_EXE) {
-  Remove-Item -LiteralPath $env:WL_BAK_EXE -Force -ErrorAction SilentlyContinue
-}
-if (Test-Path -LiteralPath $env:WL_TARGET_EXE) {
-  Move-Item -LiteralPath $env:WL_TARGET_EXE -Destination $env:WL_BAK_EXE -Force
-}
-try {
-  Move-Item -LiteralPath $env:WL_NEW_EXE -Destination $env:WL_TARGET_EXE -Force
-  Remove-Item -LiteralPath $env:WL_BAK_EXE -Force -ErrorAction SilentlyContinue
-} catch {
-  if ((Test-Path -LiteralPath $env:WL_BAK_EXE) -and (-not (Test-Path -LiteralPath $env:WL_TARGET_EXE))) {
-    Move-Item -LiteralPath $env:WL_BAK_EXE -Destination $env:WL_TARGET_EXE -Force
-  }
-  throw
-}
-Start-Process -FilePath $env:WL_TARGET_EXE
-"#;
-    fs::write(&script_path, ps_script.trim_start())
+    fs::write(&script_path, windows_portable_helper_script())
         .map_err(|e| format!("포터블 교체 스크립트 생성 실패: {e}"))?;
 
-    Command::new("powershell.exe")
+    let spawn_result = Command::new("powershell.exe")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(&script_path)
         .env("WL_PID", &pid)
         .env("WL_TARGET_EXE", &current_exe)
         .env("WL_NEW_EXE", &staged_new)
         .env("WL_BAK_EXE", &backup_exe)
+        .env("WL_ATTEMPT_ID", &attempt_id)
+        .env("WL_PREVIOUS_VERSION", env!("CARGO_PKG_VERSION"))
+        .env("WL_TARGET_VERSION", target_version)
+        .env("WL_DETECTED_MODE", detected_mode)
+        .env("WL_SELECTED_MODE", selected_mode)
+        .env("WL_STATE_FILE", &state_path)
+        .env("WL_RECOVERY_FILE", &recovery_path)
         .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("포터블 교체 도우미 실행 실패: {e}"))?;
+        .spawn();
+    let mut child = match spawn_result {
+        Ok(child) => child,
+        Err(err) => {
+            let _ = fs::remove_file(&staged_new);
+            let mut failed = diagnostic;
+            failed.last_stage = "failed".to_string();
+            failed.error_code = Some("helper_spawn_failed".to_string());
+            let _ = write_windows_update_diagnostic(&state_path, &failed);
+            let _ = Command::new("explorer.exe")
+                .arg("/select,")
+                .arg(verified_file)
+                .spawn();
+            return Err(format!(
+                "포터블 교체 도우미 실행 실패: {err}. 기존 앱은 그대로이며 검증된 파일 위치를 열었습니다."
+            ));
+        }
+    };
+    if let Err(err) =
+        wait_for_windows_helper_ready(&state_path, &attempt_id, Duration::from_secs(3))
+    {
+        let _ = child.kill();
+        let _ = fs::remove_file(&staged_new);
+        let mut failed = diagnostic;
+        failed.last_stage = "failed".to_string();
+        failed.error_code = Some("helper_not_ready".to_string());
+        let _ = write_windows_update_diagnostic(&state_path, &failed);
+        return Err(err);
+    }
 
     schedule_app_exit(app);
     Ok(InstallUpdateResult {
         action: "relaunching".to_string(),
-        message_ko: "SHA-256 검증을 마쳤습니다. 포터블 실행 파일을 교체하고 다시 시작합니다."
-            .to_string(),
+        message_ko: "SHA-256 검증을 마쳤고 교체 도우미에 전달했습니다. 새 앱 시작 확인 전까지 원본 백업을 보존합니다.".to_string(),
         file_path: verified_file.to_string_lossy().into_owned(),
         verified_sha256: verified_sha256.to_string(),
+        attempt_id: Some(attempt_id),
+        diagnostic_file_name: state_path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned()),
+        backup_pending: Some(true),
     })
 }
 
@@ -1279,7 +1764,9 @@ fn apply_verified_update(
     app: &AppHandle,
     update_dir: &Path,
     verified_file: &Path,
-    _install_mode: &str,
+    _detected_mode: &str,
+    _selected_mode: &str,
+    _target_version: &str,
     verified_sha256: &str,
 ) -> Result<InstallUpdateResult, String> {
     let exe_path = std::env::current_exe().ok();
@@ -1299,6 +1786,9 @@ fn apply_verified_update(
                 .to_string(),
             file_path: verified_file.to_string_lossy().into_owned(),
             verified_sha256: verified_sha256.to_string(),
+            attempt_id: None,
+            diagnostic_file_name: None,
+            backup_pending: None,
         });
     };
 
@@ -1374,6 +1864,9 @@ open -n "$WL_TARGET_APP"
         message_ko: "SHA-256 및 코드 서명 검증 후 앱을 교체하고 다시 시작합니다.".to_string(),
         file_path: verified_file.to_string_lossy().into_owned(),
         verified_sha256: verified_sha256.to_string(),
+        attempt_id: None,
+        diagnostic_file_name: None,
+        backup_pending: None,
     })
 }
 
@@ -1382,7 +1875,9 @@ fn apply_verified_update(
     _app: &AppHandle,
     _update_dir: &Path,
     _verified_file: &Path,
-    _install_mode: &str,
+    _detected_mode: &str,
+    _selected_mode: &str,
+    _target_version: &str,
     _verified_sha256: &str,
 ) -> Result<InstallUpdateResult, String> {
     Err("현재 운영체제에서는 자동 설치를 지원하지 않습니다. GitHub 릴리스 페이지에서 직접 내려받아 주세요.".to_string())
@@ -1637,6 +2132,388 @@ mod tests {
             )),
             None
         );
+    }
+
+    #[test]
+    fn rejects_install_assets_and_windows_targets_that_do_not_match() {
+        assert!(
+            validate_install_mode_asset(INSTALL_MODE_WINDOWS_PORTABLE, ASSET_WINDOWS_PORTABLE)
+                .is_ok()
+        );
+        assert!(
+            validate_install_mode_asset(INSTALL_MODE_WINDOWS_NSIS, ASSET_WINDOWS_PORTABLE).is_err()
+        );
+        assert!(validate_install_mode_asset(INSTALL_MODE_MACOS_DMG, ASSET_MACOS_DMG).is_ok());
+        assert!(validate_windows_mode_transition(
+            INSTALL_MODE_WINDOWS_PORTABLE,
+            INSTALL_MODE_WINDOWS_PORTABLE
+        )
+        .is_ok());
+        assert!(validate_windows_mode_transition(
+            INSTALL_MODE_WINDOWS_PORTABLE,
+            INSTALL_MODE_WINDOWS_NSIS
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn windows_helpers_abort_on_exit_timeout_and_preserve_backup_until_confirmation() {
+        let nsis = windows_nsis_helper_script();
+        let portable = windows_portable_helper_script();
+
+        assert!(nsis.contains("process_exit_timeout"));
+        assert!(nsis.contains("if (-not $exited)"));
+        assert!(nsis.contains("installer_exit_nonzero"));
+        assert!(nsis.contains("installed_version_mismatch"));
+        assert!(nsis.contains("('/D=' + $env:WL_TARGET_DIR)"));
+        assert!(nsis.contains("Test-TargetVersion"));
+        assert!(!nsis.contains("actualVersion.StartsWith"));
+        assert!(nsis.contains("awaiting_startup_confirmation"));
+        assert!(nsis.contains("if (-not $startupConfirmed) { Write-State"));
+
+        assert!(portable.contains("process_exit_timeout"));
+        assert!(portable.contains("portable_version_mismatch"));
+        assert!(portable.contains("backup_already_exists"));
+        assert!(portable.contains("$backedUp = $true"));
+        assert!(portable.contains("if ($backedUp -and"));
+        assert!(portable
+            .contains("Move-Item -LiteralPath $env:WL_BAK_EXE -Destination $env:WL_TARGET_EXE"));
+        assert!(portable.contains("awaiting_startup_confirmation"));
+        assert!(portable.contains("if (-not $startupConfirmed) { Write-State"));
+        assert!(!portable.contains("Remove-Item -LiteralPath $env:WL_BAK_EXE"));
+    }
+
+    #[test]
+    fn previous_attempt_and_legacy_backups_block_portable_replacement() {
+        let dir = std::env::temp_dir().join(format!("수첩 백업 {}", windows_update_attempt_id()));
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join("Ledger [test].exe");
+        let other = dir.join("other.exe.first.bak");
+        fs::write(&other, b"other").unwrap();
+        fs::write(dir.join("Ledger [test].exe.new"), b"stage").unwrap();
+        fs::write(dir.join("Ledger [test].exe.bak.txt"), b"note").unwrap();
+        assert_eq!(existing_portable_backup(&exe).unwrap(), None);
+        for prior in [
+            windows_update_backup_path(&exe, "win-123-456").unwrap(),
+            dir.join("Ledger [test].exe.bak"),
+            dir.join("LEDGER [TEST].EXE.earlier.BAK"),
+        ] {
+            fs::write(&prior, b"original").unwrap();
+            assert_eq!(existing_portable_backup(&exe).unwrap(), Some(prior.clone()));
+            assert_eq!(fs::read(&prior).unwrap(), b"original");
+            fs::remove_file(prior).unwrap();
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(existing_portable_backup(&exe).is_err());
+    }
+
+    #[test]
+    fn windows_diagnostic_contains_only_bounded_metadata() {
+        let diagnostic = WindowsUpdateDiagnostic {
+            schema_version: 1,
+            attempt_id: windows_update_attempt_id(),
+            previous_version: "1.0.6".to_string(),
+            target_version: "1.0.7".to_string(),
+            detected_mode: INSTALL_MODE_WINDOWS_PORTABLE.to_string(),
+            selected_mode: INSTALL_MODE_WINDOWS_PORTABLE.to_string(),
+            last_stage: "helper_prepared".to_string(),
+            elapsed_ms: 0,
+            error_code: None,
+        };
+        let json = serde_json::to_string(&diagnostic).unwrap();
+        assert!(json.contains("\"targetVersion\":\"1.0.7\""));
+        assert!(!json.contains("Users"));
+        assert!(!json.contains("github.com"));
+        assert!(!json.contains("token"));
+
+        let path = windows_update_diagnostic_path(Path::new(
+            r"C:\Users\Exile\한글 폴더\Wraeclast Ledger.exe",
+        ));
+        assert!(normalize_windows_path(&path.to_string_lossy())
+            .ends_with("/wraeclast ledger.update-state.json"));
+        let backup = windows_update_backup_path(
+            Path::new(r"C:\Users\Exile\한글 폴더\Wraeclast Ledger.exe"),
+            &diagnostic.attempt_id,
+        )
+        .unwrap();
+        assert!(normalize_windows_path(&backup.to_string_lossy()).contains(&diagnostic.attempt_id));
+        assert!(windows_update_backup_path(Path::new("app.exe"), "../escape").is_err());
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("wl-updater-diagnostic-test-{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let temp_exe = temp_dir.join("dummy.exe");
+        let temp_state = windows_update_diagnostic_path(&temp_exe);
+        write_windows_update_diagnostic(&temp_state, &diagnostic).unwrap();
+        let round_trip = read_windows_update_diagnostic(&temp_state).unwrap();
+        assert_eq!(round_trip, diagnostic);
+        assert_eq!(
+            windows_startup_status(&round_trip, true).last_stage,
+            "helper_prepared"
+        );
+        assert!(windows_update_recovery_path(&temp_exe).ends_with("dummy.update-recovery.txt"));
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn powershell_accepts_both_windows_helper_scripts() {
+        for script in [
+            windows_nsis_helper_script(),
+            windows_portable_helper_script(),
+        ] {
+            let output = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "$null = [ScriptBlock]::Create($env:WL_SCRIPT)",
+                ])
+                .env("WL_SCRIPT", script)
+                .output()
+                .expect("powershell.exe should parse updater helper");
+            assert!(
+                output.status.success(),
+                "PowerShell parser rejected updater helper: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn portable_helper_rolls_back_a_dummy_application_after_relaunch_failure() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "wl updater 한글 path rollback {}",
+            windows_update_attempt_id()
+        ));
+        fs::create_dir(&temp_dir).unwrap();
+        let target_exe = temp_dir.join("dummy app.exe");
+        let new_exe = temp_dir.join("dummy app.exe.new");
+        // The previous executable is never started. System executables may rely
+        // on localized resources that are not present when a copy is renamed.
+        fs::copy(std::env::var_os("ComSpec").unwrap(), &target_exe).unwrap();
+        let target_version = if let Some(app) = std::env::var_os("WL_PR_PORTABLE") {
+            // Test the exact artifact and version that will also be used for startup.
+            fs::copy(app, &new_exe).unwrap();
+            env!("CARGO_PKG_VERSION").to_string()
+        } else {
+            // A local Windows unit-test run may not have a packaged Tauri build.
+            let output = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile", "-NonInteractive", "-Command",
+                    "$ErrorActionPreference = 'Stop'; $file = [object].Assembly.Location; [IO.File]::Copy($file, $env:WL_NEW_EXE); [Diagnostics.FileVersionInfo]::GetVersionInfo($file).ProductVersion",
+                ])
+                .env("WL_NEW_EXE", &new_exe)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        assert!(!target_version.is_empty());
+        let original = fs::read(&target_exe).unwrap();
+        assert!(fs::read(&new_exe).unwrap() != original);
+
+        let attempt_id = "win-functional-rollback";
+        let backup_exe = windows_update_backup_path(&target_exe, attempt_id).unwrap();
+        let state_path = windows_update_diagnostic_path(&target_exe);
+        let recovery_path = windows_update_recovery_path(&target_exe);
+        let script_path = temp_dir.join("portable rollback test.ps1");
+        let script = windows_portable_helper_script()
+            .replace(
+                "  $launched = Start-Process -FilePath $env:WL_TARGET_EXE -PassThru",
+                "  [IO.File]::WriteAllText($env:WL_REACHED_RELAUNCH, 'relaunch'); throw 'injected relaunch failure'",
+            )
+            .replace(
+                "      Start-Process -FilePath $env:WL_TARGET_EXE",
+                "      $null = $true",
+            )
+            .replace(
+                "  try { Start-Process explorer.exe -ArgumentList '/select,', ('\"' + $env:WL_RECOVERY_FILE + '\"') } catch {}",
+                "",
+            );
+        assert!(script.contains("injected relaunch failure"));
+        assert!(!script.contains("$launched = Start-Process"));
+        assert!(!script.contains("Start-Process explorer.exe"));
+        assert!(!script.contains("Start-Process -FilePath $env:WL_TARGET_EXE"));
+        fs::write(&script_path, script).unwrap();
+
+        let output = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script_path)
+            .env("WL_PID", i32::MAX.to_string())
+            .env("WL_REACHED_RELAUNCH", temp_dir.join("relaunch.marker"))
+            .env("WL_TARGET_EXE", &target_exe)
+            .env("WL_NEW_EXE", &new_exe)
+            .env("WL_BAK_EXE", &backup_exe)
+            .env("WL_ATTEMPT_ID", attempt_id)
+            .env("WL_PREVIOUS_VERSION", &target_version)
+            .env("WL_TARGET_VERSION", &target_version)
+            .env("WL_DETECTED_MODE", INSTALL_MODE_WINDOWS_PORTABLE)
+            .env("WL_SELECTED_MODE", INSTALL_MODE_WINDOWS_PORTABLE)
+            .env("WL_STATE_FILE", &state_path)
+            .env("WL_RECOVERY_FILE", &recovery_path)
+            .output()
+            .unwrap();
+
+        let report = fs::read_to_string(&state_path).unwrap_or_default();
+        eprintln!(
+            "rollback helper {:?}: {report} {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.status.success());
+        let diagnostic = read_windows_update_diagnostic(&state_path).unwrap();
+        assert_eq!(diagnostic.last_stage, "failed");
+        assert_eq!(diagnostic.error_code.as_deref(), Some("relaunch_failed"));
+        assert!(temp_dir.join("relaunch.marker").is_file());
+        assert_eq!(fs::read(&target_exe).unwrap(), original);
+        assert!(!backup_exe.exists());
+        assert!(!new_exe.exists());
+        assert!(recovery_path.is_file());
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    // Tauri stamps the bundle type into the copy embedded in the NSIS installer.
+    // Require exactly one stamp and compare every byte on both sides of it.
+    fn nsis_matches_portable(installed: &[u8], portable: &[u8]) -> bool {
+        const ORIGINAL: &[u8] = b"__TAURI_BUNDLE_TYPE_VAR_UNK";
+        const STAMPED: &[u8] = b"__TAURI_BUNDLE_TYPE_VAR_NSS";
+        let mut offsets = portable
+            .windows(ORIGINAL.len())
+            .enumerate()
+            .filter_map(|(i, bytes)| (bytes == ORIGINAL).then_some(i));
+        let Some(start) = offsets.next() else {
+            return false;
+        };
+        let end = start + ORIGINAL.len();
+        installed.len() == portable.len()
+            && offsets.next().is_none()
+            && installed[..start] == portable[..start]
+            && &installed[start..end] == STAMPED
+            && installed[end..] == portable[end..]
+    }
+
+    #[test]
+    fn nsis_requires_only_the_tauri_bundle_stamp_to_change() {
+        let portable = b"MZ__TAURI_BUNDLE_TYPE_VAR_NSS__TAURI_BUNDLE_TYPE_VAR_UNK!";
+        let installed = b"MZ__TAURI_BUNDLE_TYPE_VAR_NSS__TAURI_BUNDLE_TYPE_VAR_NSS!";
+        assert!(nsis_matches_portable(installed, portable));
+        assert!(!nsis_matches_portable(portable, portable));
+        assert!(!nsis_matches_portable(installed, installed));
+        assert!(!nsis_matches_portable(&installed[..2], portable));
+        for i in [0, installed.len() - 2, installed.len() - 1] {
+            let mut corrupted = *installed;
+            corrupted[i] ^= 1;
+            assert!(!nsis_matches_portable(&corrupted, portable));
+        }
+        let duplicate = b"MZ__TAURI_BUNDLE_TYPE_VAR_UNK__TAURI_BUNDLE_TYPE_VAR_UNK!";
+        assert!(!nsis_matches_portable(portable, duplicate));
+    }
+
+    // Only on a disposable GitHub-hosted Windows runner. Launches this PR's built
+    // Tauri binaries, never a release fetched from the network or a user's app.
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "requires an isolated Windows runner and the PR release artifacts"]
+    fn built_windows_apps_confirm_startup() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(
+            std::env::var("WL_RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        let assets = PathBuf::from(std::env::var_os("WL_PR_ASSETS").unwrap());
+        let installer = assets.join(ASSET_WINDOWS_SETUP);
+        let portable = assets.join(ASSET_WINDOWS_PORTABLE);
+        assert!(installer.is_file() && portable.is_file());
+        for (mode, script) in [
+            (
+                INSTALL_MODE_WINDOWS_PORTABLE,
+                windows_portable_helper_script(),
+            ),
+            (INSTALL_MODE_WINDOWS_NSIS, windows_nsis_helper_script()),
+        ] {
+            let attempt = windows_update_attempt_id();
+            let dir = std::env::temp_dir().join(format!("수첩 시작 확인 {mode} {attempt}"));
+            fs::create_dir(&dir).unwrap();
+            let exe = dir.join("poe2helper.exe");
+            let new = dir.join("poe2helper.exe.new");
+            let backup = windows_update_backup_path(&exe, &attempt).unwrap();
+            let state = windows_update_diagnostic_path(&exe);
+            let helper = dir.join("apply.ps1");
+            fs::write(&helper, script).unwrap();
+            if mode == INSTALL_MODE_WINDOWS_PORTABLE {
+                fs::write(&exe, b"previous portable placeholder").unwrap();
+                fs::copy(&portable, &new).unwrap();
+            }
+            let result = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(&helper)
+                .env("WL_PID", i32::MAX.to_string())
+                .env("WL_INSTALLER", &installer)
+                .env("WL_TARGET_DIR", &dir)
+                .env("WL_TARGET_EXE", &exe)
+                .env("WL_NEW_EXE", &new)
+                .env("WL_BAK_EXE", &backup)
+                .env("WL_ATTEMPT_ID", &attempt)
+                .env("WL_PREVIOUS_VERSION", "0.0.0")
+                .env("WL_TARGET_VERSION", env!("CARGO_PKG_VERSION"))
+                .env("WL_DETECTED_MODE", mode)
+                .env("WL_SELECTED_MODE", mode)
+                .env("WL_STATE_FILE", &state)
+                .env("WL_RECOVERY_FILE", windows_update_recovery_path(&exe))
+                .status()
+                .unwrap();
+            let start = Instant::now();
+            while result.success() && start.elapsed() < Duration::from_secs(45) {
+                if read_windows_update_diagnostic(&state)
+                    .is_ok_and(|d| d.last_stage == "startup_confirmed")
+                {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            let report = fs::read_to_string(&state).unwrap_or_default();
+            println!("{mode} startup {report}");
+            let stopped = Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command",
+                    "$apps = @(Get-Process -Name poe2helper -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:WL_TARGET_EXE }); $apps | Stop-Process -Force; if ($apps.Count -ne 1) { exit 1 }"])
+                .env("WL_TARGET_EXE", &exe).status().unwrap();
+            assert!(
+                result.success() && stopped.success(),
+                "{mode} failed or did not start exactly once"
+            );
+            let diagnostic = read_windows_update_diagnostic(&state).unwrap();
+            assert_eq!(diagnostic.attempt_id, attempt);
+            assert_eq!(diagnostic.last_stage, "startup_confirmed");
+            assert!(!backup.exists());
+            let actual = fs::read(&exe).unwrap();
+            let expected = fs::read(&portable).unwrap();
+            if mode == INSTALL_MODE_WINDOWS_NSIS {
+                assert!(
+                    nsis_matches_portable(&actual, &expected),
+                    "unexpected NSIS payload"
+                );
+            } else {
+                assert!(actual == expected, "portable executable differs");
+            }
+        }
     }
 
     #[test]

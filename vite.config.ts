@@ -50,9 +50,11 @@ export default defineConfig({
           if (/\/src\/data\/(bloodforgedSuffixes|poe2AtlasSource|exchangeItems10|launchTreeClassOverrides|regexCatalog10|bossCombatCatalog10|curatedBenchmarks10)\.json$/.test(id)) {
             return 'data-world-tables';
           }
-          if (/\/src\/data\/(pobLabelsKo|cheatsheetData|campaignZoneGuide|poe2ItemCatalog|campaignData|conquestData|reforgeData|squadData|tradeData)\.ts$/.test(id)) {
+          if (/\/src\/data\/(pobLabelsKo|cheatsheetData|campaignZoneGuide|campaignData|conquestData|reforgeData|squadData|tradeData)\.ts$/.test(id)) {
             return 'data-static-ko';
           }
+          // The item catalog imports parsing code and must stay with the engine.
+          if (id.endsWith('/src/data/poe2ItemCatalog.ts')) return 'engine-core';
           if (/\/src\/(engine|ai)\//.test(id) && !/Worker\.ts$/.test(id)) {
             return 'engine-core';
           }

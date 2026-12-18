@@ -2902,10 +2902,11 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       const store = ctx.store();
       const name = file.endsWith('.build') ? file : `${file}.build`;
-      await store.saveOfficialBuildToDisk(name);
+      const savedPath = await store.saveOfficialBuildToDisk(name);
+      if (savedPath === null) throw new AgentError('failed', 'Could not save this guide. Check the planner folder.');
       const next = await settled(ctx);
       // Verify write via readback; case-insensitive lookup for Windows/macOS.
-      const written = next.localBuildFiles.find((path) => fileName(path).toLowerCase() === name.toLowerCase());
+      const written = next.localBuildFiles.find((path) => fileName(path).toLowerCase() === fileName(savedPath || name).toLowerCase());
       const content = written ? await next.loadLocalBuildFile(written) : null;
       if (content !== serializeOfficialBuildJson(next.officialBuildGuide)) {
         throw new AgentError('failed', `Could not write ${name} into "${next.buildPlannerDir}". Check the folder with build.guide.dir.set.`);

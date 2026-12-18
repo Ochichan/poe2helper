@@ -19,16 +19,16 @@ import {
   parseBuildGuide,
 } from '../engine/guideImportEngine';
 import { officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
-import { importOfficialCharacterJson } from '../engine/officialCharacterImport';
+import { CharacterUploadCancelled, importOfficialCharacterJson, MAX_OFFICIAL_CHARACTER_JSON_BYTES } from '../engine/officialCharacterImport';
 import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import {
   buildStateFromOfficialBuild,
   classifyDroppedOrPastedInput,
-  needsRelease10BundleForOfficialBuild,
   needsRelease10BundleForText,
   parseMaxrollPlannerJson,
   parseOfficialBuildJsonTolerant,
   readDroppedTextFile,
+  resolveOfficialBuildTreeVersion,
 } from '../engine/universalImport';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { fetchGuidePage, hasConfiguredSquadServer, isGuideAuthRequiredError } from '../services/guidePage';
@@ -42,8 +42,10 @@ import {
 } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import { isImeComposing } from '../utils/ime';
+import { requestRegexWorkspace } from './onboardingGuides';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
+import { reviewBuild, reviewFilter, useImportReview } from '../views/build/ImportReview';
 
 export const IMPORTED_FILTER_EVENT = 'wl:imported-filter';
 export const OPEN_UNIVERSAL_IMPORT_EVENT = 'wl:open-universal-import';
@@ -161,10 +163,52 @@ interface UniversalImportModalProps {
 }
 
 const ACCEPTED_FILE_EXTENSIONS = '.build,.xml,.json,.wlp2,.pob,.txt,.filter,.html,.htm,.md';
+export const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
+export const MAX_BATCH_IMPORT_FILES = 12;
+function guideReplacementWarning(isDemo: boolean) {
+  return isDemo
+    ? '계속하면 연습을 끝내고 원래 빌드로 돌아가서 가이드 편집 내용을 교체합니다. 취소하면 계속 연습할 수 있습니다.'
+    : '계속하면 현재 가이드 편집 내용을 교체합니다. 가이드만 열기는 빌드 슬롯과 계산 중인 빌드는 유지합니다.';
+}
+
+function officialCharacterSizeError(file: File, text: string): string | null {
+  if (file.size <= MAX_OFFICIAL_CHARACTER_JSON_BYTES) return null;
+  return classifyDroppedOrPastedInput({ text, fileName: file.name }).kind === 'official_character_json'
+    ? '공식 캐릭터 JSON은 4MB 이하만 불러올 수 있습니다. 필요한 캐릭터 한 명의 데이터만 다시 내보내 주세요.'
+    : null;
+}
+
+function maximumFileSizeError(file: File): string | null {
+  if (file.size <= MAX_IMPORT_FILE_BYTES) return null;
+  return file.name.toLowerCase().endsWith('.json')
+    ? '공식 캐릭터 JSON은 4MB, 그 외 JSON은 8MB 이하만 불러올 수 있습니다.'
+    : '이 형식은 파일당 8MB 이하만 불러올 수 있습니다.';
+}
+
+export function formatBatchImportSummary(
+  succeededNames: string[],
+  failures: Array<{ name: string; error: string }>,
+  unprocessedNames: string[],
+): string {
+  const successList = succeededNames.length > 0 ? ` · 성공 목록: ${succeededNames.join(', ')}` : '';
+  const failureList = failures.length > 0
+    ? ` · 실패 목록: ${failures.map((entry) => `${entry.name} — ${entry.error}`).join(' / ')}`
+    : '';
+  const pendingList = unprocessedNames.length > 0 ? ` · 미처리 목록: ${unprocessedNames.join(', ')}` : '';
+  return `${succeededNames.length}개 성공 · ${failures.length}개 실패 · ${unprocessedNames.length}개 미처리${successList}${failureList}${pendingList}`;
+}
 
 export type ImportOutcome =
   | { ok: true }
-  | { ok: false; error: string; requiresAuth?: boolean; retryText?: string; cancelled?: true };
+  | {
+      ok: false;
+      error: string;
+      requiresAuth?: boolean;
+      retryText?: string;
+      retryFiles?: File[];
+      batchSummary?: string;
+      cancelled?: true;
+    };
 
 const CANCELLED_IMPORT_OUTCOME: ImportOutcome = {
   ok: false,
@@ -177,20 +221,27 @@ const VAULT_FULL_IMPORT_ERROR =
 
 export interface ImportRunOptions {
   disallowLootFilter?: boolean;
+  forceOfficialBuild?: boolean;
 }
 
 interface SharedImportState {
   busy: boolean;
   statusText: string;
+  retryFiles: File[];
 }
 
-const sharedImportState: SharedImportState = { busy: false, statusText: '' };
+const sharedImportState: SharedImportState = { busy: false, statusText: '', retryFiles: [] };
 const sharedImportListeners = new Set<(state: SharedImportState) => void>();
 
 function updateSharedImportState(patch: Partial<SharedImportState>) {
   if (patch.busy !== undefined) sharedImportState.busy = patch.busy;
   if (patch.statusText !== undefined) sharedImportState.statusText = patch.statusText;
-  const snapshot: SharedImportState = { busy: sharedImportState.busy, statusText: sharedImportState.statusText };
+  if (patch.retryFiles !== undefined) sharedImportState.retryFiles = patch.retryFiles;
+  const snapshot: SharedImportState = {
+    busy: sharedImportState.busy,
+    statusText: sharedImportState.statusText,
+    retryFiles: sharedImportState.retryFiles,
+  };
   for (const listener of sharedImportListeners) {
     listener(snapshot);
   }
@@ -199,16 +250,19 @@ function updateSharedImportState(patch: Partial<SharedImportState>) {
 export function useUniversalImporter(store: AppStore) {
   const [busy, setBusy] = useState(sharedImportState.busy);
   const [statusText, setStatusText] = useState<string>(sharedImportState.statusText);
+  const [retryFiles, setRetryFiles] = useState<File[]>(sharedImportState.retryFiles);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [requiresAuth, setRequiresAuth] = useState<boolean>(false);
+  const { requestReviewChoice, confirmCharacterUpload, cancelReview, reviewDialog } = useImportReview();
 
   useEffect(() => {
     const sync = (next: SharedImportState) => {
       setBusy(next.busy);
       setStatusText(next.statusText);
+      setRetryFiles(next.retryFiles);
     };
     sharedImportListeners.add(sync);
-    sync({ busy: sharedImportState.busy, statusText: sharedImportState.statusText });
+    sync({ busy: sharedImportState.busy, statusText: sharedImportState.statusText, retryFiles: sharedImportState.retryFiles });
     return () => {
       sharedImportListeners.delete(sync);
     };
@@ -229,6 +283,7 @@ export function useUniversalImporter(store: AppStore) {
   );
 
   const cancelImport = useCallback(() => {
+    cancelReview();
     if (activeImportController) {
       activeImportController.abort();
       activeImportController = null;
@@ -236,7 +291,7 @@ export function useUniversalImporter(store: AppStore) {
     updateSharedImportState({ busy: false, statusText: '' });
     setErrorText(null);
     setRequiresAuth(false);
-  }, []);
+  }, [cancelReview]);
 
   const executeImport = useCallback(
     async (
@@ -260,7 +315,9 @@ export function useUniversalImporter(store: AppStore) {
       setErrorText(null);
       setRequiresAuth(false);
       try {
-        const classified = classifyDroppedOrPastedInput({ text, fileName });
+        const classified = options?.forceOfficialBuild
+          ? { kind: 'official_build' as const, labelKo: '.build 빌드 파일' }
+          : classifyDroppedOrPastedInput({ text, fileName });
         const retryHint = classified.extractedUrl ?? retrySnippet;
         updateSharedImportState({ statusText: `${classified.labelKo} 인식됨 — 변환하는 중…` });
 
@@ -292,6 +349,9 @@ export function useUniversalImporter(store: AppStore) {
           if (options?.disallowLootFilter) {
             return { ok: false, error: '빌드 가이드 안의 아이템 필터 링크는 건너뜁니다.' };
           }
+          const draft = reviewFilter(text, fileName ?? 'imported.filter');
+          const choice = await requestReviewChoice(draft.review, draft.choices);
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const payload: PendingFilterImport = {
             importId: nextFilterImportId(),
             name: fileName ?? 'imported.filter',
@@ -305,9 +365,10 @@ export function useUniversalImporter(store: AppStore) {
           }
           store.setActiveView('regex');
           window.setTimeout(() => {
-            window.dispatchEvent(new CustomEvent(IMPORTED_FILTER_EVENT, { detail: payload }));
+            if (pendingFilterInMemory === payload) {
+              window.dispatchEvent(new CustomEvent(IMPORTED_FILTER_EVENT, { detail: payload }));
+            }
           }, 80);
-          store.pushToast('jade', '아이템 필터 불러오기 완료', `${fileName ?? '필터 텍스트'}를 필터 편집기로 보냈습니다.`);
           return { ok: true };
         }
 
@@ -318,7 +379,25 @@ export function useUniversalImporter(store: AppStore) {
             return fail('이 .build 파일에서 빌드 구성을 찾지 못했습니다. JSON 형식인지 확인해 주세요.');
           }
           // Auto-upgrade to 1.0 bundle when the .build targets 1.0 launch classes/ascendancies.
-          const targetVersion = needsRelease10BundleForOfficialBuild(parsed.guide) ? '1_0' : version;
+          const treeResolution = resolveOfficialBuildTreeVersion(parsed.guide, version);
+          let targetVersion = treeResolution.version;
+          if (treeResolution.ambiguous) {
+            const selectedTree = await requestReviewChoice(
+              {
+                source: '.build 트리 확인',
+                name: parsed.guide.name,
+                guide: true,
+                counts: `현재 트리 ${version.replace('_', '.')} · 파일 형식 버전 ${parsed.guide.version || '표시 없음'}`,
+                warnings: [treeResolution.reasonKo],
+              },
+              [
+                { id: '0_5', label: '0.5 트리로 확인', primary: version === '0_5' },
+                { id: '1_0', label: '1.0 트리로 확인', primary: version === '1_0' },
+              ],
+            );
+            if (!selectedTree || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+            targetVersion = selectedTree as '0_5' | '1_0';
+          }
           // Load bundle & convert BEFORE replacing the active official guide so a failed load leaves prior state untouched.
           const bundle =
             store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
@@ -326,13 +405,40 @@ export function useUniversalImporter(store: AppStore) {
               : await loadFullPob2Bundle(targetVersion);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const converted = buildStateFromOfficialBuild(parsed.guide, bundle);
-          const allWarnings = [...parsed.warnings, ...converted.warnings];
-          const slotId = saveImportedBuildToVault(converted.state.buildName, converted.state);
-          if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
+          const allWarnings = [
+            ...parsed.warnings,
+            ...converted.warnings,
+            treeResolution.ambiguous
+              ? `사용자가 ${targetVersion.replace('_', '.')} 트리를 선택했습니다.`
+              : treeResolution.reasonKo,
+            guideReplacementWarning(store.isDemoDataActive),
+          ];
+          const draft = await reviewBuild('.build 파일', converted.state, allWarnings, bundle);
+          const choice = await requestReviewChoice(
+            {
+              ...draft.review,
+              guide: true,
+              limitations: [
+                '장비 안내문은 실제 장착품으로 계산하거나 다시 내보내지 않습니다.',
+                '원본에 구조화된 스킬·장비만 계산과 내보내기에 포함됩니다.',
+              ],
+            },
+            [
+              { id: 'guide', label: '가이드만 열기', description: '현재 가이드 편집 내용은 교체하지만 빌드 보관함과 계산 중인 빌드는 바꾸지 않습니다.' },
+              { id: 'build', label: '새 빌드로 열기', primary: true, description: '새 보관함 슬롯을 만들고 계산 화면에서 엽니다.' },
+            ],
+          );
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+          if (choice === 'build') {
+            const slotId = saveImportedBuildToVault(converted.state.buildName, converted.state);
+            if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
+          } else {
+            exitDemoBeforeRealImport();
+          }
           store.setOfficialBuildGuide(parsed.guide);
-          store.setBuildSubTab(converted.isGuideOnly ? 'guide' : 'tree');
+          store.setBuildSubTab(choice === 'guide' || converted.isGuideOnly ? 'guide' : 'tree');
           store.setActiveView('build');
-          if (converted.isGuideOnly) {
+          if (choice === 'guide' || converted.isGuideOnly) {
             store.pushToast(
               'jade',
               `육성 가이드 .build 열기 완료 · ${parsed.guide.name}`,
@@ -367,8 +473,19 @@ export function useUniversalImporter(store: AppStore) {
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
-          const result = await importOfficialCharacterJson(text, bundle);
+          const result = await importOfficialCharacterJson(text, bundle, confirmCharacterUpload);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+          const draft = await reviewBuild(
+            '공식 캐릭터 파일',
+            result.state,
+            [...result.warnings, ...result.limitations],
+            bundle,
+          );
+          const choice = await requestReviewChoice(
+            { ...draft.review, limitations: result.limitations },
+            [{ id: 'build', label: '새 빌드로 열기', primary: true }],
+          );
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const slotId = saveImportedBuildToVault(result.source.name, result.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setBuildSubTab('tree');
@@ -388,11 +505,12 @@ export function useUniversalImporter(store: AppStore) {
           if (!opened.ok) {
             return fail(opened.error ?? '필터 사이트를 열지 못했습니다.', false, targetUrl);
           }
+          requestRegexWorkspace('filter');
           store.setActiveView('regex');
           store.pushToast(
             'jade',
             `${classified.hints?.hostLabel ?? '아이템 필터'} 사이트 안내`,
-            '필터 사이트에서 .filter 파일을 다운로드한 뒤 앱 창 아무 곳에 끌어다 놓으면 바로 편집·설치됩니다.',
+            '받은 .filter 파일을 앱 창에 끌어다 놓고 규칙을 확인하세요. 게임 설정에서 직접 선택해야 적용됩니다.',
           );
           return { ok: true };
         }
@@ -438,13 +556,57 @@ export function useUniversalImporter(store: AppStore) {
               retryHint,
             );
           }
-          const targetVersion = needsRelease10BundleForOfficialBuild(parsedPlanner.guide) ? '1_0' : version;
+          const treeResolution = resolveOfficialBuildTreeVersion(parsedPlanner.guide, version);
+          let targetVersion = treeResolution.version;
+          if (treeResolution.ambiguous) {
+            const selectedTree = await requestReviewChoice(
+              {
+                source: 'Maxroll 트리 확인',
+                name: parsedPlanner.guide.name,
+                guide: true,
+                counts: `현재 트리 ${version.replace('_', '.')} · 파일 형식 버전 ${parsedPlanner.guide.version || '표시 없음'}`,
+                warnings: [treeResolution.reasonKo],
+              },
+              [
+                { id: '0_5', label: '0.5 트리로 확인', primary: version === '0_5' },
+                { id: '1_0', label: '1.0 트리로 확인', primary: version === '1_0' },
+              ],
+            );
+            if (!selectedTree || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+            targetVersion = selectedTree as '0_5' | '1_0';
+          }
           const bundle =
             store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const converted = buildStateFromOfficialBuild(parsedPlanner.guide, bundle);
+          const draft = await reviewBuild(
+            'Maxroll 플래너',
+            converted.state,
+            [
+              ...parsedPlanner.warnings,
+              ...converted.warnings,
+              treeResolution.ambiguous
+                ? `사용자가 ${targetVersion.replace('_', '.')} 트리를 선택했습니다.`
+                : treeResolution.reasonKo,
+              guideReplacementWarning(store.isDemoDataActive),
+            ],
+            bundle,
+          );
+          const choice = await requestReviewChoice({ ...draft.review, guide: true }, [
+            { id: 'guide', label: '가이드만 열기' },
+            { id: 'build', label: '새 빌드로 열기', primary: true },
+          ]);
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+          if (choice === 'guide') {
+            exitDemoBeforeRealImport();
+            store.setOfficialBuildGuide(parsedPlanner.guide);
+            store.setBuildSubTab('guide');
+            store.setActiveView('build');
+            store.pushToast('jade', 'Maxroll 가이드를 열었습니다', parsedPlanner.guide.name);
+            return { ok: true };
+          }
           const slotId = saveImportedBuildToVault(converted.state.buildName, converted.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setOfficialBuildGuide(parsedPlanner.guide);
@@ -504,6 +666,16 @@ export function useUniversalImporter(store: AppStore) {
             const imported = await importUniversalBuildCode(resolved.codeText, bundle);
             if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             if (imported) {
+              const draft = await reviewBuild(
+                `${hints?.hostLabel ?? '가이드'} 내장 PoB2`,
+                imported.state,
+                imported.warnings ?? [],
+                bundle,
+              );
+              const choice = await requestReviewChoice(draft.review, [
+                { id: 'build', label: '새 빌드로 열기', primary: true },
+              ]);
+              if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
               const slotId = saveImportedBuildToVault(imported.state.buildName, imported.state);
               if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
               store.setBuildSubTab('tree');
@@ -565,14 +737,6 @@ export function useUniversalImporter(store: AppStore) {
             guide.title = hints.slugTitle;
           }
           const nextProgress = reviseGuide(readGuideProgress(), guide, targetUrl);
-          try {
-            saveGuideProgress(nextProgress);
-          } catch {
-            // Keep session-only.
-          }
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent(GUIDE_PROGRESS_UPDATED_EVENT));
-          }
 
           // Auto-select variant stage if URL carried a variant hint (e.g. Mobalytics activeVariantId UUID)
           const rawVariantId = hints?.variantId?.trim().toLowerCase() ?? '';
@@ -594,7 +758,27 @@ export function useUniversalImporter(store: AppStore) {
           const official = officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds);
           const wsState = matchedStage ? workstationFromGuide(guide, matchedStage.id, resolvedClassId, bundle) : null;
           const truncateNote = guide.warnings?.[0];
-          if (wsState) {
+          const previewWarnings = [...(guide.warnings ?? []), guideReplacementWarning(store.isDemoDataActive)];
+          const preview = wsState
+            ? (await reviewBuild(hints?.hostLabel ?? '웹 가이드', wsState, previewWarnings, bundle)).review
+            : {
+                source: hints?.hostLabel ?? '웹 가이드',
+                name: guide.title,
+                guide: true,
+                counts: `구간 ${guide.stages.length} · 스킬 ${totalGems} · 패시브 안내 ${guide.passives.length} · 장비 안내 ${guide.options.length}`,
+                warnings: previewWarnings,
+              };
+          const choice = await requestReviewChoice(
+            { ...preview, guide: true },
+            wsState
+              ? [
+                  { id: 'guide', label: '가이드만 열기', description: '현재 가이드 편집 내용은 교체하지만 계산 빌드와 보관함은 바꾸지 않습니다.' },
+                  { id: 'build', label: '새 빌드로 열기', primary: true },
+                ]
+              : [{ id: 'guide', label: '가이드만 열기', primary: true, description: '현재 가이드 편집 내용을 교체합니다.' }],
+          );
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+          if (wsState && choice === 'build') {
             const withWeaponSet = hints?.weaponSet ? { ...wsState, activeWeaponSet: hints.weaponSet } : wsState;
             const slotId = saveImportedBuildToVault(withWeaponSet.buildName, withWeaponSet);
             if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
@@ -618,6 +802,12 @@ export function useUniversalImporter(store: AppStore) {
               `${hints?.hostLabel ?? '해외'} 가이드 분석 완료 · ${guide.title}`,
               truncateNote ?? '가이드 탭에서 스킬과 패시브 체크리스트를 바로 따라갈 수 있습니다.',
             );
+          }
+          const progressSave = saveGuideProgress(nextProgress);
+          if (progressSave.ok && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(GUIDE_PROGRESS_UPDATED_EVENT));
+          } else if (!progressSave.ok) {
+            store.pushToast('gold', '가이드 진행 상태 저장 안 됨', '가이드는 열었지만 체크·즐겨찾기 진행 상태를 저장하지 못했습니다.');
           }
           return { ok: true };
         }
@@ -680,6 +870,16 @@ export function useUniversalImporter(store: AppStore) {
             }
             return fail('빌드 코드를 읽지 못했습니다. 코드 전체가 복사되었는지 확인해 주세요.', false, retryHint);
           }
+          const draft = await reviewBuild(
+            resolved.sourceLabel,
+            imported.state,
+            imported.warnings ?? [],
+            bundle,
+          );
+          const choice = await requestReviewChoice(draft.review, [
+            { id: 'build', label: '새 빌드로 열기', primary: true },
+          ]);
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const slotId = saveImportedBuildToVault(imported.state.buildName, imported.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setBuildSubTab('tree');
@@ -715,20 +915,32 @@ export function useUniversalImporter(store: AppStore) {
             );
           }
           const nextProgress = reviseGuide(readGuideProgress(), guide, '');
-          try {
-            saveGuideProgress(nextProgress);
-          } catch {
-            // Session only.
-          }
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent(GUIDE_PROGRESS_UPDATED_EVENT));
-          }
           const resolvedClassId = guide.classId ?? store.pob2State.classId;
           const official = officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds);
           const stage = guide.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ?? guide.stages[0];
           const wsState = stage ? workstationFromGuide(guide, stage.id, resolvedClassId, bundle) : null;
           const truncateNote = guide.warnings?.[0];
-          if (wsState) {
+          const previewWarnings = [...(guide.warnings ?? []), guideReplacementWarning(store.isDemoDataActive)];
+          const preview = wsState
+            ? (await reviewBuild('붙여넣은 가이드', wsState, previewWarnings, bundle)).review
+            : {
+                source: '붙여넣은 가이드',
+                name: guide.title,
+                guide: true,
+                counts: `구간 ${guide.stages.length} · 스킬 ${totalGems} · 패시브 안내 ${guide.passives.length} · 장비 안내 ${guide.options.length}`,
+                warnings: previewWarnings,
+              };
+          const choice = await requestReviewChoice(
+            { ...preview, guide: true },
+            wsState
+              ? [
+                  { id: 'guide', label: '가이드만 열기', description: '현재 가이드 편집 내용은 교체하지만 계산 빌드와 보관함은 바꾸지 않습니다.' },
+                  { id: 'build', label: '새 빌드로 열기', primary: true },
+                ]
+              : [{ id: 'guide', label: '가이드만 열기', primary: true, description: '현재 가이드 편집 내용을 교체합니다.' }],
+          );
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+          if (wsState && choice === 'build') {
             const slotId = saveImportedBuildToVault(wsState.buildName, wsState);
             if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
             store.setOfficialBuildGuide(official);
@@ -749,6 +961,12 @@ export function useUniversalImporter(store: AppStore) {
             );
           }
           store.setActiveView('build');
+          const progressSave = saveGuideProgress(nextProgress);
+          if (progressSave.ok && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(GUIDE_PROGRESS_UPDATED_EVENT));
+          } else if (!progressSave.ok) {
+            store.pushToast('gold', '가이드 진행 상태 저장 안 됨', '가이드는 열었지만 체크·즐겨찾기 진행 상태를 저장하지 못했습니다.');
+          }
           return { ok: true };
         }
 
@@ -758,7 +976,7 @@ export function useUniversalImporter(store: AppStore) {
           retrySnippet,
         );
       } catch (err) {
-        if (signal?.aborted) {
+        if (signal?.aborted || err instanceof CharacterUploadCancelled) {
           return CANCELLED_IMPORT_OUTCOME;
         }
         return fail(
@@ -768,7 +986,7 @@ export function useUniversalImporter(store: AppStore) {
         );
       }
     },
-    [fail, store],
+    [fail, requestReviewChoice, confirmCharacterUpload, store],
   );
 
   const runImport = useCallback(
@@ -778,7 +996,7 @@ export function useUniversalImporter(store: AppStore) {
       }
       const controller = new AbortController();
       activeImportController = controller;
-      updateSharedImportState({ busy: true, statusText: '형식을 인식하는 중…' });
+      updateSharedImportState({ busy: true, statusText: '형식을 인식하는 중…', retryFiles: [] });
       try {
         return await executeImport(rawText, fileName, 0, options, controller.signal);
       } finally {
@@ -796,12 +1014,11 @@ export function useUniversalImporter(store: AppStore) {
       if (sharedImportState.busy) {
         return fail('이미 다른 빌드·파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.');
       }
-      if (file.size > 8 * 1024 * 1024) {
-        return fail('8MB 이하의 파일만 불러올 수 있습니다.');
-      }
+      const maximumSizeError = maximumFileSizeError(file);
+      if (maximumSizeError) return fail(maximumSizeError);
       const controller = new AbortController();
       activeImportController = controller;
-      updateSharedImportState({ busy: true, statusText: `${file.name} 읽는 중…` });
+      updateSharedImportState({ busy: true, statusText: `${file.name} 읽는 중…`, retryFiles: [] });
       try {
         let text: string;
         try {
@@ -810,6 +1027,8 @@ export function useUniversalImporter(store: AppStore) {
           return fail(`'${file.name}' 파일을 읽을 수 없습니다. 폴더가 아닌 개별 파일(.build · .filter · .xml · .wlp2 · .json)을 선택해 주세요.`);
         }
         if (controller.signal.aborted) return CANCELLED_IMPORT_OUTCOME;
+        const sizeError = officialCharacterSizeError(file, text);
+        if (sizeError) return fail(sizeError);
         return await executeImport(text, file.name, 0, undefined, controller.signal);
       } finally {
         if (activeImportController === controller) {
@@ -827,26 +1046,39 @@ export function useUniversalImporter(store: AppStore) {
         return fail('이미 다른 빌드·파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.');
       }
       const allFiles = Array.from(files);
-      const skippedOverCap = Math.max(0, allFiles.length - 12);
-      const list = allFiles.slice(0, 12);
+      const list = allFiles.slice(0, MAX_BATCH_IMPORT_FILES);
+      const unprocessed = allFiles.slice(MAX_BATCH_IMPORT_FILES);
       if (list.length === 0) return fail('선택된 파일이 없습니다.');
       const controller = new AbortController();
       activeImportController = controller;
-      updateSharedImportState({ busy: true, statusText: `파일 ${list.length}개 불러오는 중…` });
+      updateSharedImportState({ busy: true, statusText: `파일 ${list.length}개 불러오는 중…`, retryFiles: [] });
       try {
         let lastOutcome: ImportOutcome = { ok: false, error: '파일을 읽지 못했습니다.' };
-        let succeeded = 0;
+        const succeededNames: string[] = [];
         let anyRequiresAuth = false;
         let authRetryText: string | undefined;
         let firstRetryText: string | undefined;
-        const failures: Array<{ name: string; error: string }> = [];
-        for (const file of list) {
+        const failures: Array<{ file: File; name: string; error: string }> = [];
+        const cancelledOutcome = (startIndex: number): ImportOutcome => {
+          const pending = [...failures.map((entry) => entry.file), ...list.slice(startIndex), ...unprocessed];
+          const summary = formatBatchImportSummary(
+            succeededNames,
+            failures,
+            [...list.slice(startIndex), ...unprocessed].map((file) => file.name),
+          );
+          updateSharedImportState({ retryFiles: pending });
+          setErrorText(summary);
+          return { ok: false, error: summary, cancelled: true, retryFiles: pending, batchSummary: summary };
+        };
+        for (let index = 0; index < list.length; index += 1) {
+          const file = list[index];
           if (controller.signal.aborted) {
-            return CANCELLED_IMPORT_OUTCOME;
+            return cancelledOutcome(index);
           }
-          if (file.size > 8 * 1024 * 1024) {
-            const msg = '8MB 이하의 파일만 불러올 수 있습니다.';
-            failures.push({ name: file.name, error: msg });
+          const maximumSizeError = maximumFileSizeError(file);
+          if (maximumSizeError) {
+            const msg = maximumSizeError;
+            failures.push({ file, name: file.name, error: msg });
             lastOutcome = fail(msg);
             continue;
           }
@@ -855,20 +1087,26 @@ export function useUniversalImporter(store: AppStore) {
             text = await readDroppedTextFile(file);
           } catch {
             const msg = '폴더이거나 읽을 수 없는 파일입니다.';
-            failures.push({ name: file.name, error: msg });
+            failures.push({ file, name: file.name, error: msg });
             lastOutcome = fail(`'${file.name}': ${msg}`);
             continue;
           }
           if (controller.signal.aborted) {
-            return CANCELLED_IMPORT_OUTCOME;
+            return cancelledOutcome(index);
+          }
+          const sizeError = officialCharacterSizeError(file, text);
+          if (sizeError) {
+            failures.push({ file, name: file.name, error: sizeError });
+            lastOutcome = fail(sizeError);
+            continue;
           }
           const res = await executeImport(text, file.name, 0, undefined, controller.signal);
           if (!res.ok && res.cancelled) {
-            return res;
+            return cancelledOutcome(index);
           }
-          if (res.ok) succeeded += 1;
+          if (res.ok) succeededNames.push(file.name);
           else {
-            failures.push({ name: file.name, error: res.error });
+            failures.push({ file, name: file.name, error: res.error });
             if (!firstRetryText && res.retryText) firstRetryText = res.retryText;
             if (res.requiresAuth) {
               anyRequiresAuth = true;
@@ -877,20 +1115,36 @@ export function useUniversalImporter(store: AppStore) {
           }
           lastOutcome = res;
         }
-        if (list.length > 1 && succeeded > 0) {
-          const capNote = skippedOverCap > 0 ? ` (12개 초과 ${skippedOverCap}개 제외)` : '';
-          if (failures.length === 0) {
+        if (list.length > 1) {
+          if (failures.length === 0 && unprocessed.length === 0) {
             store.pushToast(
               'jade',
-              `파일 ${succeeded}/${list.length}개 불러오기 완료`,
-              `드래그한 빌드·필터 파일을 모두 반영했습니다.${capNote}`,
+              `파일 ${succeededNames.length}/${list.length}개 불러오기 완료`,
+              '드래그한 빌드·필터 파일을 모두 반영했습니다.',
             );
             return { ok: true };
           }
-          const firstFail = failures[0];
-          const partialMsg = `${succeeded}개 성공 · ${failures.length}개 실패 (${firstFail.name}: ${firstFail.error})${capNote}`;
-          store.pushToast('gold', `파일 ${succeeded}/${list.length}개 부분 반영`, partialMsg);
-          return fail(partialMsg, anyRequiresAuth, anyRequiresAuth ? authRetryText : firstRetryText);
+          const partialMsg = formatBatchImportSummary(
+            succeededNames,
+            failures,
+            unprocessed.map((file) => file.name),
+          );
+          const retryFiles = [...failures.map((entry) => entry.file), ...unprocessed];
+          updateSharedImportState({ retryFiles });
+          store.pushToast(succeededNames.length > 0 ? 'gold' : 'crimson', `파일 ${succeededNames.length}/${list.length}개 처리`, partialMsg);
+          const failed = fail(partialMsg, anyRequiresAuth, anyRequiresAuth ? authRetryText : firstRetryText);
+          return failed.ok
+            ? failed
+            : {
+                ...failed,
+                retryFiles,
+                batchSummary: partialMsg,
+              };
+        }
+        if (!lastOutcome.ok) {
+          const retryFiles = [list[0], ...unprocessed];
+          updateSharedImportState({ retryFiles });
+          return { ...lastOutcome, retryFiles, batchSummary: lastOutcome.error };
         }
         return lastOutcome;
       } finally {
@@ -914,6 +1168,8 @@ export function useUniversalImporter(store: AppStore) {
     runImport,
     importFile,
     importFiles,
+    retryFiles,
+    reviewDialog,
   };
 }
 
@@ -1036,10 +1292,9 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
         void importer.importFiles(droppedFiles).then((outcome) => {
           if (!outcome.ok) {
             if (outcome.cancelled) {
-              store.pushToast('gold', '가져오기 취소됨', '진행 중이던 불러오기 요청을 취소했습니다.');
-              return;
+              store.pushToast('gold', '가져오기 중단됨', outcome.batchSummary ?? '진행 중이던 불러오기 요청을 취소했습니다.');
             }
-            if (droppedFiles.length === 1 || outcome.requiresAuth) {
+            if (droppedFiles.length === 1 || outcome.requiresAuth || outcome.retryFiles?.length) {
               window.dispatchEvent(
                 new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
                   detail: {
@@ -1049,7 +1304,7 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
                   },
                 }),
               );
-            } else {
+            } else if (!outcome.cancelled) {
               store.pushToast('crimson', '파일 인식 실패', outcome.error);
             }
           }
@@ -1163,15 +1418,18 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
 
   if (importer.busy && !dragging) {
     return (
-      <div className="global-drop-overlay" role="status" aria-live="polite" style={{ background: 'rgba(9,11,16,0.45)' }}>
-        <div className="global-drop-card" style={{ maxWidth: 380 }}>
-          <Loader2 size={28} className="spin" style={{ color: 'var(--gold)' }} />
-          <strong style={{ fontSize: 15 }}>{importer.statusText || '빌드 · 파일 불러오는 중…'}</strong>
-          <button type="button" className="btn btn-sm" onClick={importer.cancelImport}>
-            요청 취소
-          </button>
+      <>
+        <div className="global-drop-overlay" role="status" aria-live="polite" style={{ background: 'rgba(9,11,16,0.45)' }}>
+          <div className="global-drop-card" style={{ maxWidth: 380 }}>
+            <Loader2 size={28} className="spin" style={{ color: 'var(--gold)' }} />
+            <strong style={{ fontSize: 15 }}>{importer.statusText || '빌드 · 파일 불러오는 중…'}</strong>
+            <button type="button" className="btn btn-sm" onClick={importer.cancelImport}>
+              요청 취소
+            </button>
+          </div>
         </div>
-      </div>
+        {importer.reviewDialog}
+      </>
     );
   }
 
@@ -1248,7 +1506,9 @@ export function UniversalImportModal({
     if (e.dataTransfer.files?.length) {
       void importer.importFiles(e.dataTransfer.files).then((outcome) => {
         if (outcome.ok) onClose();
-        else if (!outcome.cancelled && outcome.retryText) setDraft(outcome.retryText);
+        else if (!outcome.cancelled) {
+          if (outcome.retryText) setDraft(outcome.retryText);
+        }
       });
       return;
     }
@@ -1357,6 +1617,7 @@ export function UniversalImportModal({
               <strong>파일을 여기로 끌어다 놓거나 클릭해 선택하세요</strong>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                 지원: 인게임·외부 툴 <code>.build</code> · PoB2 <code>.xml</code> · <code>.wlp2</code> · 캐릭터 <code>.json</code> · 아이템 <code>.filter</code>
+                <br />공식 캐릭터 JSON 4MB · 그 외 파일 8MB · 한 번에 최대 12개. 초과 파일은 미처리 목록에 남습니다.
               </div>
             </div>
             <input
@@ -1373,7 +1634,9 @@ export function UniversalImportModal({
                   e.currentTarget.value = '';
                   void importer.importFiles(picked).then((outcome) => {
                     if (outcome.ok) onClose();
-                    else if (!outcome.cancelled && outcome.retryText) setDraft(outcome.retryText);
+                    else if (!outcome.cancelled) {
+                      if (outcome.retryText) setDraft(outcome.retryText);
+                    }
                   });
                 } else {
                   e.currentTarget.value = '';
@@ -1438,6 +1701,22 @@ export function UniversalImportModal({
             <div className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span>{importer.errorText}</span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                {importer.retryFiles.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    data-testid="retry-failed-imports"
+                    disabled={importer.busy}
+                    onClick={() => {
+                      const files = importer.retryFiles;
+                      void importer.importFiles(files).then((outcome) => {
+                        if (outcome.ok) onClose();
+                      });
+                    }}
+                  >
+                    실패·미처리 파일 {importer.retryFiles.length}개만 다시 시도
+                  </button>
+                )}
                 {importer.requiresAuth && hasRemoteServer && (
                   <button
                     type="button"
@@ -1556,6 +1835,7 @@ export function UniversalImportModal({
           </div>
         </div>
       </div>
+      {importer.reviewDialog}
     </div>
   );
 }

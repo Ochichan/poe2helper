@@ -4,6 +4,7 @@ import {
   clearCachedUpdateCheck,
   formatBytes,
   formatSha256Preview,
+  formatUpdateDiagnostics,
   getAutoCheckEnabled,
   getCachedUpdateCheck,
   getSkippedVersion,
@@ -165,6 +166,60 @@ describe('appUpdater service', () => {
     });
     expect(failing.result).toBeNull();
     expect(failing.error).toContain('네트워크 오류');
+  });
+
+  it('keeps automatic detection cache separate from manually selected Windows assets', async () => {
+    const storage = createMemoryStorage();
+    const t0 = 1_700_000_000_000;
+    const checkFn = vi.fn(async (preferredMode?: AppUpdateCheckResult['installMode']) => sampleUpdate({
+      installMode: preferredMode ?? 'windows_portable',
+      assetName: preferredMode === 'windows_nsis'
+        ? 'Wraeclast-Ledger-windows-x64-setup.exe'
+        : 'Wraeclast-Ledger-windows-x64-portable.exe',
+    }));
+
+    const detected = await checkForUpdates({ manual: false, isDesktop: true, now: t0, storage, checkFn });
+    expect(detected.result?.installMode).toBe('windows_portable');
+
+    const selected = await checkForUpdates({
+      manual: true,
+      preferredMode: 'windows_nsis',
+      isDesktop: true,
+      now: t0 + 1_000,
+      storage,
+      checkFn,
+    });
+    expect(selected.result?.installMode).toBe('windows_nsis');
+
+    const automaticAgain = await checkForUpdates({
+      manual: false,
+      isDesktop: true,
+      now: t0 + 2_000,
+      storage,
+      checkFn,
+    });
+    expect(automaticAgain.fromCache).toBe(true);
+    expect(automaticAgain.result?.installMode).toBe('windows_portable');
+    expect(checkFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('formats privacy-safe updater diagnostics without copying paths or raw errors', () => {
+    const diagnostics = formatUpdateDiagnostics({
+      currentVersion: '1.0.6',
+      checkResult: sampleUpdate({ latestVersion: '1.0.7', installMode: 'windows_portable' }),
+      detectedInstallMode: 'windows_portable',
+      lastCheckedAt: Date.parse('2026-12-18T00:00:00Z'),
+      lastCheckSource: 'manual',
+      lastFailureStage: 'installing',
+      checkError: null,
+      installError: 'C:\\Users\\Exile\\읽기 전용\\app.exe 쓰기 권한 오류',
+      installAttemptId: 'win-123-456',
+      startupUpdateStatus: null,
+    });
+    expect(diagnostics).toContain('attemptId=win-123-456');
+    expect(diagnostics).toContain('errorCode=target_not_writable');
+    expect(diagnostics).not.toContain('Users');
+    expect(diagnostics).not.toContain('읽기 전용');
   });
 
   it('allows only Ochichan/poe2helper GitHub release URLs in openAllowedExternalUrl guard', () => {

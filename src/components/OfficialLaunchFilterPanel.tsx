@@ -27,7 +27,8 @@ import {
   type FilterStrictnessId,
   type NumericComparison,
 } from '../engine/filterAst';
-import { diffFilterDocuments, parsePoe2Filter, serializePoe2Filter } from '../engine/filterParser';
+import { reviewFilter, useImportReview } from '../views/build/ImportReview';
+import { diffFilterDocuments, serializePoe2Filter } from '../engine/filterParser';
 import {
   createFilterTestCorpus200,
   createPoe2FilterPreset,
@@ -483,6 +484,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   const [coreDraft, setCoreDraft] = useState(() => astDoc.coreBaseTypes.join(', '));
   const [astFilename, setAstFilename] = useState(() => `wraeclast-1.0-${astDoc.strictness}.filter`);
   const [astExportStatus, setAstExportStatus] = useState('');
+  const { requestReviewChoice, reviewDialog } = useImportReview();
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
   const [importFilterDraft, setImportFilterDraft] = useState('');
   const [importStatus, setImportStatus] = useState('');
   const [marketTierPreview, setMarketTierPreview] = useState<MarketTieringResult | null>(null);
@@ -512,8 +515,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   useEffect(() => {
     try {
       window.localStorage.setItem(FILTER_AST_STORAGE_KEY, JSON.stringify(astDoc));
+      setDraftSaveFailed(false);
     } catch {
-      // Private browsing: keep in-memory state.
+      setDraftSaveFailed(true);
     }
   }, [astDoc]);
 
@@ -739,14 +743,20 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     setMarketTierPreview(null);
   };
 
-  const handleImportExternalFilter = (rawText = importFilterDraft, label = '외부 필터') => {
+  const handleImportExternalFilter = async (rawText = importFilterDraft, label = '외부 필터', reviewed = false) => {
     if (!rawText.trim()) return;
     try {
-      const parsed = parsePoe2Filter(rawText, label);
+      const { parsed, review, choices } = reviewFilter(rawText, label);
       const diffs = diffFilterDocuments(astDocRef.current, parsed, dropShowcase20);
+      if (!reviewed && !(await requestReviewChoice(review, choices))) return;
+      setImportFilterDraft(rawText);
+      setMarketTierPreview(null);
+      setPendingStrictness(null);
+      setAstExportStatus('');
       setAstDoc(parsed);
       setCoreDraft(parsed.coreBaseTypes.join(', '));
       setHasCustomOrImportedEdits(true);
+      store?.pushToast('jade', '아이템 필터를 열었습니다', `${label} · 규칙 ${parsed.rules.length}개 · 저장 후 게임에서 직접 선택하세요.`);
       setImportStatus(`${label} 불러오기 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변경 ${diffs.length}건`);
     } catch (error) {
       setImportStatus(`필터를 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
@@ -775,8 +785,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           return;
         }
         lastAppliedImportRef.current = { importId, signature, at: now };
-        setImportFilterDraft(item.content);
-        handleImportExternalFilter(item.content, item.name ?? '드래그한 필터');
+        void handleImportExternalFilter(item.content, item.name ?? '드래그한 필터', true);
       } catch {
         // Ignore storage error.
       }
@@ -839,6 +848,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
 
   return (
     <>
+    {reviewDialog}
+    {draftSaveFailed && <p role="alert">이 기기에 필터를 저장하지 못했습니다. 다른 화면으로 이동하기 전에 .filter 파일을 다운로드하세요.</p>}
     <section className="panel" aria-label="통합 1.0 아이템 필터 스튜디오">
       <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div>
@@ -1323,8 +1334,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     }
                     try {
                       const text = await readDroppedTextFile(file);
-                      setImportFilterDraft(text);
-                      handleImportExternalFilter(text, file.name);
+                      await handleImportExternalFilter(text, file.name);
                     } catch (err) {
                       const msg = `필터 파일을 읽지 못했습니다: ${err instanceof Error ? err.message : String(err)}`;
                       setImportStatus(msg);
@@ -1333,7 +1343,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                   }}
                 />
               </label>
-              <span className="panel-hint">또는 앱 창 아무 곳에 .filter 파일을 끌어다 놓아도 바로 열립니다.</span>
+              <span className="panel-hint">또는 앱 창 아무 곳에 .filter 파일을 끌어다 놓아도 미리 볼 수 있습니다.</span>
             </div>
             <textarea
               className="input mono"

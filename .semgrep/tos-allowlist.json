@@ -13,6 +13,9 @@
   "commands": [
     "detect_client_log",
     "detect_build_planner_dir",
+    "planner::choose_build_planner_dir",
+    "planner::open_build_planner_dir",
+    "planner::build_planner_dir_exists",
     "list_build_files",
     "read_build_file",
     "write_build_file",
@@ -39,6 +42,7 @@
     "ai_bridge::ai_mcp_tool_reply",
     "pob2_bridge::pob2_status",
     "pob2_bridge::pob2_call",
+    "updater::confirm_windows_update_started",
     "updater::check_app_update",
     "updater::download_and_install_update"
   ],

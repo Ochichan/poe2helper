@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -12,18 +12,20 @@ import {
 import {
   formatBytes,
   formatSha256Preview,
+  formatUpdateDiagnostics,
   GITHUB_RELEASES_LATEST_URL,
   installModeLabelKo,
   type AppUpdaterController,
 } from '../services/appUpdater';
 import { openAllowedExternalUrl } from '../services/aiBridge';
-import { isTauriRuntime } from '../services/nativeBridge';
+import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import { AiMarkdown } from './AiMarkdown';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
 
 interface UpdateModalProps {
   updater: AppUpdaterController;
+  hasUnsentDrafts?: boolean;
 }
 
 function formatPublishedDateKo(iso: string | null | undefined): string | null {
@@ -37,8 +39,29 @@ function formatPublishedDateKo(iso: string | null | undefined): string | null {
   }).format(date);
 }
 
-export function UpdateModal({ updater }: UpdateModalProps) {
+function failureStageLabelKo(stage: AppUpdaterController['lastFailureStage']): string {
+  switch (stage) {
+    case 'checking':
+      return '릴리스 확인';
+    case 'downloading':
+      return '파일 다운로드';
+    case 'verifying':
+      return 'SHA-256 검증';
+    case 'installing':
+      return '설치 및 재시작';
+    default:
+      return '없음';
+  }
+}
+
+export function UpdateModal({ updater, hasUnsentDrafts }: UpdateModalProps) {
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const [diagnosticsCopied, setDiagnosticsCopied] = useState(false);
+  const [discardDrafts, setDiscardDrafts] = useState(false);
+  useEffect(() => {
+    setDiscardDrafts(false);
+    setDiagnosticsCopied(false);
+  }, [updater.modalOpen, updater.checkResult]);
   useDismiss(updater.modalOpen && !updater.installing, updater.closeModal, null);
   useModalFocus(updater.modalOpen, modalRef);
 
@@ -160,6 +183,30 @@ export function UpdateModal({ updater }: UpdateModalProps) {
             </div>
           )}
 
+          {updater.startupUpdateStatus?.lastStage === 'failed' && (
+            <div className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ fontSize: 12.5 }}>
+              <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                이전 업데이트가 실패했습니다 (오류 코드: {updater.startupUpdateStatus.errorCode ?? 'unknown'}).
+                {updater.startupUpdateStatus.backupPending
+                  ? ' 원본 실행 파일 백업이 남아 있습니다.'
+                  : ' 검증된 파일과 수동 복구 안내를 확인해 주세요.'}
+                {' '}진단 정보 복사로 시도 ID와 실패 단계를 전달할 수 있습니다.
+              </div>
+            </div>
+          )}
+
+          {updater.modeSwitchRequired && (
+            <div className="a2ui-alert a2ui-alert-gold" role="note" style={{ fontSize: 12.5 }}>
+              <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                현재 실행 방식은 {updater.detectedInstallMode ? installModeLabelKo(updater.detectedInstallMode) : '확인 불가'}입니다.
+                다른 설치 방식으로 전환하면 실행 중인 복사본을 안전하게 특정할 수 없어 자동 설치하지 않습니다.
+                GitHub 릴리스에서 직접 전환해 주세요.
+              </div>
+            </div>
+          )}
+
           {updater.installResult && (
             <div className="a2ui-alert a2ui-alert-jade" role="status" style={{ fontSize: 12.5 }}>
               <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -167,10 +214,29 @@ export function UpdateModal({ updater }: UpdateModalProps) {
             </div>
           )}
 
+          {updater.startupUpdateStatus?.lastStage === 'startup_confirmed' && (
+            <div className="a2ui-alert a2ui-alert-jade" role="status" style={{ fontSize: 12.5 }}>
+              <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                v{updater.startupUpdateStatus.targetVersion} 시작을 확인했습니다.
+                {updater.startupUpdateStatus.backupPending ? ' 백업 정리가 아직 필요합니다.' : ' 이전 실행 파일 백업도 안전하게 정리했습니다.'}
+              </div>
+            </div>
+          )}
+
           {updater.checking && (
             <div className="update-checking-box">
               <RefreshCw size={14} className="spin" />
               <span>GitHub에서 최신 버전과 보안 무결성을 확인하는 중입니다...</span>
+            </div>
+          )}
+
+          {(updater.lastCheckedAt || updater.lastFailureStage) && (
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }} role="status">
+              {updater.lastCheckedAt
+                ? `마지막 ${updater.lastCheckSource === 'automatic' ? '자동' : '수동'} 확인: ${new Date(updater.lastCheckedAt).toLocaleString('ko-KR')}`
+                : '완료된 업데이트 확인 기록 없음'}
+              {updater.lastFailureStage ? ` · 실패 단계: ${failureStageLabelKo(updater.lastFailureStage)}` : ''}
             </div>
           )}
 
@@ -293,13 +359,20 @@ export function UpdateModal({ updater }: UpdateModalProps) {
             </div>
           )}
 
+          {hasUnsentDrafts && result?.updateAvailable && result.canAutoInstall && !updater.modeSwitchRequired && !updater.installResult && (
+            <label className="sub-card">
+              <input type="checkbox" checked={discardDrafts} disabled={updater.installing}
+                onChange={event => setDiscardDrafts(event.target.checked)} />
+              다시 시작하면 보내지 않은 AI 질문이 사라집니다. 초안을 버리고 업데이트하겠습니다.
+            </label>
+          )}
           <div className="update-actions-row">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {result?.updateAvailable && result.canAutoInstall && !updater.installResult && (
+              {result?.updateAvailable && result.canAutoInstall && !updater.installResult && !updater.modeSwitchRequired && (
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={updater.installing || updater.checking}
+                  disabled={updater.installing || updater.checking || (hasUnsentDrafts && !discardDrafts)}
                   onClick={() => void updater.startInstall()}
                 >
                   <Download size={14} />
@@ -331,6 +404,17 @@ export function UpdateModal({ updater }: UpdateModalProps) {
               >
                 <ExternalLink size={13} />
                 GitHub에서 직접 받기
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  void writeClipboard(formatUpdateDiagnostics(updater)).then((copied) => {
+                    setDiagnosticsCopied(copied);
+                  });
+                }}
+              >
+                {diagnosticsCopied ? '진단 정보 복사됨' : '진단 정보 복사'}
               </button>
             </div>
 

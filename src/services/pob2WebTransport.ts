@@ -142,6 +142,7 @@ export function createServerPob2Transport(baseUrl = ''): Pob2Transport {
   const prefix = baseUrl.replace(/\/$/, '');
   let lastLoadedXml: string | null = null;
   return {
+    characterUploadUrl: `${prefix || globalThis.location?.origin || ''}/api/pob2/calc`,
     status: async () => {
       const res = await fetch(`${prefix}/api/pob2/status`);
       if (!res.ok) {
@@ -169,7 +170,8 @@ export function createServerPob2Transport(baseUrl = ''): Pob2Transport {
         lastLoadedXml = null;
       }
       const payload: Record<string, unknown> = { method, args: argsJson };
-      if (lastLoadedXml && method !== 'loadBuild' && method !== 'newBuild' && method !== 'status') {
+      // Character conversion takes its own input. Never attach an unrelated build or its notes.
+      if (lastLoadedXml && method !== 'importCharacter' && method !== 'loadBuild' && method !== 'newBuild' && method !== 'status') {
         payload.xml = lastLoadedXml;
       }
       const res = await fetch(`${prefix}/api/pob2/calc`, {

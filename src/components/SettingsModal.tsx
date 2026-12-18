@@ -5,6 +5,7 @@ import {
   Cloud,
   CloudOff,
   Compass,
+  FolderOpen,
   FolderSearch,
   Keyboard,
   Play,
@@ -29,11 +30,15 @@ import {
 } from '../services/appShortcutManager';
 import type { AppUpdaterController } from '../services/appUpdater';
 import {
+  buildPlannerDirExists,
+  chooseBuildPlannerDir,
   detectBuildPlannerDir,
   detectClientLogPath,
   isMacPlatform,
   isTauriRuntime,
+  openBuildPlannerDir,
 } from '../services/nativeBridge';
+import { getOnboardingStatus } from './onboardingGuides';
 import type { AppStore } from '../store/useAppStore';
 import type { DisplayPreferences } from '../types/pob2';
 import { useDismiss } from './useDismiss';
@@ -89,33 +94,42 @@ export function SettingsModal({
   onOpenOnboarding,
 }: SettingsModalProps) {
   const [detecting, setDetecting] = useState(false);
-  const [watchedPath, setWatchedPath] = useState<string>(() => (store.logWatchActive ? store.clientLogPath.trim() : ''));
+  const [plannerCheck, setPlannerCheck] = useState<{
+    path: string;
+    status: 'unchecked' | 'checking' | 'confirmed' | 'missing';
+  }>({ path: '', status: 'unchecked' });
   const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
   const modalRef = useRef<HTMLDivElement | null>(null);
   const prevOpenRef = useRef(open);
-  const prevLogWatchActiveRef = useRef(store.logWatchActive);
-  const clientLogPathRef = useRef(store.clientLogPath);
-  clientLogPathRef.current = store.clientLogPath;
   const isDesktop = isTauriRuntime();
   const isMac = isMacPlatform();
   const prefs = store.displayPrefs;
   const uiMode = prefs.uiMode ?? 'simple';
+  const onboardingStatus = getOnboardingStatus();
+  const cleanPlannerDir = store.buildPlannerDir.trim();
+  const plannerStatus = plannerCheck.path === cleanPlannerDir ? plannerCheck.status : 'unchecked';
+  const receivedLiveZone =
+    store.logWatchActive &&
+    !store.isDemoDataActive &&
+    Boolean(store.receivedLogZone);
 
   useDismiss(open, onClose, null);
   useModalFocus(open, modalRef);
 
   useEffect(() => {
     const justOpened = !prevOpenRef.current && open;
-    const watchFlipped = prevLogWatchActiveRef.current !== store.logWatchActive;
     prevOpenRef.current = open;
-    prevLogWatchActiveRef.current = store.logWatchActive;
     if (justOpened) {
       setShortcutCfg(loadAppShortcutConfig());
+      const plannerPath = store.buildPlannerDir.trim();
+      if (isDesktop && plannerPath) {
+        setPlannerCheck({ path: plannerPath, status: 'checking' });
+        void buildPlannerDirExists(plannerPath).then((exists) => {
+          setPlannerCheck({ path: plannerPath, status: exists ? 'confirmed' : 'missing' });
+        });
+      }
     }
-    if (justOpened || watchFlipped) {
-      setWatchedPath(store.logWatchActive ? store.clientLogPath.trim() : '');
-    }
-  }, [open, store.logWatchActive, store.clientLogPath]);
+  }, [open, store.buildPlannerDir, isDesktop]);
 
   useEffect(() => {
     const sync = () => setShortcutCfg(loadAppShortcutConfig());
@@ -145,12 +159,19 @@ export function SettingsModal({
         detectBuildPlannerDir(store.buildPlannerDir),
       ]);
       if (logPath) store.setClientLogPath(logPath);
-      if (plannerDir) await store.setBuildPlannerDir(plannerDir);
+      const plannerExists = plannerDir ? await buildPlannerDirExists(plannerDir) : false;
+      if (plannerDir) {
+        await store.setBuildPlannerDir(plannerDir);
+        setPlannerCheck({ path: plannerDir, status: plannerExists ? 'confirmed' : 'missing' });
+      }
       if (logPath || plannerDir) {
         store.pushToast(
-          'jade',
-          '게임 폴더 자동 탐색 완료',
-          [logPath ? '게임 로그 찾음' : '게임 로그 미발견', plannerDir ? '공식 빌드 폴더 찾음' : '']
+          logPath || plannerExists ? 'jade' : 'gold',
+          logPath || plannerExists ? '게임 위치 자동 탐색 완료' : '예상 위치만 찾았습니다',
+          [
+            logPath ? 'Client.txt 발견' : 'Client.txt 미발견',
+            plannerDir ? (plannerExists ? 'BuildPlanner 폴더 확인' : 'BuildPlanner 예상 위치만 찾음') : '',
+          ]
             .filter(Boolean)
             .join(' · '),
         );
@@ -163,6 +184,47 @@ export function SettingsModal({
       }
     } finally {
       setDetecting(false);
+    }
+  };
+
+  const verifyPlannerDir = async (path = store.buildPlannerDir) => {
+    const cleanPath = path.trim();
+    if (!cleanPath) {
+      setPlannerCheck({ path: '', status: 'unchecked' });
+      return false;
+    }
+    setPlannerCheck({ path: cleanPath, status: 'checking' });
+    const exists = await buildPlannerDirExists(cleanPath);
+    setPlannerCheck({ path: cleanPath, status: exists ? 'confirmed' : 'missing' });
+    return exists;
+  };
+
+  const handleChoosePlannerDir = async () => {
+    try {
+      const path = await chooseBuildPlannerDir();
+      if (!path) return;
+      await store.setBuildPlannerDir(path);
+      const exists = await verifyPlannerDir(path);
+      store.pushToast(
+        exists ? 'jade' : 'gold',
+        exists ? 'BuildPlanner 폴더 확인' : '선택한 폴더를 확인할 수 없습니다',
+        exists ? '게임용 .build 파일을 저장할 위치로 사용합니다.' : '폴더가 이동되거나 권한이 없는지 확인해 주세요.',
+      );
+    } catch (error) {
+      store.pushToast('crimson', '폴더 선택 실패', String(error));
+    }
+  };
+
+  const handleOpenPlannerDir = async () => {
+    const path = store.buildPlannerDir.trim();
+    if (!(await verifyPlannerDir(path))) {
+      store.pushToast('gold', 'BuildPlanner 폴더를 열 수 없습니다', '폴더 선택을 눌러 실제 위치를 다시 지정해 주세요.');
+      return;
+    }
+    try {
+      await openBuildPlannerDir(path);
+    } catch (error) {
+      store.pushToast('crimson', 'BuildPlanner 폴더 열기 실패', String(error));
     }
   };
 
@@ -204,7 +266,7 @@ export function SettingsModal({
                 }}
               >
                 <Compass size={13} />
-                처음 시작 안내 다시 보기
+                {onboardingStatus === 'completed' ? '처음 시작 안내 다시 보기' : '처음 시작 안내 이어 하기'}
               </button>
             </div>
 
@@ -285,10 +347,13 @@ export function SettingsModal({
             </div>
           </section>
 
-          {/* 2. Game Log & BuildPlanner Sync */}
-          <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {/* 2. Game connections are independent and must not share one success state. */}
+          <section className="sub-card game-connection-settings">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 13.5 }}>게임 자동 연동 (읽기 전용)</strong>
+              <div>
+                <strong style={{ fontSize: 13.5 }}>게임 연결 상태</strong>
+                <p className="panel-hint" style={{ margin: '4px 0 0' }}>게임 기록 · 가이드 파일 · 아이템 필터는 서로 다른 연결입니다.</p>
+              </div>
               {isDesktop ? (
                 <button
                   type="button"
@@ -297,7 +362,7 @@ export function SettingsModal({
                   onClick={() => void handleAutoDetectPaths()}
                 >
                   <FolderSearch size={13} />
-                  {detecting ? '탐색 중…' : '설치 폴더 자동 찾기'}
+                  {detecting ? '탐색 중…' : '위치 자동 찾기'}
                 </button>
               ) : (
                 <span className="tag tag-quiet">데스크톱 앱 전용</span>
@@ -306,54 +371,125 @@ export function SettingsModal({
 
             {isDesktop ? (
               <>
-                <label className="calc-field">
-                  게임 로그 위치 (Client.txt)
-                  <input
-                    className="input mono"
-                    style={{ fontSize: 12 }}
-                    value={store.clientLogPath}
-                    placeholder="자동 찾기를 누르거나 Client.txt 경로 입력"
-                    onChange={(e) => store.setClientLogPath(e.target.value)}
-                  />
-                </label>
-
-                {!isMac && (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {WINDOWS_LOG_PRESETS.map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => store.setClientLogPath(preset.path)}
-                      >
-                        {preset.label} 경로 채우기
-                      </button>
-                    ))}
+                <div className="connection-status-list" aria-label="게임 기록 읽기 상태">
+                  <div>
+                    <span className={`connection-dot ${store.clientLogPath.trim() ? 'is-ready' : ''}`} aria-hidden="true" />
+                    <span><strong>Client.txt 위치</strong><small>{store.clientLogPath.trim() ? '경로 입력됨 · 아직 읽기 성공과는 다릅니다' : '찾지 못함'}</small></span>
                   </div>
-                )}
+                  <div>
+                    <span className={`connection-dot ${store.logWatchActive ? 'is-ready' : ''}`} aria-hidden="true" />
+                    <span><strong>읽기 시작</strong><small>{store.logWatchActive ? '읽기 전용 감시가 실행 중입니다' : '사용자가 켜지 않음'}</small></span>
+                  </div>
+                  <div>
+                    <span className={`connection-dot ${receivedLiveZone ? 'is-ready' : ''}`} aria-hidden="true" />
+                    <span><strong>첫 구역 기록</strong><small>{receivedLiveZone ? `${store.receivedLogZone} 기록 수신` : store.isDemoDataActive ? '예제 기록은 실제 연결로 세지 않습니다' : '아직 실제 게임 기록 없음'}</small></span>
+                  </div>
+                </div>
 
-                <label className="calc-field">
-                  인게임 빌드 플래너 폴더 (BuildPlanner)
-                  <input
-                    className="input mono"
-                    style={{ fontSize: 12 }}
-                    value={store.buildPlannerDir}
-                    placeholder="Documents/My Games/Path of Exile 2/BuildPlanner"
-                    onChange={(e) => void store.setBuildPlannerDir(e.target.value)}
-                  />
-                </label>
+                <div className="connection-settings-block">
+                  <div className="connection-settings-heading">
+                    <strong>게임 기록 읽기 (선택)</strong>
+                    <span className="tag tag-quiet">Client.txt만 읽기</span>
+                  </div>
+                  <small>직접 시작한 경로는 다음 실행에도 연결합니다. 읽기 중지를 누르면 자동 연결도 꺼집니다.</small>
+                  <label className="calc-field">
+                    게임 로그 파일
+                    <input
+                      className="input mono"
+                      style={{ fontSize: 12 }}
+                      value={store.clientLogPath}
+                      placeholder="자동 찾기를 누르거나 Client.txt 경로 입력"
+                      onChange={(e) => store.setClientLogPath(e.target.value)}
+                    />
+                  </label>
+                  {store.watchedLogPath && store.clientLogPath.trim() !== store.watchedLogPath && (
+                    <small style={{ overflowWrap: 'anywhere' }}>현재 읽는 파일 · {store.watchedLogPath}</small>
+                  )}
+                  {!isMac && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {WINDOWS_LOG_PRESETS.map((preset) => (
+                        <button key={preset.label} type="button" className="btn btn-sm btn-ghost" onClick={() => store.setClientLogPath(preset.path)}>
+                          {preset.label} 예상 경로 채우기
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {store.logWatchActive && store.clientLogPath.trim() && store.clientLogPath.trim() !== store.watchedLogPath && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => void store.toggleLogWatcher(store.clientLogPath.trim())}
+                      >
+                        <RefreshCw size={13} /> 새 경로로 재연결
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
+                      onClick={() => void store.toggleLogWatcher()}
+                    >
+                      {store.logWatchActive ? '게임 기록 읽기 중지' : '게임 기록 읽기 시작'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`plain-check ${store.hideoutSoundEnabled ? 'checked' : ''}`}
+                      aria-pressed={store.hideoutSoundEnabled}
+                      onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}
+                    >
+                      <span className="plain-check-box" aria-hidden="true">{store.hideoutSoundEnabled && <Check size={10} strokeWidth={3} />}</span>
+                      은신처 복귀 알림음
+                    </button>
+                  </div>
+                </div>
 
-                <button
-                  type="button"
-                  className={`plain-check ${store.hideoutSoundEnabled ? 'checked' : ''}`}
-                  aria-pressed={store.hideoutSoundEnabled}
-                  onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}
-                >
-                  <span className="plain-check-box" aria-hidden="true">
-                    {store.hideoutSoundEnabled && <Check size={10} strokeWidth={3} />}
-                  </span>
-                  은신처 복귀 시 완료 알림음 울리기
-                </button>
+                <div className="connection-settings-block">
+                  <div className="connection-settings-heading">
+                    <strong>게임용 가이드 파일</strong>
+                    <span className={`tag ${plannerStatus === 'confirmed' ? 'tag-jade' : plannerStatus === 'missing' ? 'tag-crimson' : 'tag-quiet'}`} role="status">
+                      {plannerStatus === 'checking'
+                        ? '확인 중…'
+                        : plannerStatus === 'confirmed'
+                          ? '실제 폴더 확인'
+                          : plannerStatus === 'missing'
+                            ? '폴더 없음 · 예상 위치'
+                            : '확인 필요'}
+                    </span>
+                  </div>
+                  <label className="calc-field">
+                    인게임 빌드 플래너 폴더 (BuildPlanner)
+                    <input
+                      className="input mono"
+                      style={{ fontSize: 12 }}
+                      value={store.buildPlannerDir}
+                      placeholder="Documents/My Games/Path of Exile 2/BuildPlanner"
+                      onChange={(e) => {
+                        setPlannerCheck({ path: '', status: 'unchecked' });
+                        void store.setBuildPlannerDir(e.target.value);
+                      }}
+                    />
+                  </label>
+                  <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleChoosePlannerDir()}>
+                      <FolderSearch size={13} /> 폴더 선택
+                    </button>
+                    <button type="button" className="btn btn-sm" disabled={!cleanPlannerDir || plannerStatus === 'checking'} onClick={() => void verifyPlannerDir()}>
+                      <RefreshCw size={13} /> 위치 확인
+                    </button>
+                    <button type="button" className="btn btn-sm" disabled={plannerStatus !== 'confirmed'} onClick={() => void handleOpenPlannerDir()}>
+                      <FolderOpen size={13} /> 폴더 열기
+                    </button>
+                  </div>
+                  <div className="connection-file-status">
+                    <span><strong>파일 저장</strong>{store.localBuildFiles.length > 0 ? `.build 파일 ${store.localBuildFiles.length}개 발견` : '아직 .build 파일을 확인하지 못함'}</span>
+                    <span><strong>게임에서 선택</strong>수첩에서는 확인할 수 없음 · 게임 빌드 플래너에서 직접 확인</span>
+                  </div>
+                </div>
+
+                <div className="connection-settings-block is-compact">
+                  <strong>아이템 필터 (.filter)</strong>
+                  <p className="panel-hint">BuildPlanner가 아니라 그 상위 <code>Path of Exile 2</code> 문서 폴더에 설치합니다. 필터 화면에서 설치한 뒤 게임 설정에서 직접 선택해야 완료됩니다.</p>
+                </div>
               </>
             ) : (
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
@@ -362,36 +498,6 @@ export function SettingsModal({
             )}
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {isDesktop && store.logWatchActive && store.clientLogPath.trim() && store.clientLogPath.trim() !== watchedPath && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => {
-                    const nextPath = store.clientLogPath.trim();
-                    void store.toggleLogWatcher(nextPath).then((ok) => {
-                      if (ok) setWatchedPath(clientLogPathRef.current.trim());
-                    });
-                  }}
-                >
-                  <RefreshCw size={13} />
-                  새 경로로 재연결
-                </button>
-              )}
-              {isDesktop && (
-                <button
-                  type="button"
-                  className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    const wasActive = store.logWatchActive;
-                    void store.toggleLogWatcher().then((ok) => {
-                      if (ok) setWatchedPath(wasActive ? '' : clientLogPathRef.current.trim());
-                    });
-                  }}
-                >
-                  {store.logWatchActive ? '게임 자동 연동 중지' : '게임 자동 연동 시작'}
-                </button>
-              )}
               <button
                 type="button"
                 className="btn btn-sm"

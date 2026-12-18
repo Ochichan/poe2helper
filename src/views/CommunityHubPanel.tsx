@@ -1,3 +1,5 @@
+import { buildForSharing } from '../engine/buildTransfer';
+import { encodePob2BuildCode } from '../engine/pob2Engine';
 import { GuideNotebook } from './GuideNotebook';
 import { currentResults } from '../engine/calculationEvidence';
 import { headlineDps, pobNum } from './build/pobFormat';
@@ -138,6 +140,9 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
   const [commentBusy, setCommentBusy] = useState<boolean>(false);
 
   // Publish / Fork form state
+  const [includePrivate, setIncludePrivate] = useState(false);
+  const [confirmedAudience, setConfirmedAudience] = useState(false);
+  const publicBuild = useMemo(() => buildForSharing(store.pob2State, includePrivate), [store.pob2State, includePrivate]);
   const [showPublishBox, setShowPublishBox] = useState<boolean>(false);
   const [publishTitle, setPublishTitle] = useState<string>(() => store.pob2State?.buildName ?? '');
   const [publishSubtitle, setPublishSubtitle] = useState<string>('');
@@ -272,9 +277,17 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
   }, [showPublishBox, forkedFromId, store.pob2State?.buildName]);
 
   useEffect(() => {
-    if (!showPublishBox || !store.pob2State) return;
+    setIncludePrivate(false);
+    setConfirmedAudience(false);
+  }, [showPublishBox, store.pob2State, store.officialBuildGuide, store.serverUrl, store.squadUser?.id]);
+
+  useEffect(() => {
+    setConfirmedAudience(false);
+    setPob2XmlSnippet(null);
+    setLastCreatedShareUrl(null);
+    if (!showPublishBox || !publicBuild) return;
     let cancelled = false;
-    void encodePob2XmlCode(store.pob2State, store.pob2Bundle)
+    void encodePob2XmlCode(publicBuild, store.pob2Bundle)
       .then((code) => {
         if (!cancelled) setPob2XmlSnippet(code || null);
       })
@@ -284,7 +297,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
     return () => {
       cancelled = true;
     };
-  }, [showPublishBox, store.pob2State, store.pob2Bundle]);
+  }, [showPublishBox, publicBuild, store.pob2Bundle, store.serverUrl, store.squadUser?.id]);
 
   const resetAllFilters = () => {
     setKindFilter('all');
@@ -306,19 +319,21 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
 
   const creatorPackage = useMemo(() => {
     if (!store.pob2State || !store.pob2Report) return null;
-    return buildCreatorPublishPackage(store.pob2State, store.pob2Report, {
+    return buildCreatorPublishPackage(publicBuild, store.pob2Report, {
       bundle: store.pob2Bundle,
       preciseView: store.pobPrecise?.view ?? null,
       shareUrl: lastCreatedShareUrl,
       pob2Code: pob2XmlSnippet,
-      wlp2Code: store.exportPob2ShareCode ? store.exportPob2ShareCode() : null,
-      guideFileName: store.officialBuildGuide?.name ? `${store.officialBuildGuide.name}.build` : null,
+      wlp2Code: encodePob2BuildCode(publicBuild),
+      guideFileName: includePrivate && store.officialBuildGuide?.name ? `${store.officialBuildGuide.name}.build` : null,
       league: store.selectedLeague ?? 'Conquerors of Wraeclast',
       audience,
     });
   }, [
     store,
     lastCreatedShareUrl,
+    publicBuild,
+    includePrivate,
     pob2XmlSnippet,
     audience,
   ]);
@@ -432,8 +447,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
     if (!title) return;
     setPublishBusy(true);
     try {
-      const pob2Code = await encodePob2XmlCode(store.pob2State, store.pob2Bundle).catch(() => null);
-      const wlp2Code = store.exportPob2ShareCode();
+      const pob2Code = await encodePob2XmlCode(publicBuild, store.pob2Bundle).catch(() => null);
+      const wlp2Code = encodePob2BuildCode(publicBuild);
       const tags = publishTagsDraft
         .split(',')
         .map((t) => t.trim())
@@ -504,8 +519,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
           payload: {
             code: wlp2Code,
             pob2Code: pob2Code || wlp2Code,
-            pob2State: store.pob2State,
-            guide: store.officialBuildGuide,
+            pob2State: publicBuild,
+            ...(includePrivate ? { guide: store.officialBuildGuide } : {}),
           },
           forkedFromId,
         },
@@ -530,8 +545,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
     if (!store.pob2State || !store.pob2Report || shareLinkBusy) return;
     setShareLinkBusy(true);
     try {
-    const pob2Code = await encodePob2XmlCode(store.pob2State, store.pob2Bundle).catch(() => null);
-    if (pob2Code) setPob2XmlSnippet(pob2Code);
+    const pob2Code = await encodePob2XmlCode(publicBuild, store.pob2Bundle).catch(() => null);
+
     const activeSetup =
       store.pob2State.skills.find((s) => s.id === store.pob2State.activeSkillSetupId) ?? store.pob2State.skills[0];
     const precise = currentResults(store.pobPrecise?.view);
@@ -576,8 +591,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
       store.pob2State.buildName,
       `${formatClassKo(store.pob2State.classId)} · ${formatAscendancyKo(store.pob2State.ascendancyId)} Lv.${store.pob2State.level}`,
       {
-        code: store.exportPob2ShareCode(),
-        pob2Code: pob2Code || store.exportPob2ShareCode(),
+        code: encodePob2BuildCode(publicBuild),
+        pob2Code: pob2Code || encodePob2BuildCode(publicBuild),
         league: store.selectedLeague || 'Conquerors of Wraeclast',
         patch: store.pob2State.patchMode === '0.5' ? '0.5' : '1.0.0',
         classId: store.pob2State.classId,
@@ -594,7 +609,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
             baseType: g.baseType,
             modLines: g.modLines.slice(0, 4),
           })),
-        guide: store.officialBuildGuide,
+        ...(includePrivate ? { guide: store.officialBuildGuide } : {}),
       },
     );
     if (url) setLastCreatedShareUrl(url);
@@ -857,11 +872,17 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                   </select>
                 </label>
               </div>
+              <div className="sub-card" style={{ display: 'grid', gap: 8, overflowWrap: 'anywhere' }}>
+                <strong>공개 범위 확인</strong>
+                <span>{store.squadUser?.displayName || '익명 유배자'} · {store.serverUrl}</span>
+                <label><input type="checkbox" checked={includePrivate} onChange={e => setIncludePrivate(e.target.checked)} /> 개인 메모와 현재 가이드 편집본도 포함</label>
+                <label><input type="checkbox" checked={confirmedAudience} onChange={e => setConfirmedAudience(e.target.checked)} /> 등록한 자료와 공개 링크는 로그인 없이 볼 수 있음을 확인했습니다.</label>
+              </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
-                  disabled={publishBusy || !publishTitle.trim() || !serverConnected}
+                  disabled={!confirmedAudience || publishBusy || !publishTitle.trim() || !serverConnected}
                   title={!serverConnected ? '커뮤니티 서버 연결 후 등록할 수 있습니다.' : undefined}
                   onClick={() => void handlePublishBuild()}
                 >
@@ -871,7 +892,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={shareLinkBusy || !serverConnected}
+                  disabled={!confirmedAudience || shareLinkBusy || !serverConnected}
                   title={!serverConnected ? '서버 연결 후 단축 웹 프리뷰 링크를 생성할 수 있습니다.' : undefined}
                   onClick={() => void handleGenerateShareAndPackage()}
                 >

@@ -122,7 +122,7 @@ export interface AiCoachSlice {
   deleteAiThread: (threadId: string) => void;
   sendAiMessage: (
     rawPrompt: string,
-    opts?: { openDrawer?: boolean; jumpToAiView?: boolean },
+    opts?: { openDrawer?: boolean; jumpToAiView?: boolean; onAccepted?: () => void },
   ) => Promise<AiChatMessage | null>;
   cancelAiMessage: () => void;
   applyAiProposal: (proposalId: string) => { ok: boolean; errorKo?: string };
@@ -850,7 +850,7 @@ export function useAiCoachSlice({
   const sendAiMessage = useCallback(
     async (
       rawPrompt: string,
-      opts?: { openDrawer?: boolean; jumpToAiView?: boolean },
+      opts?: { openDrawer?: boolean; jumpToAiView?: boolean; onAccepted?: () => void },
     ): Promise<AiChatMessage | null> => {
       const prompt = rawPrompt.trim();
       if (!prompt) return null;
@@ -917,6 +917,7 @@ export function useAiCoachSlice({
             : t,
         ),
       );
+      opts?.onAccepted?.();
       setAiStreaming(true);
 
       const patchAssistant = (patch: Partial<AiChatMessage>) => {

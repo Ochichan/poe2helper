@@ -33,7 +33,7 @@ import { LaunchTreeChoiceEffects, PatchTreePreview } from '../components/PatchTr
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { isImeComposing } from '../utils/ime';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
-import { prepareBuildDownloads } from '../engine/buildGuideDownloads';
+import { useBuildTransfer } from './build/BuildTransfer';
 import { isStructuredGuide, parseOfficialBuildJson, parsePoe2RichText, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import {
   calculatePassivePointUsage,
@@ -48,7 +48,7 @@ import {
   computeFullTreeNodeHeatmap,
   findAllocatedNodesInRadius,
 } from '../engine/pob2Engine';
-import { detectPoe1PobInput, encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import {
   classifyDroppedOrPastedInput,
   parseOfficialBuildJsonTolerant,
@@ -59,7 +59,7 @@ import { OPEN_UNIVERSAL_IMPORT_EVENT, useUniversalImporter } from '../components
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { reviewBuild, reviewGuide, useImportReview } from './build/ImportReview';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { downloadBuildFiles, isTauriRuntime, writeClipboard } from '../services/nativeBridge';
+import { isTauriRuntime } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { BuildAtlasPanel } from './BuildAtlasPanel';
@@ -96,7 +96,8 @@ const ATTRIBUTE_CHOICES = [
 const SUMMARY_TABS = new Set(['tree', 'skills', 'gear', 'config', 'calcs', 'trade']);
 
 export function BuildView({ store, jumpNode }: BuildViewProps) {
-  const { requestReview, reviewDialog } = useImportReview();
+  const transfer = useBuildTransfer(store);
+  const { requestReview, requestReviewChoice, reviewDialog } = useImportReview();
   const universalImporter = useUniversalImporter(store);
   const [previousGuide,setPreviousGuide] = useState<typeof store.officialBuildGuide | null>(null);
   const [treeFocus, setTreeFocus] = useState<'main' | 'ascendancy' | 'atlas'>('main');
@@ -459,28 +460,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [undoPob2Build, redoPob2Build, pushToast, lastChangeLabel]);
 
-  const handleCopyShareCode = async () => {
-    const code = store.exportPob2ShareCode();
-    await writeClipboard(code);
-    store.pushToast('jade', 'WLP2 빌드 코드 복사 완료', '전체 패시브 트리·주얼·장비·플라스크·호신부·스킬 링크가 코드로 복사되었습니다.');
-  };
-
-  const handleCopyPob2Code = async () => {
-    try {
-      const code = await encodePob2XmlCode(pob, bundle);
-      await writeClipboard(code);
-      store.pushToast('jade', 'PoB2 호환 코드 복사 완료', 'Path of Building 2 / pobb.in 호환 코드를 복사했습니다.');
-    } catch {
-      store.pushToast('crimson', 'PoB2 코드 생성 실패', '압축 API를 사용할 수 없습니다.');
-    }
-  };
-
-  const handleCreateBuildShortLink = async () => {
-    const code = store.exportPob2ShareCode();
-    const summary = `${currentClass?.nameKo ?? pob.classId} · ${currentAsc?.nameKo ?? pob.ascendancyId} Lv.${pob.level}`;
-    await store.createPublicShortLink('build', pob.buildName, summary, { code });
-  };
-
   const handleUniversalImport = async () => {
     const raw = shareCodeDraft.trim();
     const importTree = bundle?.tree;
@@ -618,26 +597,42 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     }
   }, [store.buildSubTab, refreshLocalBuildFiles]);
 
+  const reviewEditorFile = async (text: string, name?: string) => {
+    const parsed = parseOfficialBuildJson(text) ?? parseOfficialBuildJsonTolerant(text, name)?.guide;
+    if (!parsed) {
+      store.pushToast('crimson', '가이드를 열지 못했습니다', '공식 .build 파일인지 확인하거나 상단 빌드 가져오기를 이용하세요.');
+      return;
+    }
+    const choice = await requestReviewChoice(reviewGuide(parsed), [
+      { id: 'convert', label: '새 빌드로 변환 미리보기' },
+      { id: 'guide', label: '가이드 열기', primary: true },
+    ]);
+    if (!choice) return;
+    if (choice === 'convert') {
+      const result = await universalImporter.runImport(text, name ?? 'guide.build');
+      if (!result.ok) {
+        if (!result.cancelled) store.pushToast('crimson', '가이드 변환 실패', result.error);
+        return;
+      }
+    } else {
+      if (store.isDemoDataActive) store.clearDemoData();
+      store.setOfficialBuildGuide(parsed);
+      store.pushToast('jade', '게임용 가이드를 열었습니다', parsed.name);
+    }
+    setPreviousGuide(guide);
+    setSelectedIntervalIdx(0);
+    if (name) setBuildFileName(name.endsWith('.build') ? name : name + '.build');
+    setImportTextOpen(false);
+    setImportDraft('');
+  };
+
   const handleLoadBuildFileFromPath = async (fullPath: string) => {
     const content = await store.loadLocalBuildFile(fullPath);
     if (!content) {
       store.pushToast('crimson', '.build 파일 읽기 실패', fullPath);
       return;
     }
-    const baseName = fullPath.split(/[\\/]/).pop();
-    const parsed = parseOfficialBuildJson(content) ?? parseOfficialBuildJsonTolerant(content, baseName)?.guide ?? null;
-    if (!parsed) {
-      store.pushToast('crimson', '.build JSON 형식 오류', '공식·외부 툴 PoE 2 .build 파일 내용을 확인해 주세요.');
-      return;
-    }
-    requestReview(reviewGuide(parsed), () => {
-      if (store.isDemoDataActive) store.clearDemoData();
-      setPreviousGuide(guide);
-      store.setOfficialBuildGuide(parsed);
-      setSelectedIntervalIdx(0);
-      if (baseName) setBuildFileName(baseName);
-      store.pushToast('jade', '인게임 .build 파일 불러오기 완료', parsed.name);
-    });
+    await reviewEditorFile(content, fullPath.split(/[\\/]/).pop());
   };
 
   const handleUploadLocalBuildFile = async (file: File | null) => {
@@ -646,26 +641,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       store.pushToast('crimson', '파일 크기 초과', '8MB 이하의 .build 파일만 불러올 수 있습니다.');
       return;
     }
-    let text: string;
     try {
-      text = await readDroppedTextFile(file);
+      await reviewEditorFile(await readDroppedTextFile(file), file.name);
     } catch {
       store.pushToast('crimson', '.build 파일 읽기 실패', '선택한 파일을 읽을 수 없습니다.');
-      return;
     }
-    const parsed = parseOfficialBuildJson(text) ?? parseOfficialBuildJsonTolerant(text, file.name)?.guide ?? null;
-    if (!parsed) {
-      store.pushToast('crimson', '.build JSON 형식 오류', '올바른 공식·외부 툴 PoE 2 .build 파일이 아닙니다.');
-      return;
-    }
-    requestReview(reviewGuide(parsed), () => {
-      if (store.isDemoDataActive) store.clearDemoData();
-      setPreviousGuide(guide);
-      store.setOfficialBuildGuide(parsed);
-      setSelectedIntervalIdx(0);
-      setBuildFileName(file.name.endsWith('.build') ? file.name : `${file.name}.build`);
-      store.pushToast('jade', '로컬 .build 파일 불러오기 완료', parsed.name);
-    });
   };
 
   const updateIntervalField = (
@@ -686,23 +666,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   ) => {
     const sample = tag === 'red' ? '<red>{ 저항 75% 캡 확인 }' : tag === 'gold' ? '<gold>{ 핵심 스왑 }' : '<b>{ 강조 }';
     updateIntervalField(field, `${activeInterval[field]} ${sample}`.trim());
-  };
-
-  const handleImportBuildJson = () => {
-    const parsed = parseOfficialBuildJson(importDraft) ?? parseOfficialBuildJsonTolerant(importDraft)?.guide ?? null;
-    if (!parsed) {
-      store.pushToast('crimson', '.build JSON 형식 오류', '공식·외부 툴 PoE 2 .build 파일 내용을 확인해 주세요.');
-      return;
-    }
-    requestReview(reviewGuide(parsed), () => {
-      if (store.isDemoDataActive) store.clearDemoData();
-      setPreviousGuide(guide);
-      store.setOfficialBuildGuide(parsed);
-      setSelectedIntervalIdx(0);
-      setImportTextOpen(false);
-      setImportDraft('');
-      store.pushToast('jade', '공식 .build 가이드 불러오기 완료', parsed.name);
-    });
   };
 
   const renderRichPreview = (text: string) => {
@@ -751,6 +714,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   return (
     <div className="view-container">
+      {transfer.dialog}
+      {universalImporter.reviewDialog}
       {reviewDialog}
       {previousGuide && store.buildSubTab === 'guide' && <div>
         <button className="btn btn-sm" onClick={()=>{
@@ -907,7 +872,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             <button
               type="button"
               className="btn btn-sm"
-              title="현재 빌드를 내 보관함에 저장"
+              disabled={store.isDemoDataActive}
+              title={store.isDemoDataActive ? '상단의 연습 빌드만 내 보관함에 저장을 사용하세요.' : '현재 빌드를 내 보관함에 저장'}
               onClick={() => {
                 if (store.activeSavedBuildId && store.savedBuilds.some((b) => b.id === store.activeSavedBuildId)) {
                   store.overwriteSavedBuild(store.activeSavedBuildId);
@@ -917,7 +883,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               }}
             >
               <Save size={13} />
-              내 빌드 저장
+              {store.activeSavedBuildId ? '현재 칸에 저장' : '새 칸에 저장'}
             </button>
           )}
           {bundle && store.buildSubTab === 'tree' && (
@@ -927,28 +893,21 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 store.pushToast('crimson', '패시브 가이드 저장 불가', exported.warnings.join(' · '));
                 return;
               }
-              void store.saveOfficialBuildToDisk(safeKoreanFileName(`${pob.buildName}-패시브`, '.build'), {
+              transfer.open({ target: 'passives', name: safeKoreanFileName(`${pob.buildName}-패시브`, '.build'), warnings: exported.warnings, guide: {
                 name: pob.buildName, class: pob.classId, ascendancy: pob.ascendancyId,
                 version: guide.version, level_intervals: [], passives: exported.passives,
-              });
+              } });
             }}><Download size={13} />패시브 .build 저장</button>
           )}
           {store.buildSubTab === 'guide' && isTauriRuntime() && (
-            <button type="button" className="btn btn-ghost" onClick={async () => {
-              try {
-                const batch = prepareBuildDownloads({ file: buildFileName }, guide, pob, bundle);
-                const result = await downloadBuildFiles(batch.files);
-                store.pushToast('jade', '다운로드 폴더에 저장했습니다.', result.files[0]);
-              } catch (err) {
-                store.pushToast('crimson', '.build 저장 실패', String(err));
-              }
-            }}><Download size={14} />다운로드 폴더에 저장</button>
+            <button type="button" className="btn btn-ghost" onClick={() =>
+              transfer.open({ target: 'editor', name: buildFileName, guide, downloads: true })}><Download size={14} />다운로드 폴더에 저장</button>
           )}
           {store.buildSubTab === 'guide' ? (
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => void store.saveOfficialBuildToDisk(buildFileName)}
+              onClick={() => transfer.open({ target: 'editor', name: buildFileName, guide })}
             >
               <Download size={14} />
               .build 저장
@@ -957,18 +916,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() =>
-                report &&
-                void store.publishSharedItem(
-                  'snapshot',
-                  `${pob.buildName} (${currentClass?.nameKo ?? ''} ${pob.level}Lv)`,
-                  `${precisePlayer ? `${headline.dpsLabel} ${headline.dps}` : buildDpsSummary(report)} · 전체 방어 ${precisePlayer ? headline.ehp : report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '계산 대기'} · 패시브 ${report.allocatedPassiveCount}P`,
-                  { pob2State: pob },
-                )
-              }
+              onClick={() => transfer.open({ target: 'party' })}
             >
               <Share2 size={14} />
-              빌드 공유
+              {store.squadUser ? '파티에 보내기' : '파티 공유 미리보기'}
             </button>
           )}
         </div>
@@ -1911,15 +1862,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <strong style={{ fontSize: 13.5 }}>빌드 공유 · 외부 링크 / PoB2 코드 가져오기</strong>
                 <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-sm" onClick={() => void handleCopyShareCode()}>
+                  <button type="button" className="btn btn-sm" onClick={() => transfer.open({ target: 'wlp' })}>
                     <Copy size={13} />
                     WLP2 코드 복사
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => void handleCopyPob2Code()}>
+                  <button type="button" className="btn btn-sm" onClick={() => transfer.open({ target: 'pob' })}>
                     <Download size={13} />
                     PoB2 / pobb.in 코드 복사
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => void handleCreateBuildShortLink()}>
+                  <button type="button" className="btn btn-sm" onClick={() => transfer.open({ target: 'public' })}>
                     <Share2 size={13} />
                     짧은 링크 공유 (/b/...)
                   </button>
@@ -2710,7 +2661,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     value={importDraft}
                     onChange={(e) => setImportDraft(e.target.value)}
                   />
-                  <button type="button" className="btn btn-sm btn-primary" onClick={handleImportBuildJson}>
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => void reviewEditorFile(importDraft)}>
                     JSON 가져오기 적용
                   </button>
                 </div>
@@ -2865,7 +2816,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 <span className="mono" style={{ fontSize: 12, color: 'var(--gold-bright)' }}>
                   {store.buildPlannerDir || 'BuildPlanner'}
                 </span>{' '}
-                폴더에 즉시 저장되며, PoE 2 내장 파일 감시기가 자동으로 게임 내 툴팁을 갱신합니다.
+                폴더에 파일을 저장할 수 있습니다. 게임의 빌드 플래너에서 이름을 확인하고 선택하세요.
               </div>
             </div>
           </section>

@@ -32,6 +32,8 @@ export function useModalFocus(
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !dialogRef.current) return;
+      // A native preview opened over this modal owns the focus trap until it closes.
+      if (document.querySelector('dialog[open]')) return;
       if (activeModalStack[activeModalStack.length - 1] !== dialogRef) return;
       const container = dialogRef.current;
       const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
