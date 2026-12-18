@@ -382,13 +382,14 @@ export function useAppUpdater(): AppUpdaterController {
     let active = true;
     if (!isTauriRuntime()) return;
     let confirmTimer: ReturnType<typeof setTimeout> | null = null;
-    const confirmStartup = (retries: number) => {
+    const retryDelays = [500, 1_500, 4_500];
+    const confirmStartup = (attempt: number, recheckPending = true) => {
       void confirmWindowsUpdateStarted().then((status) => {
         if (!active || !status) return;
         setStartupUpdateStatus(status);
         setInstallAttemptId(status.attemptId);
-        if (status.lastStage === 'relaunch_started' && retries > 0) {
-          confirmTimer = setTimeout(() => confirmStartup(retries - 1), 6_500);
+        if (recheckPending && (status.lastStage === 'relaunch_started' || status.lastStage === 'awaiting_startup_confirmation')) {
+          confirmTimer = setTimeout(() => confirmStartup(attempt, false), 6_500);
           return;
         }
         if (status.lastStage === 'failed') {
@@ -397,11 +398,17 @@ export function useAppUpdater(): AppUpdaterController {
       })
       .catch((err) => {
         if (!active) return;
+        // A scanner can briefly hold the backup or state file. Retry only the
+        // idempotent startup acknowledgement, never the download or installer.
+        if (attempt < retryDelays.length) {
+          confirmTimer = setTimeout(() => confirmStartup(attempt + 1, recheckPending), retryDelays[attempt]);
+          return;
+        }
         setInstallError(err instanceof Error ? err.message : String(err));
         setLastFailureStage('installing');
       });
     };
-    confirmStartup(1);
+    confirmStartup(0);
     const seq = checkSeqRef.current;
     void checkForUpdates({ manual: false }).then((outcome) => {
       if (!active || checkSeqRef.current !== seq) return;
