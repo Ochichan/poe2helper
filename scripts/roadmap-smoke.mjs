@@ -61,45 +61,51 @@ try {
   };
   const storage = () => page.evaluate(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')));
   await page.goto(origin);
-  const welcome = role('navigation', '처음 시작하기');
+  const welcome = page.locator('.onboarding-purpose-list');
   await welcome.waitFor();
   for (const zoom of [1, 1.5]) {
     await page.evaluate((z) => {
       document.body.style.zoom = String(z);
     }, zoom);
     const actions = welcome.getByRole('button');
-    assert.equal(await actions.count(), 4);
+    assert.equal(await actions.count(), 6);
     for (const action of await actions.all()) {
       await action.focus();
       await action.scrollIntoViewIfNeeded();
       const box = await action.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= 1281, await action.textContent());
     }
-    record('keyboard', { zoom, actions: 4 });
+    record('keyboard', { zoom, actions: 6 });
   }
   await page.evaluate(() => {
     document.body.style.zoom = '1';
   });
-  for (const [label, view] of [['새 캐릭터 · 스타터 비교','ai'],['내 장비 개선','shop']]) {
-    await button(label).press('Enter');
+  for (const [label, action, view] of [
+    ['아이템을 확인할래요', '아이템 감정 칸 열기', 'reforge'],
+    ['창고나 상점에서 찾을래요', '상점 · 창고 검색어 열기', 'regex'],
+    ['게임이나 다른 프로그램에서 볼래요', 'PoB2 코드 복사 화면 열기', 'build'],
+  ]) {
+    await welcome.getByRole('button', { name: new RegExp(label) }).press('Enter');
+    await button(action).press('Enter');
     await page.locator('.app-shell[data-view="'+view+'"]').waitFor();
-    await page.evaluate(()=>localStorage.removeItem('wl.started.v1'));
-    await page.reload();
-    await welcome.waitFor();
+    if (view !== 'build') {
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(origin + '/');
+      await welcome.waitFor();
+    }
   }
-  await button('가이드 따라가기').press('Enter');
   record('Three first-run destinations');
-  await role('tab', '.build 가이드').waitFor();
   await tab('보관함');
-  await button('1.0 부분 검증').click();
+  await page.locator('details[aria-label="패치 데이터 모드 설정"]:not([open]) summary').click();
+  await page.getByRole('button', { name: /^1\.0 (부분 검증|정밀 계산 지원)$/ }).click();
   await page.getByText('현재 1.0 모드', { exact: true }).waitFor();
   await page.waitForFunction(
     () => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2'))?.pob2State?.patchMode === '1.0',
   );
-  const code = await download(button('데스크톱에서 이어 열기 · .wlp2 저장'));
+  const code = await download(button('내 빌드 파일(.wlp2) 저장'));
   assert.match(code, /^WLP2:/);
   const before = await storage();
-  const file = page.locator('input[accept=".wlp2,.xml"]');
+  const file = page.locator('input[accept^=".wlp2"]');
   const open = async () => {
     await file.setInputFiles({ name: 'demo.wlp2', mimeType: 'text/plain', buffer: Buffer.from(code) });
     await role('dialog', '가져오기 미리보기').waitFor();
@@ -116,13 +122,14 @@ try {
     before?.savedBuilds?.length ?? 0,
   );
   await page.reload();
-  await nav(/^빌드/);
+  await nav(/^내 빌드/);
   await tab('보관함');
-  const again = await download(button('데스크톱에서 이어 열기 · .wlp2 저장'));
+  const again = await download(button('내 빌드 파일(.wlp2) 저장'));
   assert.equal(again === code, true, 'WLP2 changed after reopening');
   record('WLP2 cancel, accept, reload and re-export', { bytes: code.length });
-  await nav(/^오픈런/);
+  await nav(/^커뮤니티/);
   await tab('파티 · 시너지');
+  await page.locator('summary').filter({ hasText: '파티 정신력 · 오라 분담 계획' }).click();
   const party = role('region', '파티 정신력 편성');
   await party.getByLabel('1번 이름').fill('몽크');
   await party.getByLabel('총량').first().fill('100');
@@ -139,6 +146,7 @@ try {
   await shot(party, 'party');
   record('Party warnings and save');
   await tab('커뮤니티 허브');
+  await page.locator('summary').filter({ hasText: '상세 필터 (작성자' }).click();
   await page.getByLabel('목표별 티어').selectOption('boss');
   await page
     .getByText(/보스 5 → 생존/)
@@ -146,6 +154,7 @@ try {
     .waitFor();
   record('Goal ranking');
   await tab('메타 · 수요 분석');
+  await page.locator('summary').filter({ hasText: '고급 표본 파일' }).click();
   const meta = role('region', '캐릭터 표본 비교');
   await meta.waitFor();
   const data = JSON.parse(await download(meta.getByText('양식 받기')));
@@ -176,13 +185,14 @@ try {
   await shot(meta, 'sample');
   await page.setViewportSize({ width: 1280, height: 720 });
   record('100-character adoption', { skillPct: 65 });
-  await nav(/^정규식/);
-  await tab('유물');
-  const editor = role('region', '완성 아이템 필터 편집기');
+  await nav(/^필터/);
+  await tab('아이템 필터 만들기 (.filter)');
+  const editor = role('region', '통합 1.0 아이템 필터 스튜디오');
   const versions = [];
   for (const preset of ['입문', '일반', '엄격']) {
-    await button(preset + ' 프리셋').click();
-    const text = await download(editor.getByRole('button', { name: /검증된 .filter/ }));
+    await editor.getByRole('button', {name: new RegExp('^' + preset + ' 프리셋')}).click();
+    if (await button('덮어쓰기').isVisible()) await button('덮어쓰기').click();
+    const text = await download(editor.getByRole('button', { name: '.filter 다운로드' }));
     assert.match(text, /^Show/m);
     versions.push(text);
   }
@@ -190,13 +200,14 @@ try {
   record('Three filter exports', { lengths: versions.map((v) => v.length) });
   await nav(/^캠페인/);
   await tab('맵핑 효율');
+  await page.locator('summary').filter({ hasText: '맵 회차 비용' }).click();
   const ledger = role('region', '회차별 투자비와 전리품 장부');
   await ledger.getByPlaceholder('수동 회차 지도명').fill('검증용 지도');
   await button('수동 회차').click();
   await ledger.getByPlaceholder(/일괄 붙여넣기/).fill('판매분, 1, 7, 20\n미판매분, 2, 4');
   await ledger.getByRole('button',{name:'전리품 일괄 추가'}).click();
-  await ledger.getByText('28 Ex',{exact:true}).first().waitFor();
-  await ledger.getByText('20 Ex',{exact:true}).first().waitFor();
+  await ledger.getByText('28 엑잘',{exact:true}).first().waitFor();
+  await ledger.getByText('20 엑잘',{exact:true}).first().waitFor();
   const raw = await download(ledger.getByRole('button', { name: 'JSON' }));
   const run=JSON.parse(raw).runs.find(row=>row.zone==='검증용 지도');
   assert.equal(run.loot.length,2);
@@ -209,8 +220,8 @@ try {
     const expected = JSON.parse(await readFile('docs/evidence/roadmap/proof.json', 'utf8')).guides;
     assert.equal(inputs.length, 23);
     const digests = [];
-    await nav(/^빌드/);
-    await tab('.build 가이드');
+    await nav(/^내 빌드/);
+    await tab('가이드 · 가져오기');
     const prior = await storage();
     const start = performance.now();
     const picker = page.getByText('PC 파일 열기', {exact:true}).locator('input[type=file]');
@@ -222,7 +233,9 @@ try {
       await picker.setInputFiles({name: 'sample-'+i+'.build', mimeType:'application/json', buffer});
       await button('가이드 열기').click();
       assert.equal(await page.getByLabel('빌드 가이드 제목').inputValue(), source.name);
-      const saved = JSON.parse(await download(button('.build 저장')));
+      await button('.build 저장').click();
+      const saved = JSON.parse(await download(button('새 파일로 저장')));
+      await page.locator('dialog[open]').getByRole('button', { name: '닫기' }).click();
       assert.deepEqual(saved,source,'Changed guide at position '+i);
       digests.push(digest);
     }

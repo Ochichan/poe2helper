@@ -1,0 +1,21 @@
+{
+  "browser": "160.0.8195.19",
+  "externalNetwork": false,
+  "checks": [
+    "Dismissal is reversible and the filter opens on the requested tab",
+    "Sending clears only the accepted draft",
+    "Draft survives real unmount, drawer, IME, paste and thread switches without local persistence",
+    "Denied clipboard exposes manual selection; public sharing can be cancelled",
+    "Decoded share payload excludes notes by default and includes them only on explicit request",
+    "PoB2 export and re-import within Ledger preserve class and active skill IDs",
+    "Cancelled preview, explicit 1.0 import, .build export, .wlp2 round trip in fresh profile and reload",
+    "Small viewport keyboard flow restores the original empty vault",
+    "A passive-only Sorceress retains zero imported skills and zero equipment across restart",
+    "A cancelled batch retries just the remaining file without duplicating the first",
+    "Simulated Windows IPC: mismatched installer blocked, portable restored on reload, stale install hidden offline",
+    "Simulated update requires explicit draft loss consent; cancelling keeps text",
+    "Simulated path detection alone does not start the log reader; explicit start and stop work"
+  ],
+  "errors": [],
+  "firstMs": 574
+}

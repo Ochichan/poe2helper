@@ -24,7 +24,6 @@ import { createTradeLedgerEntry } from '../engine/tradeLedgerEngine';
 import {
   detectBuildPlannerDir,
   detectClientLogPath,
-  isMacPlatform,
   isTauriRuntime,
   listBuildFiles,
   readBuildFile,
@@ -141,14 +140,11 @@ export function useAppStore() {
 
   // Desktop environment & Client.txt telemetry state
   const isDesktop = isTauriRuntime();
-  // Leave macOS paths empty so startup detection fills them.
-  const [clientLogPath, setClientLogPath] = useState<string>(
-    saved.clientLogPath ??
-      (isMacPlatform() ? '' : 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt'),
-  );
+  const [clientLogPath, setClientLogPath] = useState(saved.clientLogPath ?? '');
+  const [receivedLogZone, setReceivedLogZone] = useState('');
+  const watcherRequest = useRef(0);
   const [buildPlannerDir, setRawBuildPlannerDir] = useState<string>(
-    saved.buildPlannerDir ??
-      (isMacPlatform() ? '' : 'C:\\Users\\사용자\\Documents\\My Games\\Path of Exile 2\\BuildPlanner'),
+    saved.buildPlannerDir ?? '',
   );
   const [localBuildFiles, setLocalBuildFiles] = useState<string[]>([]);
   const buildPlannerDirRef = useRef(buildPlannerDir);
@@ -679,7 +675,7 @@ export function useAppStore() {
 
   // Read-only Client.txt line ingestion (ToS 3.30.0)
   const ingestLogLine = useCallback(
-    (rawLine: string) => {
+    (rawLine: string, fromWatcher = false) => {
       const evt = parseClientLogLine(rawLine);
       if (!evt) return;
       setRecentEvents((prev) => [evt, ...prev].slice(0, 20));
@@ -733,6 +729,7 @@ export function useAppStore() {
       }
 
       if (evt.type === 'zone_enter' && evt.zone && !evt.generatedArea) {
+        if (fromWatcher) setReceivedLogZone(evt.zone);
         const owner = { character: logCharacterRef.current, league: market.selectedLeagueRef.current };
         if (isCampaignSessionEventDuplicate(playLedger.campaignSessionsRef.current, evt, owner)) return;
         if (evt.loggedAt != null && observedZoneEntry.current && evt.loggedAt < observedZoneEntry.current.at) return;
@@ -866,34 +863,39 @@ export function useAppStore() {
   const ingestLogLineRef = useRef(ingestLogLine);
   ingestLogLineRef.current = ingestLogLine;
 
-  // Desktop startup: auto-detect Client.txt and subscribe to its read-only events once.
+  // Subscribe before starting the watcher: startup emits the existing tail synchronously.
+  // Remember only a path the player explicitly started. A detected location is not consent.
   useEffect(() => {
     if (!isDesktop) return;
     let cancelled = false;
+    const request = watcherRequest.current;
     let unsub: (() => void) | null = null;
     void (async () => {
-      // Prefer user-saved log path while the file exists.
-      let watching = saved.clientLogPath ? (await startLogWatcher(saved.clientLogPath)).ok : false;
-      if (cancelled) return;
-      if (!watching) {
-        const detectedLog = await detectClientLogPath();
-        if (cancelled) return;
-        if (detectedLog) {
-          setClientLogPath(detectedLog);
-          watching = (await startLogWatcher(detectedLog)).ok;
-          if (cancelled) return;
+      const off = await subscribeLogEvents((line) => ingestLogLineRef.current(line, true));
+      if (cancelled) { off(); return; }
+      unsub = off;
+      let enabledPath = '';
+      try { enabledPath = localStorage.getItem('wl.logWatchPath.v1') ?? ''; } catch { /* session only */ }
+      if (watcherRequest.current !== request) return;
+      if (enabledPath && enabledPath === saved.clientLogPath) {
+        const result = await startLogWatcher(enabledPath);
+        if (cancelled || watcherRequest.current !== request) return;
+        if (result.ok) setLogWatchActive(true);
+        else pushToast('gold', '게임 기록 읽기 대기', '설정에서 Client.txt 위치를 확인하고 다시 시작하세요.');
+      } else if (!saved.clientLogPath) {
+        const detected = await detectClientLogPath();
+        if (detected && !cancelled && watcherRequest.current === request) {
+          setClientLogPath(current => current || detected);
         }
       }
-      if (watching) setLogWatchActive(true);
-      const off = await subscribeLogEvents((line) => ingestLogLineRef.current(line));
-      if (cancelled) off();
-      else unsub = off;
-    })();
+    })().catch(() => {
+      if (!cancelled) pushToast('gold', '게임 기록을 연결하지 못했습니다', '앱을 다시 열고 설정에서 확인하세요.');
+    });
     return () => {
       cancelled = true;
       unsub?.();
     };
-  }, [isDesktop, saved.clientLogPath]);
+  }, [isDesktop, saved.clientLogPath, pushToast]);
 
   // Death log CRUD & regex export
   const addDeathLog = useCallback(
@@ -986,24 +988,28 @@ export function useAppStore() {
   }, []);
 
   const saveOfficialBuildToDisk = useCallback(
-    async (fileName: string, guide: OfficialBuildGuide = officialBuildGuide) => {
+    async (fileName: string, guide: OfficialBuildGuide = officialBuildGuide, replace = false) => {
+      if (!fileName.trim() || /[\\/]/.test(fileName)) {
+        pushToast('crimson', '파일 이름을 확인하세요', '폴더 경로를 제외한 파일 이름만 입력하세요.');
+        return null;
+      }
       const json = serializeOfficialBuildJson(guide);
       const safeName = fileName.endsWith('.build') ? fileName : `${fileName}.build`;
       if (isDesktop) {
         if (!buildPlannerDir.trim()) {
           pushToast('crimson', 'BuildPlanner 폴더가 비어 있습니다', '상단 [설정]에서 PoE 2 BuildPlanner 폴더를 지정하세요.');
-          return;
+          return null;
         }
         const sep = buildPlannerDir.includes('\\') ? '\\' : '/';
         const fullPath = `${buildPlannerDir.replace(/[\\/]+$/, '')}${sep}${safeName}`;
-        const res = await writeBuildFile(fullPath, json);
+        const res = await writeBuildFile(fullPath, json, replace);
         if (res.ok) {
-          pushToast('jade', '.build 인게임 가이드 저장 완료', `${safeName} · 게임 내 빌드 플래너에 즉시 반영됩니다.`);
+          pushToast('jade', '게임용 가이드를 저장했습니다', `${res.path ?? fullPath} · 게임의 빌드 플래너에서 선택하세요.`);
           await refreshLocalBuildFiles();
-          return;
+          return res.path ?? fullPath;
         }
         pushToast('crimson', '저장 실패', res.error ?? '경로를 확인해 주세요.');
-        return;
+        return null;
       }
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1011,8 +1017,9 @@ export function useAppStore() {
       a.href = url;
       a.download = safeName;
       a.click();
-      URL.revokeObjectURL(url);
-      pushToast('jade', `${safeName} 다운로드 완료`, 'BuildPlanner 폴더에 넣으면 인게임에 자동 표시됩니다.');
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      pushToast('jade', `${safeName} 다운로드 요청`, '내려받은 파일을 BuildPlanner 폴더에 넣고 게임에서 선택하세요.');
+      return safeName;
     },
     [officialBuildGuide, isDesktop, buildPlannerDir, pushToast, refreshLocalBuildFiles],
   );
@@ -1025,6 +1032,9 @@ export function useAppStore() {
 
   const toggleLogWatcher = useCallback(async (pathOverride?: string): Promise<boolean> => {
     const cleanOverride = pathOverride?.trim();
+    watcherRequest.current++;
+    setReceivedLogZone('');
+    try { localStorage.removeItem('wl.logWatchPath.v1'); } catch { /* session only */ }
     if (logWatchActive && !cleanOverride) {
       await stopLogWatcher();
       setLogWatchActive(false);
@@ -1039,7 +1049,7 @@ export function useAppStore() {
       setClientLogPath(cleanOverride);
     }
     let res = targetPath ? await startLogWatcher(targetPath) : { ok: false, error: '' };
-    if (!res.ok && isDesktop) {
+    if (!targetPath && isDesktop) {
       const detected = await detectClientLogPath();
       if (detected) {
         targetPath = detected;
@@ -1049,7 +1059,8 @@ export function useAppStore() {
     }
     if (res.ok) {
       setLogWatchActive(true);
-      pushToast('jade', '게임 자동 연동 시작', targetPath);
+      try { localStorage.setItem('wl.logWatchPath.v1', targetPath); } catch { /* session only */ }
+      pushToast('jade', '게임 기록 읽기 시작', targetPath);
       return true;
     }
     pushToast('gold', '게임 자동 연동 안내', res.error || '상단 [설정]에서 게임 설치 경로를 확인해 주세요.');
@@ -1109,6 +1120,7 @@ export function useAppStore() {
     refreshLocalBuildFiles,
     localBuildFiles,
     logWatchActive,
+    receivedLogZone,
     toggleLogWatcher,
     hideoutSoundEnabled,
     setHideoutSoundEnabled,

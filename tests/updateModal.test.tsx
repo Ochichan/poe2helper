@@ -38,6 +38,13 @@ function controllerFixture(overrides: Partial<AppUpdaterController> = {}): AppUp
     progress: null,
     autoCheck: true,
     skippedVersion: null,
+    detectedInstallMode: null,
+    lastCheckedAt: null,
+    lastCheckSource: null,
+    lastFailureStage: null,
+    installAttemptId: null,
+    startupUpdateStatus: null,
+    modeSwitchRequired: false,
     hasVisibleUpdate: true,
     currentVersion: '1.0.3',
     openModal: () => {},
@@ -68,6 +75,7 @@ describe('UpdateModal UI', () => {
     expect(html).toContain('이 버전 건너뛰기');
     expect(html).toContain('GitHub에서 직접 받기');
     expect(html).toContain('앱 시작 시 자동 확인');
+    expect(html).toContain('진단 정보 복사');
     expect(html).toContain('<strong>SHA-256 검증</strong>');
     expect(html).not.toContain('<script>alert(1)</script>');
   });
@@ -124,5 +132,49 @@ describe('UpdateModal UI', () => {
     expect(html).toContain('설치형');
     expect(html).toContain('포터블');
     expect(html).toContain('SHA-256 무결성 검증에 실패');
+  });
+
+  it('blocks one-click mode transitions and shows the last check and failed stage truthfully', () => {
+    const html = renderToStaticMarkup(
+      <UpdateModal
+        updater={controllerFixture({
+          checkResult: baseResult({
+            installMode: 'windows_nsis',
+            assetName: 'Wraeclast-Ledger-windows-x64-setup.exe',
+          }),
+          detectedInstallMode: 'windows_portable',
+          modeSwitchRequired: true,
+          lastCheckedAt: Date.parse('2026-12-18T00:00:00Z'),
+          lastCheckSource: 'manual',
+          lastFailureStage: 'checking',
+        })}
+      />,
+    );
+    expect(html).toContain('다른 설치 방식으로 전환');
+    expect(html).toContain('마지막 수동 확인');
+    expect(html).toContain('실패 단계: 릴리스 확인');
+    expect(html).not.toContain('지금 업데이트 및 재시작');
+    expect(html).toContain('GitHub에서 직접 받기');
+  });
+
+  it('keeps persisted startup recovery visible after transient errors are cleared', () => {
+    const html = renderToStaticMarkup(
+      <UpdateModal
+        updater={controllerFixture({
+          checkError: null,
+          installError: null,
+          startupUpdateStatus: {
+            attemptId: 'win-123-456',
+            targetVersion: '1.0.4',
+            lastStage: 'failed',
+            errorCode: 'rollback_failed',
+            backupPending: true,
+          },
+        })}
+      />,
+    );
+    expect(html).toContain('이전 업데이트가 실패했습니다');
+    expect(html).toContain('rollback_failed');
+    expect(html).toContain('원본 실행 파일 백업');
   });
 });

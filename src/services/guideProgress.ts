@@ -37,12 +37,21 @@ export function readGuideProgress(): GuideProgress | null {
   }
 }
 
-export function saveGuideProgress(progress: GuideProgress): void {
-  if (typeof localStorage === 'undefined') return;
+export interface GuideProgressSaveResult {
+  ok: boolean;
+  error?: string;
+}
+
+export function saveGuideProgress(progress: GuideProgress): GuideProgressSaveResult {
+  if (typeof localStorage === 'undefined') return { ok: false, error: '이 환경에서는 가이드 진행 상태를 저장할 수 없습니다.' };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-  } catch {
-    // Ignore quota or storage restriction errors
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : '가이드 진행 상태 저장이 거부되었습니다.',
+    };
   }
 }
 

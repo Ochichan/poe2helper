@@ -16,6 +16,7 @@ import {
   removeNodeAndPruneOrphans,
 } from '../src/engine/pob2Engine';
 import type { Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../src/types/pob2';
+import { isCompleteBuildState } from '../src/engine/buildStateGuard';
 
 const DATA_DIR = path.resolve(process.cwd(), 'public', 'data');
 const tree: Pob2TreeData = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-tree.json'), 'utf8'));
@@ -263,6 +264,20 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     expect(decoded?.gear.weapon.socketedIds).toEqual(full.gear.weapon.socketedIds);
 
     expect(decodePob2BuildCode('INVALID_CODE_123')).toBeNull();
+  });
+
+  it('round-trips a source-faithful build with no skills without inventing a calculation setup', () => {
+    const empty = { ...createInitialPob2State(), skills: [], activeSkillSetupId: '' };
+    expect(isCompleteBuildState(empty)).toBe(true);
+    const decoded = decodePob2BuildCode(encodePob2BuildCode(empty));
+    expect(decoded).toMatchObject({ skills: [], activeSkillSetupId: '' });
+
+    const report = calculatePob2Build(tree, gems, socketables, empty);
+    expect(report.activeSetup).toBeNull();
+    expect(report.activeSkill).toBeNull();
+    expect(report.effectiveDps).toBe(0);
+
+    expect(isCompleteBuildState({ ...empty, activeSkillSetupId: 'invented-placeholder' })).toBe(false);
   });
 
   it('produces finite, consistent reports across all 9 classes x all 25 ascendancies and Attack skills', () => {

@@ -2,6 +2,7 @@ mod agent_control;
 mod ai_bridge;
 mod build_downloads;
 mod filter_downloads;
+mod planner;
 pub mod pob2_bridge;
 pub mod updater;
 
@@ -175,13 +176,30 @@ fn detect_client_log() -> Option<String> {
 
 /// Uses saved `preferred` folder if present; otherwise falls back to the Windows default (macOS returns `None` rather than guessing an uncreated path).
 #[tauri::command(async)]
-fn detect_build_planner_dir(preferred: Option<String>) -> Option<String> {
+fn detect_build_planner_dir(
+    #[allow(unused_variables)] app: AppHandle,
+    preferred: Option<String>,
+) -> Option<String> {
     if let Some(dir) = preferred.filter(|dir| !dir.trim().is_empty() && Path::new(dir).is_dir()) {
         return Some(dir);
     }
     let mut candidates = Vec::new();
     #[cfg(target_os = "windows")]
     {
+        if let Ok(docs) = app.path().document_dir() {
+            candidates.push(
+                docs.join("My Games")
+                    .join("Path of Exile 2")
+                    .join("BuildPlanner"),
+            );
+        }
+        for key in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+            if let Some(root) = std::env::var_os(key) {
+                candidates.push(
+                    PathBuf::from(root).join("Documents/My Games/Path of Exile 2/BuildPlanner"),
+                );
+            }
+        }
         if let Ok(profile) = std::env::var("USERPROFILE") {
             candidates.push(PathBuf::from(format!(
                 "{profile}\\Documents\\My Games\\Path of Exile 2\\BuildPlanner"
@@ -256,6 +274,7 @@ fn write_build_file(
     path: Option<String>,
     content: Option<String>,
     downloads: Option<Vec<build_downloads::GuideDownload>>,
+    replace: Option<bool>,
 ) -> Result<WrittenBuildFiles, String> {
     if let Some(files) = downloads {
         if path.is_some() || content.is_some() {
@@ -270,17 +289,8 @@ fn write_build_file(
     }
     let path = path.ok_or("Missing .build file path.")?;
     let content = content.ok_or("Missing .build file content.")?;
-    let target = PathBuf::from(&path);
-    if target.extension().and_then(|e| e.to_str()) != Some("build") {
-        return Err("Only official PoE 2 .build files may be written.".to_string());
-    }
-    serde_json::from_str::<serde_json::Value>(&content)
-        .map_err(|e| format!("Invalid .build JSON: {e}"))?;
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    fs::write(&target, content).map_err(|e| e.to_string())?;
-    Ok(WrittenBuildFiles::Planner(path))
+    planner::write_guide(Path::new(&path), content, replace.unwrap_or(false))
+        .map(|written| WrittenBuildFiles::Planner(written.to_string_lossy().into_owned()))
 }
 
 fn pick_existing_dir(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -400,9 +410,14 @@ fn start_log_watcher(
     path: String,
 ) -> Result<String, String> {
     let target = PathBuf::from(&path);
-    if !target.exists() || !target.is_file() {
+    if !target
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("Client.txt"))
+        || !target.is_file()
+    {
         return Err(format!("Client.txt 파일을 찾을 수 없습니다: {path}"));
     }
+    File::open(&target).map_err(|e| format!("게임 로그를 읽을 수 없습니다: {e}"))?;
 
     if let Ok(mut guard) = state.log_stop.lock() {
         if let Some(flag) = guard.take() {
@@ -1431,6 +1446,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             detect_client_log,
             detect_build_planner_dir,
+            planner::choose_build_planner_dir,
+            planner::open_build_planner_dir,
+            planner::build_planner_dir_exists,
             list_build_files,
             read_build_file,
             write_build_file,
@@ -1457,6 +1475,7 @@ pub fn run() {
             ai_bridge::ai_mcp_tool_reply,
             pob2_bridge::pob2_status,
             pob2_bridge::pob2_call,
+            updater::confirm_windows_update_started,
             updater::check_app_update,
             updater::download_and_install_update
         ])

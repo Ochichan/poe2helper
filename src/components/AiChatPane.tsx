@@ -26,6 +26,7 @@ import { isSurfaceRenderable } from '../ai/a2ui/processor';
 import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
 import { AiProposalCard } from './AiProposalDeck';
 import { readClipboard } from '../services/nativeBridge';
+import { useQuestionDraft } from '../store/aiDrafts';
 import type { AppStore } from '../store/useAppStore';
 import { isImeComposing } from '../utils/ime';
 import {
@@ -100,7 +101,7 @@ const PROVIDER_BADGE_KO: Record<AiProviderId, string> = {
 };
 
 export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatPaneProps) {
-  const [draft, setDraft] = useState('');
+  const [paste, setPaste] = useState<{ threadId: string; text: string } | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [customModelOpen, setCustomModelOpen] = useState(false);
   const [customModelDraft, setCustomModelDraft] = useState('');
@@ -110,6 +111,13 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
     () => store.aiThreads.find((t) => t.id === store.activeAiThreadId) ?? store.aiThreads[0],
     [store.aiThreads, store.activeAiThreadId],
   );
+  const threadId = activeThread?.id ?? store.activeAiThreadId;
+  const { draft, setDraft, drafts } = useQuestionDraft(threadId);
+  const pasteSeq = useRef(0);
+  useLayoutEffect(() => {
+    setPaste(null);
+    return () => { pasteSeq.current++; };
+  }, [threadId, drafts]);
   const messages = activeThread?.messages ?? [];
 
   const [readingHistory, setReadingHistory] = useState(false);
@@ -177,17 +185,22 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
   const handleSubmit = async () => {
     const trimmed = draft.trim();
     if (!trimmed || store.aiStreaming) return;
-    setDraft('');
-    await store.sendAiMessage(trimmed);
+    pasteSeq.current++;
+    setPaste(null);
+    await store.sendAiMessage(trimmed, { onAccepted: drafts.onAccepted(threadId) });
   };
 
   const handlePasteItemQuestion = async () => {
+    const seq = ++pasteSeq.current;
     const text = await readClipboard();
+    if (pasteSeq.current !== seq) return;
     if (!text || text.trim().length < 10) {
       store.pushToast('gold', '아이템 붙여넣기 안내', '인게임에서 Ctrl+C로 아이템을 복사한 뒤 다시 클릭하거나 직접 붙여넣으세요.');
       return;
     }
-    setDraft(`방금 복사한 아래 PoE 2 아이템을 내 현재 빌드와 비교해서 업그레이드인지 분석해 줘:\n\n${text.trim()}`);
+    const question = `방금 복사한 아래 PoE 2 아이템을 내 현재 빌드와 비교해서 업그레이드인지 분석해 줘:\n\n${text.trim()}`;
+    if (drafts.read(threadId)) setPaste({ threadId, text: question });
+    else setDraft(question);
   };
 
   const providerReady = (p: AiProviderId): boolean => {
@@ -499,7 +512,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           </div>
         ) : (
           <div className="ai-message-list">
-            {messages.map((msg) => {
+            {messages.map((msg, index) => {
               const isUser = msg.role === 'user';
               const tracesOpen = expandedTraces[msg.id] ?? false;
               return (
@@ -561,6 +574,13 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                     <div className="ai-msg-body">
                       {isUser ? <div className="ai-user-text">{msg.content}</div> : <AiMarkdown content={msg.content} />}
                     </div>
+                  )}
+
+                  {!isUser && (msg.status === 'error' || msg.status === 'cancelled') && messages[index - 1]?.role === 'user' && (
+                    <button type="button" className="btn btn-sm" disabled={store.aiStreaming}
+                      onClick={() => void store.sendAiMessage(messages[index - 1].content)}>
+                      <RefreshCw size={13}/> 이전 질문 다시 보내기
+                    </button>
                   )}
 
                   {!isUser && msg.starterSimulation && <StarterResults result={msg.starterSimulation} store={store} />}
@@ -626,6 +646,17 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           <button type="button" className="btn btn-sm ai-latest" onClick={scrollToLatest}>
             <ArrowDown size={13} />최신 대화
           </button>
+        )}
+        {paste && paste.threadId === threadId && (
+          <div role="group" aria-label="작성 중인 질문에 아이템 넣기" className="road-actions">
+            <strong>작성 중인 질문이 있어요.</strong>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+              setDraft(draft + '\n\n' + paste.text);
+              setPaste(null);
+            }}>현재 글에 추가</button>
+            <button type="button" className="btn btn-sm" onClick={() => { setDraft(paste.text); setPaste(null); }}>바꾸기</button>
+            <button type="button" className="btn btn-sm" onClick={() => setPaste(null)}>취소</button>
+          </div>
         )}
         <textarea
           className="ai-composer-input"

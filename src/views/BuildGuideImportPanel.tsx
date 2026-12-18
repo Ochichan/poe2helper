@@ -1,3 +1,5 @@
+import { useBuildTransfer } from './build/BuildTransfer';
+import { reviewBuild, useImportReview } from './build/ImportReview';
 import { resolveLaunchClassTree } from '../engine/launchTreeClassOverrides';
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { recommendedGuideSupports } from '../engine/guideRecommendations';
@@ -12,10 +14,8 @@ import {
 } from '../engine/guideImportEngine';
 import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import {
-  buildStateFromOfficialBuild,
   classifyDroppedOrPastedInput,
   extractGuideUrlHints,
-  needsRelease10BundleForOfficialBuild,
   needsRelease10BundleForText,
   parseOfficialBuildJsonTolerant,
   readDroppedTextFile,
@@ -133,6 +133,8 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const paste = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const universalImporter = useUniversalImporter(store);
+  const transfer = useBuildTransfer(store);
+  const { requestReview, reviewDialog } = useImportReview();
   useEffect(
     () => () => {
       request.current?.abort();
@@ -177,13 +179,13 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const hasRemoteServer = hasConfiguredSquadServer(store.serverUrl);
 
   function update(next: GuideProgress) {
-    setProgress(next);
-    try {
-      saveGuideProgress(next);
-      setStorageError(false);
-    } catch {
+    const saved = saveGuideProgress(next);
+    if (!saved.ok) {
       setStorageError(true);
+      return;
     }
+    setProgress(next);
+    setStorageError(false);
   }
 
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -230,6 +232,17 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   }
 
   function importText(fromUrl: boolean) {
+    if (!fromUrl) {
+      void run(
+        '본문 분석 중',
+        async () => {
+          const outcome = await universalImporter.runImport(draft);
+          if (!outcome.ok) throwOutcomeError(outcome);
+        },
+        true,
+      );
+      return;
+    }
     let treatAsUrl = fromUrl;
     if (fromUrl) {
       const classified = classifyDroppedOrPastedInput({ text: url });
@@ -256,7 +269,15 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         return;
       }
       if (classified.kind === 'guide_text') {
-        treatAsUrl = false;
+        void run(
+          '본문 분석 중',
+          async () => {
+            const outcome = await universalImporter.runImport(url);
+            if (!outcome.ok) throwOutcomeError(outcome);
+          },
+          true,
+        );
+        return;
       } else if (classified.kind === 'unknown') {
         setError('지원하지 않는 사이트 주소입니다. Mobalytics · Maxroll · poe.ninja · pobb.in · Rentry · 인벤 · 공식 포럼 링크를 넣거나 본문을 복사해 붙여넣어 주세요.');
         setErrorRequiresAuth(false);
@@ -351,6 +372,8 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         classified.kind === 'pob2_code_or_xml' ||
         classified.kind === 'loot_filter' ||
         classified.kind === 'official_character_json' ||
+        classified.kind === 'official_build' ||
+        classified.kind === 'guide_text' ||
         classified.kind === 'item_text' ||
         classified.kind === 'external_guide_url' ||
         classified.kind === 'maxroll_planner_url' ||
@@ -371,37 +394,10 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       }
       const tolerant = parseOfficialBuildJsonTolerant(text, file.name);
       if (tolerant) {
-        const targetVer = needsRelease10BundleForOfficialBuild(tolerant.guide) ? '1_0' : currentVersion;
-        const bundle =
-          guideBundle && guideBundle.tree.version === targetVer
-            ? guideBundle
-            : await loadFullPob2Bundle(targetVer);
-        if (signal.aborted) return;
-        const converted = buildStateFromOfficialBuild(tolerant.guide, bundle);
-        if (converted.isGuideOnly) {
-          if (store.isDemoDataActive) store.clearDemoData();
-          onEdit(tolerant.guide);
-          store.pushToast(
-            'jade',
-            `육성 가이드 .build 열기 완료 · ${tolerant.guide.name}`,
-            `${converted.intervalCount}개 레벨 구간 가이드를 편집기에 불러왔습니다.`,
-          );
-        } else {
-          if (!store.canCreateBuildInVault()) {
-            throw new Error(VAULT_FULL_ERROR);
-          }
-          if (store.isDemoDataActive) store.clearDemoData();
-          const slotId = store.createBlankBuildInVault(converted.state.buildName, converted.state);
-          if (!slotId) {
-            throw new Error(VAULT_FULL_ERROR);
-          }
-          onEdit(tolerant.guide);
-          store.pushToast(
-            'jade',
-            `.build 파일 바로 불러오기 완료 · ${tolerant.guide.name}`,
-            `패시브 ${converted.matchedPassives}개 · 스킬 ${converted.matchedSkills}개를 내 빌드에 적용했습니다.`,
-          );
-        }
+        delegatedRef.current = true;
+        const outcome = await universalImporter.runImport(text, file.name, { forceOfficialBuild: true });
+        delegatedRef.current = false;
+        if (!outcome.ok) throwOutcomeError(outcome);
         return;
       }
       if (ext === 'build') {
@@ -855,34 +851,40 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                 className="btn btn-primary"
                 disabled={!canOpenAsBuild}
                 title={!canOpenAsBuild ? '직업을 선택하고 스킬 젬이 있는 구간을 고르면 바로 열 수 있습니다.' : undefined}
-                onClick={() => {
+                onClick={async () => {
                   if (!stage || !guideBundle) return;
                   const state = workstationFromGuide(guide, stage.id, classId, guideBundle);
                   const output = asOfficial();
-                  if (state) {
-                    if (!store.canCreateBuildInVault()) {
-                      setError(VAULT_FULL_ERROR);
-                      setErrorRequiresAuth(false);
-                      return;
-                    }
-                    if (store.isDemoDataActive) store.clearDemoData();
-                    const withWs = urlHints?.weaponSet ? { ...state, activeWeaponSet: urlHints.weaponSet } : state;
-                    const slotId = store.createBlankBuildInVault(withWs.buildName, withWs);
-                    if (!slotId) {
-                      setError(VAULT_FULL_ERROR);
-                      setErrorRequiresAuth(false);
-                      return;
-                    }
-                    if (output) onEdit(output);
-                    store.setBuildSubTab('tree');
-                  } else if (output) {
-                    if (store.isDemoDataActive) store.clearDemoData();
-                    onEdit(output);
+                  if (!state) {
+                    setError('이 구간을 빌드로 변환하지 못했습니다. 다른 구간을 선택하세요.');
+                    return;
+                  }
+                  const withWs = urlHints?.weaponSet ? { ...state, activeWeaponSet: urlHints.weaponSet } : state;
+                  try {
+                    const draft = await reviewBuild('공략에서 선택한 구간', withWs,
+                      output ? ['현재 가이드 편집 내용도 이 공략으로 교체합니다.'] : [], guideBundle);
+                    requestReview(draft.review, () => {
+                      if (!store.canCreateBuildInVault()) {
+                        setError(VAULT_FULL_ERROR);
+                        setErrorRequiresAuth(false);
+                        return;
+                      }
+                      if (store.isDemoDataActive) store.clearDemoData();
+                      if (!store.createBlankBuildInVault(draft.state.buildName, draft.state)) {
+                        setError(VAULT_FULL_ERROR);
+                        setErrorRequiresAuth(false);
+                        return;
+                      }
+                      if (output) onEdit(output);
+                      store.setBuildSubTab('tree');
+                    });
+                  } catch {
+                    setError('공략 미리보기를 준비하지 못했습니다. 트리 버전을 확인하고 다시 시도하세요.');
                   }
                 }}
               >
                 <Sparkles size={13} />
-                내 빌드로 바로 열기
+                새 빌드로 열기
               </button>
               <button
                 type="button"
@@ -892,8 +894,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                 onClick={() => {
                   const output = asOfficial();
                   if (output) {
-                    onEdit(output);
-                    void store.saveOfficialBuildToDisk(safeKoreanFileName(guide.title, '.build'), output);
+                    transfer.open({ target: 'guide', name: safeKoreanFileName(guide.title, '.build'), guide: output });
                   }
                 }}
               >
@@ -909,6 +910,9 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
           </article>
         )}
       </div>
+      {universalImporter.reviewDialog}
+      {reviewDialog}
+      {transfer.dialog}
     </section>
   );
 }

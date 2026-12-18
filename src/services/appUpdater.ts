@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   checkAppUpdate,
+  confirmWindowsUpdateStarted,
   downloadAndInstallUpdate,
   isTauriRuntime,
   listenUpdateProgress,
@@ -8,6 +9,7 @@ import {
   type AppUpdateProgressEvent,
   type InstallUpdateResult,
   type UpdateInstallMode,
+  type WindowsUpdateStartupStatus,
 } from './nativeBridge';
 
 declare const __APP_VERSION__: string | undefined;
@@ -31,10 +33,16 @@ interface CachedCheckPayload {
   result: AppUpdateCheckResult;
 }
 
+interface CachedCheckStore {
+  schemaVersion: 2;
+  entries: Record<string, CachedCheckPayload>;
+}
+
 export interface UpdateCheckOutcome {
   result: AppUpdateCheckResult | null;
   suppressedBySkip: boolean;
   fromCache: boolean;
+  checkedAt?: number;
   error?: string;
 }
 
@@ -100,7 +108,21 @@ export function getCachedUpdateCheck(
   now: number = Date.now(),
   storage: StorageLike | null = defaultStorage(),
   expectedVersion: string = APP_VERSION,
+  preferredMode?: UpdateInstallMode,
 ): AppUpdateCheckResult | null {
+  return getCachedUpdateCheckPayload(now, storage, expectedVersion, preferredMode)?.result ?? null;
+}
+
+function cacheEntryKey(preferredMode?: UpdateInstallMode): string {
+  return preferredMode ? `selected:${preferredMode}` : 'detected';
+}
+
+function getCachedUpdateCheckPayload(
+  now: number,
+  storage: StorageLike | null,
+  expectedVersion: string,
+  preferredMode?: UpdateInstallMode,
+): CachedCheckPayload | null {
   if (!storage) return null;
   let raw: string | null = null;
   try {
@@ -110,7 +132,11 @@ export function getCachedUpdateCheck(
   }
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<CachedCheckPayload>;
+    const parsedRaw = JSON.parse(raw) as Partial<CachedCheckPayload & CachedCheckStore>;
+    const parsed = parsedRaw.schemaVersion === 2 && parsedRaw.entries
+      ? parsedRaw.entries[cacheEntryKey(preferredMode)]
+      : undefined;
+    if (!parsed) return null;
     if (
       typeof parsed.checkedAt !== 'number' ||
       !Number.isFinite(parsed.checkedAt) ||
@@ -132,7 +158,7 @@ export function getCachedUpdateCheck(
     if (parsed.result.updateAvailable && parsed.result.latestVersion === expectedVersion) {
       return null;
     }
-    return parsed.result;
+    return parsed as CachedCheckPayload;
   } catch {
     return null;
   }
@@ -143,11 +169,24 @@ export function saveCachedUpdateCheck(
   now: number = Date.now(),
   storage: StorageLike | null = defaultStorage(),
   appVersion: string = APP_VERSION,
+  preferredMode?: UpdateInstallMode,
 ): void {
   if (!storage) return;
   try {
     const payload: CachedCheckPayload = { checkedAt: now, appVersion, result };
-    storage.setItem(UPDATER_CACHE_KEY, JSON.stringify(payload));
+    let entries: Record<string, CachedCheckPayload> = {};
+    const existing = storage.getItem(UPDATER_CACHE_KEY);
+    if (existing) {
+      try {
+        const parsed = JSON.parse(existing) as Partial<CachedCheckStore>;
+        if (parsed.schemaVersion === 2 && parsed.entries) entries = parsed.entries;
+      } catch {
+        // Replace malformed or legacy storage with the v2 mode-isolated cache.
+      }
+    }
+    entries[cacheEntryKey(preferredMode)] = payload;
+    const store: CachedCheckStore = { schemaVersion: 2, entries };
+    storage.setItem(UPDATER_CACHE_KEY, JSON.stringify(store));
   } catch {
     // Ignore restricted/full storage
   }
@@ -173,7 +212,8 @@ export async function checkForUpdates(options: CheckForUpdatesOptions = {}): Pro
     if (!isDesktop || !getAutoCheckEnabled(storage)) {
       return { result: null, suppressedBySkip: false, fromCache: false };
     }
-    const cached = getCachedUpdateCheck(now, storage);
+    const cachedPayload = getCachedUpdateCheckPayload(now, storage, APP_VERSION);
+    const cached = cachedPayload?.result ?? null;
     const versionMatchesRuntime = options.checkFn ? true : cached?.currentVersion === APP_VERSION;
     if (cached && versionMatchesRuntime && (!options.preferredMode || cached.installMode === options.preferredMode)) {
       const skipped = getSkippedVersion(storage);
@@ -181,6 +221,7 @@ export async function checkForUpdates(options: CheckForUpdatesOptions = {}): Pro
         result: cached,
         suppressedBySkip: cached.updateAvailable && skipped === cached.latestVersion,
         fromCache: true,
+        checkedAt: cachedPayload?.checkedAt,
       };
     }
   } else if (!isDesktop) {
@@ -194,12 +235,13 @@ export async function checkForUpdates(options: CheckForUpdatesOptions = {}): Pro
 
   try {
     const result = await checkFn(options.preferredMode);
-    saveCachedUpdateCheck(result, now, storage);
+    saveCachedUpdateCheck(result, now, storage, APP_VERSION, options.preferredMode);
     const skipped = getSkippedVersion(storage);
     return {
       result,
       suppressedBySkip: !manual && result.updateAvailable && skipped === result.latestVersion,
       fromCache: false,
+      checkedAt: now,
     };
   } catch (err) {
     return {
@@ -237,6 +279,54 @@ export function installModeLabelKo(mode: UpdateInstallMode): string {
   }
 }
 
+export type UpdateCheckSource = 'automatic' | 'manual';
+export type UpdateFailureStage = 'checking' | 'downloading' | 'verifying' | 'installing';
+
+function diagnosticErrorCode(error: string | null): string {
+  if (!error) return 'none';
+  const lower = error.toLowerCase();
+  if (lower.includes('sha-256') || lower.includes('sha256')) return 'integrity_check_failed';
+  if (lower.includes('http 403') || lower.includes('요청 제한')) return 'github_rate_limited';
+  if (lower.includes('네트워크') || lower.includes('offline') || lower.includes('fetch')) return 'network_failed';
+  if (lower.includes('종료') && lower.includes('시간')) return 'process_exit_timeout';
+  if (lower.includes('권한') || lower.includes('쓰기')) return 'target_not_writable';
+  if (lower.includes('설치 방식') || lower.includes('파일') && lower.includes('일치')) return 'target_mismatch';
+  return 'update_failed';
+}
+
+export function formatUpdateDiagnostics(updater: Pick<
+  AppUpdaterController,
+  | 'currentVersion'
+  | 'checkResult'
+  | 'detectedInstallMode'
+  | 'lastCheckedAt'
+  | 'lastCheckSource'
+  | 'lastFailureStage'
+  | 'checkError'
+  | 'installError'
+  | 'installAttemptId'
+  | 'startupUpdateStatus'
+>): string {
+  const targetVersion = updater.startupUpdateStatus?.targetVersion
+    ?? updater.checkResult?.latestVersion
+    ?? 'unknown';
+  const selectedMode = updater.checkResult?.installMode ?? 'unknown';
+  const errorCode = updater.startupUpdateStatus?.errorCode
+    ?? diagnosticErrorCode(updater.installError ?? updater.checkError);
+  return [
+    'Wraeclast Ledger updater diagnostic v1',
+    `attemptId=${updater.startupUpdateStatus?.attemptId ?? updater.installAttemptId ?? 'none'}`,
+    `currentVersion=${updater.currentVersion}`,
+    `targetVersion=${targetVersion}`,
+    `detectedMode=${updater.detectedInstallMode ?? 'unknown'}`,
+    `selectedMode=${selectedMode}`,
+    `lastCheck=${updater.lastCheckedAt ? new Date(updater.lastCheckedAt).toISOString() : 'never'}`,
+    `checkSource=${updater.lastCheckSource ?? 'none'}`,
+    `lastStage=${updater.lastFailureStage ?? 'none'}`,
+    `errorCode=${errorCode}`,
+  ].join('\n');
+}
+
 export interface AppUpdaterController {
   modalOpen: boolean;
   checking: boolean;
@@ -249,6 +339,13 @@ export interface AppUpdaterController {
   progress: AppUpdateProgressEvent | null;
   autoCheck: boolean;
   skippedVersion: string | null;
+  detectedInstallMode: UpdateInstallMode | null;
+  lastCheckedAt: number | null;
+  lastCheckSource: UpdateCheckSource | null;
+  lastFailureStage: UpdateFailureStage | null;
+  installAttemptId: string | null;
+  startupUpdateStatus: WindowsUpdateStartupStatus | null;
+  modeSwitchRequired: boolean;
   hasVisibleUpdate: boolean;
   currentVersion: string;
   openModal: (triggerCheckIfEmpty?: boolean) => void;
@@ -272,38 +369,86 @@ export function useAppUpdater(): AppUpdaterController {
   const [progress, setProgress] = useState<AppUpdateProgressEvent | null>(null);
   const [autoCheck, setAutoCheckState] = useState<boolean>(() => getAutoCheckEnabled());
   const [skippedVersion, setSkippedVersionState] = useState<string | null>(() => getSkippedVersion());
+  const [detectedInstallMode, setDetectedInstallMode] = useState<UpdateInstallMode | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
+  const [lastCheckSource, setLastCheckSource] = useState<UpdateCheckSource | null>(null);
+  const [lastFailureStage, setLastFailureStage] = useState<UpdateFailureStage | null>(null);
+  const [installAttemptId, setInstallAttemptId] = useState<string | null>(null);
+  const [startupUpdateStatus, setStartupUpdateStatus] = useState<WindowsUpdateStartupStatus | null>(null);
   const checkSeqRef = useRef(0);
+  const installStageRef = useRef<UpdateFailureStage>('downloading');
 
   useEffect(() => {
     let active = true;
     if (!isTauriRuntime()) return;
+    let confirmTimer: ReturnType<typeof setTimeout> | null = null;
+    const confirmStartup = (retries: number) => {
+      void confirmWindowsUpdateStarted().then((status) => {
+        if (!active || !status) return;
+        setStartupUpdateStatus(status);
+        setInstallAttemptId(status.attemptId);
+        if (status.lastStage === 'relaunch_started' && retries > 0) {
+          confirmTimer = setTimeout(() => confirmStartup(retries - 1), 6_500);
+          return;
+        }
+        if (status.lastStage === 'failed') {
+          setLastFailureStage('installing');
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setInstallError(err instanceof Error ? err.message : String(err));
+        setLastFailureStage('installing');
+      });
+    };
+    confirmStartup(1);
     const seq = checkSeqRef.current;
     void checkForUpdates({ manual: false }).then((outcome) => {
       if (!active || checkSeqRef.current !== seq) return;
       if (outcome.result) {
         setCheckResult(outcome.result);
+        setDetectedInstallMode(outcome.result.installMode);
         setSuppressedBySkip(outcome.suppressedBySkip);
+        setLastCheckedAt(outcome.checkedAt ?? Date.now());
+        setLastCheckSource('automatic');
+        setCheckError(null);
+      } else if (outcome.error) {
+        setCheckResult(null);
+        setCheckError(outcome.error);
+        setLastCheckSource('automatic');
+        setLastFailureStage('checking');
       }
     });
     return () => {
       active = false;
+      if (confirmTimer) clearTimeout(confirmTimer);
     };
   }, []);
 
   const runManualCheck = useCallback(async (preferredMode?: UpdateInstallMode) => {
     const seq = ++checkSeqRef.current;
     setChecking(true);
+    setCheckResult(null);
     setCheckError(null);
     setInstallError(null);
+    setInstallResult(null);
+    setProgress(null);
+    setInstallAttemptId(null);
+    setLastFailureStage(null);
     const outcome = await checkForUpdates({ manual: true, preferredMode });
     if (checkSeqRef.current !== seq) return;
     setChecking(false);
     if (outcome.result) {
       setCheckResult(outcome.result);
+      if (!preferredMode) setDetectedInstallMode(outcome.result.installMode);
       setSuppressedBySkip(false);
+      setLastCheckedAt(outcome.checkedAt ?? Date.now());
+      setLastCheckSource('manual');
     }
     if (outcome.error) {
       setCheckError(outcome.error);
+      setLastCheckSource('manual');
+      setLastFailureStage('checking');
     }
   }, []);
 
@@ -327,7 +472,20 @@ export function useAppUpdater(): AppUpdaterController {
     if (!checkResult || !checkResult.canAutoInstall || !checkResult.assetName || !checkResult.assetUrl || !checkResult.expectedSha256) {
       return;
     }
+    const windowsModeSwitch = Boolean(
+      detectedInstallMode &&
+      (detectedInstallMode === 'windows_nsis' || detectedInstallMode === 'windows_portable') &&
+      (checkResult.installMode === 'windows_nsis' || checkResult.installMode === 'windows_portable') &&
+      detectedInstallMode !== checkResult.installMode,
+    );
+    if (windowsModeSwitch) {
+      setInstallError('실행 중인 Windows 설치 방식과 선택한 파일이 다릅니다. GitHub 릴리스에서 직접 전환해 주세요.');
+      setLastFailureStage('installing');
+      return;
+    }
     setInstalling(true);
+    setStartupUpdateStatus(null);
+    installStageRef.current = 'downloading';
     setInstallError(null);
     setInstallResult(null);
     setProgress({
@@ -342,6 +500,7 @@ export function useAppUpdater(): AppUpdaterController {
     try {
       unlisten = await listenUpdateProgress((evt) => {
         setProgress(evt);
+        if (evt.stage !== 'error') installStageRef.current = evt.stage;
       });
       const res = await downloadAndInstallUpdate({
         version: checkResult.latestVersion,
@@ -352,13 +511,24 @@ export function useAppUpdater(): AppUpdaterController {
       });
       clearCachedUpdateCheck();
       setInstallResult(res);
+      setInstallAttemptId((res as InstallUpdateResult & { attemptId?: string }).attemptId ?? null);
+      setLastFailureStage(null);
     } catch (err) {
-      setInstallError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setInstallError(message);
+      setLastFailureStage(installStageRef.current);
+      setProgress((current) => ({
+        stage: 'error',
+        downloadedBytes: current?.downloadedBytes ?? 0,
+        totalBytes: current?.totalBytes ?? null,
+        percent: current?.percent ?? 0,
+        messageKo: message,
+      }));
     } finally {
       if (unlisten) unlisten();
       setInstalling(false);
     }
-  }, [checkResult]);
+  }, [checkResult, detectedInstallMode]);
 
   const skipCurrentUpdate = useCallback(() => {
     if (!checkResult) return;
@@ -386,6 +556,13 @@ export function useAppUpdater(): AppUpdaterController {
     checkResult?.currentVersion && checkResult.currentVersion === APP_VERSION
       ? checkResult.currentVersion
       : APP_VERSION;
+  const modeSwitchRequired = Boolean(
+    detectedInstallMode &&
+    checkResult &&
+    (detectedInstallMode === 'windows_nsis' || detectedInstallMode === 'windows_portable') &&
+    (checkResult.installMode === 'windows_nsis' || checkResult.installMode === 'windows_portable') &&
+    detectedInstallMode !== checkResult.installMode,
+  );
 
   return {
     modalOpen,
@@ -399,6 +576,13 @@ export function useAppUpdater(): AppUpdaterController {
     progress,
     autoCheck,
     skippedVersion,
+    detectedInstallMode,
+    lastCheckedAt,
+    lastCheckSource,
+    lastFailureStage,
+    installAttemptId,
+    startupUpdateStatus,
+    modeSwitchRequired,
     hasVisibleUpdate,
     currentVersion,
     openModal,

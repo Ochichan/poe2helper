@@ -8,10 +8,13 @@ import {
   extractGuideUrlHints,
   parseMaxrollPlannerJson,
   parseOfficialBuildJsonTolerant,
+  resolveOfficialBuildTreeVersion,
   safeKoreanFileName,
 } from '../src/engine/universalImport';
+import { isEmptyGearSlot } from '../src/engine/pobItemText';
 import { extractEmbeddedBuildLinks, parseBuildGuide } from '../src/engine/guideImportEngine';
 import { classifyAppraisalVerdict } from '../src/components/TradeAppraisalWorkbench';
+import { formatBatchImportSummary } from '../src/components/UniversalImportModal';
 import { normalizeComboFromEvent } from '../src/services/appShortcutManager';
 import { isAllowedExternalUrl, isAllowedPoe2SiteUrl } from '../src/services/aiBridge';
 import { normalizeDirectRawBuildUrl } from '../src/services/buildUrlImport';
@@ -321,6 +324,41 @@ Spark - Arcane Tempo
     expect(converted.state.skills.some((s) => s.activeSkillId === 'SparkPlayer')).toBe(false);
     expect(converted.state.gear.weapon.baseType).toBe('');
     expect(converted.state.notes).toContain('1~2막');
+  });
+
+  it('keeps passive-only .build imports source-faithful without demo skills, gear, or title-based patch guessing', () => {
+    for (const ascendancy of ['Sorceress1', 'Ranger1']) {
+      const parsed = parseOfficialBuildJsonTolerant(JSON.stringify({
+        name: '1.0 Just a passive',
+        version: '1.0',
+        ascendancy,
+        passives: ['lightning14'],
+      }))!;
+      const resolution = resolveOfficialBuildTreeVersion(parsed.guide, '0_5');
+      expect(resolution).toMatchObject({ version: '0_5', ambiguous: true });
+
+      const converted = buildStateFromOfficialBuild(parsed.guide, bundle);
+      expect(converted.state.skills).toEqual([]);
+      expect(converted.state.activeSkillSetupId).toBe('');
+      expect(Object.values(converted.state.gear).every(isEmptyGearSlot)).toBe(true);
+      expect(converted.matchedSkills).toBe(0);
+      expect(converted.matchedUniques).toBe(0);
+
+      const skeleton = buildStateFromOfficialBuild(parsed.guide, null).state;
+      expect(skeleton.allocatedNodeIds).toEqual([]);
+      expect(skeleton.skills).toEqual([]);
+      expect(Object.values(skeleton.gear).every(isEmptyGearSlot)).toBe(true);
+    }
+  });
+
+  it('reports every successful, failed, and unprocessed batch file by name', () => {
+    expect(formatBatchImportSummary(
+      ['one.build', 'two.wlp2'],
+      [{ name: 'broken.json', error: '공식 캐릭터 JSON은 4MB 이하' }],
+      ['later.xml'],
+    )).toBe(
+      '2개 성공 · 1개 실패 · 1개 미처리 · 성공 목록: one.build, two.wlp2 · 실패 목록: broken.json — 공식 캐릭터 JSON은 4MB 이하 · 미처리 목록: later.xml',
+    );
   });
 
   it('returns pending_price verdict instead of premature salvage when no price lookup has run', () => {

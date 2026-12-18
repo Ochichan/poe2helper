@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, BookmarkPlus, Check, Copy, Filter, RotateCcw, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, BookmarkPlus, Check, CircleHelp, Copy, Filter, RotateCcw, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { REGEX_CATALOG_META, REGEX_OPTIONS, STARTER_REGEX_PRESETS, type RegexMode } from '../data/regexData';
 import { buildPoe2Regex, formatImportedCustomToken, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
 import { compressOptionTokens, importExternalRegex, splitTopLevelPipes } from '../engine/regexCompressor';
@@ -9,6 +9,12 @@ import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { OfficialLaunchFilterPanel } from '../components/OfficialLaunchFilterPanel';
 import { hasPendingFilterImport, IMPORTED_FILTER_EVENT } from '../components/UniversalImportModal';
+import {
+  consumeRequestedRegexWorkspace,
+  REGEX_WORKSPACE_EVENT,
+  requestOnboardingHelp,
+  type RegexWorkspace,
+} from '../components/onboardingGuides';
 
 interface RegexViewProps {
   store: AppStore;
@@ -25,9 +31,10 @@ const MODE_LABELS: Record<RegexMode, string> = {
 const MODE_ORDER: RegexMode[] = ['waystone', 'vendor', 'tablet', 'relic', 'stash'];
 
 export function RegexView({ store }: RegexViewProps) {
-  const [workspaceTab, setWorkspaceTab] = useState<'search' | 'filter'>(() =>
-    hasPendingFilterImport() ? 'filter' : 'search',
-  );
+  const [workspaceTab, setWorkspaceTab] = useState<RegexWorkspace>(() => {
+    if (hasPendingFilterImport()) return 'filter';
+    return consumeRequestedRegexWorkspace() ?? 'search';
+  });
   const [mode, setMode] = useState<RegexMode>('waystone');
   const [clientLang, setClientLang] = useState<'ko' | 'en'>('ko');
   const [compact, setCompact] = useState<boolean>(false);
@@ -47,8 +54,19 @@ export function RegexView({ store }: RegexViewProps) {
 
   useEffect(() => {
     const onImportedFilter = () => setWorkspaceTab('filter');
+    const onRequestedWorkspace = (event: Event) => {
+      const requested = (event as CustomEvent<{ workspace?: RegexWorkspace }>).detail?.workspace;
+      if (requested === 'filter' || requested === 'search') {
+        consumeRequestedRegexWorkspace();
+        setWorkspaceTab(requested);
+      }
+    };
     window.addEventListener(IMPORTED_FILTER_EVENT, onImportedFilter);
-    return () => window.removeEventListener(IMPORTED_FILTER_EVENT, onImportedFilter);
+    window.addEventListener(REGEX_WORKSPACE_EVENT, onRequestedWorkspace);
+    return () => {
+      window.removeEventListener(IMPORTED_FILTER_EVENT, onImportedFilter);
+      window.removeEventListener(REGEX_WORKSPACE_EVENT, onRequestedWorkspace);
+    };
   }, []);
 
   const result = useMemo(
@@ -362,6 +380,37 @@ export function RegexView({ store }: RegexViewProps) {
           </button>
         </div>
       </nav>
+
+      <section className={`regex-purpose-guide is-${workspaceTab}`} aria-label="현재 도구의 용도">
+        <div>
+          {workspaceTab === 'filter' ? <Filter size={17} aria-hidden="true" /> : <Search size={17} aria-hidden="true" />}
+          <span>
+            <strong>{workspaceTab === 'filter' ? '바닥 아이템 표시를 바꾸는 파일' : '지금 연 상점 · 창고에서 찾는 한 줄'}</strong>
+            <small>
+              {workspaceTab === 'filter'
+                ? '.filter를 설치한 뒤 게임 설정에서 직접 선택합니다. 창고 검색창에는 붙여넣지 않습니다.'
+                : '복사한 검색어를 게임의 Ctrl+F 검색창에 직접 붙여넣습니다. 바닥 아이템 표시는 바뀌지 않습니다.'}
+            </small>
+          </span>
+        </div>
+        <div>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => requestOnboardingHelp(workspaceTab)}
+          >
+            <CircleHelp size={13} /> 처음부터 따라 하기
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setWorkspaceTab(workspaceTab === 'filter' ? 'search' : 'filter')}
+          >
+            {workspaceTab === 'filter' ? <Search size={13} /> : <Filter size={13} />}
+            {workspaceTab === 'filter' ? '창고 검색어로 전환' : '바닥 필터로 전환'}
+          </button>
+        </div>
+      </section>
 
       {workspaceTab === 'filter' ? (
         <OfficialLaunchFilterPanel

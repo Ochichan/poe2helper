@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useAgentControl } from './agent/useAgentControl';
 import { CraftWorkbenchProvider } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
+import { createDrafts, DraftContext } from './store/aiDrafts';
 import { useAppStore } from './store/useAppStore';
 import {
   APP_SHORTCUTS_CHANGED_EVENT,
@@ -41,6 +42,11 @@ export function App() {
 
 function Workspace() {
   const store = useAppStore();
+  const account = store.squadUser ? JSON.stringify([store.serverUrl, store.squadUser.id]) : '';
+  const drafts = useMemo(createDrafts, [account]);
+  useEffect(() => {
+    drafts.retain(store.aiThreads.map((thread) => thread.id));
+  }, [drafts, store.aiThreads]);
   // Lives here and not in the shell, so the CLI keeps working while the mini overlay is shown.
   const agent = useAgentControl(store);
   const [jumpNode, setJumpNode] = useState<{ id: string; nonce: number } | null>(null);
@@ -122,23 +128,25 @@ function Workspace() {
   }
 
   return (
-    <AppShell
-      store={store}
-      agent={agent}
-      onJumpToTreeNode={handleJumpToTreeNode}
-    >
-      <Suspense fallback={<ViewLoadingFallback />}>
-        {store.activeView === 'shop' && <ShopView key={store.selectedLeague} store={store} />}
-        {store.activeView === 'command' && <CommandView store={store} />}
-        {store.activeView === 'build' && <BuildView store={store} jumpNode={jumpNode} />}
-        {store.activeView === 'ai' && <AiCoachView store={store} onJumpToTreeNode={handleJumpToTreeNode} />}
-        {store.activeView === 'reforge' && <ReforgeView store={store} />}
-        {store.activeView === 'campaign' && <CampaignView store={store} />}
-        {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}
-        {store.activeView === 'regex' && <RegexView store={store} />}
-        {store.activeView === 'squad' && <SquadView store={store} initialSubTab="hub" />}
-      </Suspense>
-    </AppShell>
+    <DraftContext.Provider value={drafts}>
+      <AppShell
+        store={store}
+        agent={agent}
+        onJumpToTreeNode={handleJumpToTreeNode}
+      >
+        <Suspense fallback={<ViewLoadingFallback />}>
+          {store.activeView === 'shop' && <ShopView key={store.selectedLeague} store={store} />}
+          {store.activeView === 'command' && <CommandView store={store} />}
+          {store.activeView === 'build' && <BuildView store={store} jumpNode={jumpNode} />}
+          {store.activeView === 'ai' && <AiCoachView store={store} onJumpToTreeNode={handleJumpToTreeNode} />}
+          {store.activeView === 'reforge' && <ReforgeView store={store} />}
+          {store.activeView === 'campaign' && <CampaignView store={store} />}
+          {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}
+          {store.activeView === 'regex' && <RegexView store={store} />}
+          {store.activeView === 'squad' && <SquadView store={store} initialSubTab="hub" />}
+        </Suspense>
+      </AppShell>
+    </DraftContext.Provider>
   );
 }
 

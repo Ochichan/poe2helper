@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
 pub(crate) struct GuideDownload {
-    name: String,
-    content: String,
+    pub(crate) name: String,
+    pub(crate) content: String,
 }
 
-fn file_stem(name: &str) -> Result<&str, String> {
+pub(crate) fn file_stem(name: &str) -> Result<&str, String> {
     let stem = name.strip_suffix(".build").unwrap_or(name);
     let device = stem
         .split('.')

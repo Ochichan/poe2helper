@@ -1,0 +1,51 @@
+{
+  "browser": "160.0.8195.19",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "externalNetwork": false,
+  "steps": [
+    {
+      "name": "keyboard",
+      "zoom": 1,
+      "actions": 6
+    },
+    {
+      "name": "keyboard",
+      "zoom": 1.5,
+      "actions": 6
+    },
+    {
+      "name": "Three first-run destinations"
+    },
+    {
+      "name": "WLP2 cancel, accept, reload and re-export",
+      "bytes": 10424
+    },
+    {
+      "name": "Party warnings and save"
+    },
+    {
+      "name": "Goal ranking"
+    },
+    {
+      "name": "100-character adoption",
+      "skillPct": 65
+    },
+    {
+      "name": "Three filter exports",
+      "lengths": [
+        9066,
+        9069,
+        8751
+      ]
+    },
+    {
+      "name": "Manual map, bulk loot and JSON",
+      "estimatedEx": 28,
+      "realizedEx": 20
+    }
+  ],
+  "errors": []
+}

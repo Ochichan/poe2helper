@@ -249,7 +249,31 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
       .slice(0, 120);
   }, [bundle, supportFilterMode, dpsSupportTotalCount, supportSearch]);
 
-  if (!bundle || !report || !activeSetup || !skillsSummary) return null;
+  if (!bundle || !report || !skillsSummary) return null;
+  if (!activeSetup) {
+    return (
+      <section className="panel" aria-label="스킬 그룹 없음" data-testid="empty-imported-skills">
+        <div className="panel-header">
+          <h2 className="panel-title">스킬 그룹 (0개)</h2>
+        </div>
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            원본에 구조화된 스킬이 없어 임시 스킬을 계산에 넣지 않았습니다. 가이드의 스킬 안내는 메모에서 확인하거나 직접 추가하세요.
+          </p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => store.addPob2SkillSetup('SparkPlayer')}>
+              <Plus size={12} />
+              스킬 그룹 추가
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => store.addPob2SkillSetup('WindDancerPlayer')}>
+              <Plus size={12} />
+              정신력 버프 추가
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const activeRow = skillsSummary.rows.find((r) => r.setupId === activeSetup.id);
   const disabledSet = new Set(activeSetup.disabledSupportIndices ?? []);

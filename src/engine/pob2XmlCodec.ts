@@ -860,25 +860,14 @@ export function exportPob2Xml(state: Pob2BuildState, bundle?: LoadedPob2Bundle |
 }
 
 async function compressZlib(bytes: Uint8Array): Promise<Uint8Array> {
-  const cs = new CompressionStream('deflate');
-  const writer = cs.writable.getWriter();
-  await writer.write(bytes as BufferSource);
-  await writer.close();
-  const chunks: Uint8Array[] = [];
-  const reader = cs.readable.getReader();
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (value) chunks.push(value);
-  }
-  const total = chunks.reduce((sum, c) => sum + c.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.length;
-  }
-  return out;
+  // Chromium may pause writes until a reader is attached. Drain concurrently.
+  const stream = new CompressionStream('deflate');
+  const writer = stream.writable.getWriter();
+  const [compressed] = await Promise.all([
+    new Response(stream.readable).arrayBuffer(),
+    writer.write(bytes as BufferSource).then(() => writer.close()),
+  ]);
+  return new Uint8Array(compressed);
 }
 
 async function decompressZlib(bytes: Uint8Array): Promise<Uint8Array> {

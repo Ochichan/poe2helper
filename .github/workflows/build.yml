@@ -80,6 +80,16 @@ jobs:
       - name: Build Tauri v2 app and NSIS installer
         run: npx tauri build --bundles nsis
 
+      - name: Exercise Windows updater recovery
+        if: github.event_name == 'pull_request'
+        working-directory: src-tauri
+        run: cargo test -p poe2helper --lib updater::tests
+
+      - name: Exercise Windows planner safeguards
+        if: github.event_name == 'pull_request'
+        working-directory: src-tauri
+        run: cargo test -p poe2helper --lib planner::tests
+
       # The shipped Windows binary embeds a LuaJIT VM. Boot it and compare its numbers with the golden fixtures.
       - name: Test the embedded PoB2 engine
         working-directory: src-tauri
@@ -114,6 +124,15 @@ jobs:
           if (-not (Test-Path $cli)) { throw "Compiled CLI not found at $cli" }
           Copy-Item $cli "$out/wl.exe"
           Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Confirm startup of the packaged Windows apps
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        working-directory: src-tauri
+        env:
+          WL_PR_ASSETS: ${{ github.workspace }}/release-assets
+          WL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: cargo test -p poe2helper --lib updater::tests::built_windows_apps_confirm_startup -- --ignored --exact --nocapture
 
       - name: Check Windows SignPath code signing configuration
         id: win_sign

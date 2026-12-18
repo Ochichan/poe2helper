@@ -1304,9 +1304,7 @@ export function parseOfficialBuildJsonTolerant(
 
 /** Returns true when an imported `.build` targets 1.0 launch classes/data so the 1.0 tree bundle is loaded. */
 export function needsRelease10BundleForOfficialBuild(guide: OfficialBuildGuide): boolean {
-  const joined = `${guide.version ?? ''} ${guide.class ?? ''} ${guide.ascendancy ?? ''}`;
-  if (/\b1\.0\b/.test(joined)) return true;
-  return needsRelease10BundleForText(joined);
+  return !resolveOfficialBuildTreeVersion(guide, '0_5').ambiguous;
 }
 
 const INVENTORY_TO_GEAR_SLOT: Record<string, GearSlotId> = {
@@ -1367,6 +1365,31 @@ export interface OfficialBuildToStateResult {
   warnings: string[];
 }
 
+export interface OfficialBuildTreeResolution {
+  version: '0_5' | '1_0';
+  ambiguous: boolean;
+  reasonKo: string;
+}
+
+/**
+ * Resolve the game tree independently from the `.build` schema version and title.
+ * `version: "1"`/`"1.0"` is used by the file format too, so it is not patch evidence.
+ */
+export function resolveOfficialBuildTreeVersion(
+  guide: OfficialBuildGuide,
+  fallback: '0_5' | '1_0',
+): OfficialBuildTreeResolution {
+  const identity = [guide.class, guide.ascendancy].filter(Boolean).join(' ');
+  if (needsRelease10BundleForText(identity)) {
+    return { version: '1_0', ambiguous: false, reasonKo: '직업·전직이 1.0 트리에만 있어 1.0을 사용합니다.' };
+  }
+  return {
+    version: fallback,
+    ambiguous: true,
+    reasonKo: `파일 형식 버전과 게임 패치를 구별할 근거가 없어 현재 트리 ${fallback.replace('_', '.')}을 사용합니다. 적용 전에 패시브 누락 수를 확인하세요.`,
+  };
+}
+
 /**
  * Converts an official or third-party `.build` file directly into an active,
  * editable `Pob2BuildState` so players can inspect passives, skills, gear, and DPS immediately.
@@ -1379,8 +1402,20 @@ export function buildStateFromOfficialBuild(
   const warnings: string[] = [];
 
   if (!bundle) {
+    const gear = Object.fromEntries(
+      Object.values(base.gear).map((slot) => [slot.slotId, emptyGearSlot(slot.slotId, slot.runeSlotKeys)]),
+    ) as Pob2BuildState['gear'];
     return {
-      state: { ...base, buildName: guide.name || base.buildName, notes: guide.description ?? '' },
+      state: {
+        ...base,
+        buildName: guide.name || '가져온 빌드',
+        allocatedNodeIds: [],
+        weaponSetNodes: { set1: [], set2: [] },
+        gear,
+        skills: [],
+        activeSkillSetupId: '',
+        notes: guide.description ?? '',
+      },
       matchedPassives: 0,
       matchedSkills: 0,
       matchedUniques: 0,
@@ -1555,34 +1590,32 @@ export function buildStateFromOfficialBuild(
     (guide.skills?.length ?? 0) === 0 &&
     (guide.level_intervals?.length ?? 0) > 0;
 
-  // Prepare gear: clear sample Sorceress gear whenever the .build specifies inventory slots OR is a different class/guide-only file.
-  const gear = { ...base.gear };
+  // Imported state must contain source-backed equipment only. Startup/demo gear is never import data.
+  const gear = Object.fromEntries(
+    Object.values(base.gear).map((slot) => [slot.slotId, emptyGearSlot(slot.slotId, slot.runeSlotKeys)]),
+  ) as Pob2BuildState['gear'];
   let matchedUniques = 0;
-  if ((guide.inventory_slots?.length ?? 0) > 0 || isGuideOnly || cls.id !== base.classId) {
-    for (const slot of Object.values(gear)) {
-      gear[slot.slotId] = emptyGearSlot(slot.slotId, slot.runeSlotKeys);
+  for (const inv of guide.inventory_slots ?? []) {
+    const targetSlot = INVENTORY_TO_GEAR_SLOT[inv.inventory_id.toLowerCase().replace(/[\s_-]+/g, '')];
+    if (!targetSlot) continue;
+    if (inv.unique_name) {
+      const needle = fold(inv.unique_name);
+      const uniq = POE2_UNIQUE_ITEMS.find(
+        (u) => fold(u.nameEn) === needle || fold(u.nameKo) === needle,
+      );
+      if (uniq) {
+        gear[targetSlot] = equipUniqueToSlot(uniq, targetSlot);
+        matchedUniques++;
+        continue;
+      }
     }
-    for (const inv of guide.inventory_slots ?? []) {
-      const targetSlot = INVENTORY_TO_GEAR_SLOT[inv.inventory_id.toLowerCase().replace(/[\s_-]+/g, '')];
-      if (!targetSlot) continue;
-      if (inv.unique_name) {
-        const needle = fold(inv.unique_name);
-        const uniq = POE2_UNIQUE_ITEMS.find(
-          (u) => fold(u.nameEn) === needle || fold(u.nameKo) === needle,
-        );
-        if (uniq) {
-          gear[targetSlot] = equipUniqueToSlot(uniq, targetSlot);
-          matchedUniques++;
-          continue;
-        }
-      }
-      if (inv.unique_name || inv.additional_text) {
-        gear[targetSlot] = {
-          ...gear[targetSlot],
-          nameKo: inv.unique_name || gear[targetSlot].slotKo,
-          modLines: inv.additional_text ? inv.additional_text.split('\n').filter(Boolean).slice(0, 6) : [],
-        };
-      }
+    // Free-form slot text is guidance, not an equipped item. Only a named item may enter calculations/export.
+    if (inv.unique_name) {
+      gear[targetSlot] = {
+        ...gear[targetSlot],
+        nameKo: inv.unique_name,
+        modLines: inv.additional_text ? inv.additional_text.split('\n').filter(Boolean).slice(0, 6) : [],
+      };
     }
   }
 
@@ -1595,41 +1628,8 @@ export function buildStateFromOfficialBuild(
     Math.min(100, maxIntervalLevel > 0 ? maxIntervalLevel : matchedPassives > 40 ? 90 : 75),
   );
 
-  // Never leak Sorceress's default Arc/Spark startup skills into a different class's guide-only `.build`!
-  let nextSkills: SkillLinkSetup[];
-  if (skills.length > 0) {
-    nextSkills = skills;
-  } else if (isGuideOnly || cls.id !== base.classId) {
-    // Prefer the endgame (last) interval's mentioned active skill first so Act 1 leveling spells don't override endgame skills.
-    const intervals = [...(guide.level_intervals ?? [])].reverse();
-    let mentionedActive: (typeof bundle.gems.activeSkills)[number] | undefined;
-    for (const iv of intervals) {
-      const ivText = `${iv.title} ${iv.skills_note}`.toLowerCase();
-      mentionedActive = bundle.gems.activeSkills.find(
-        (g) =>
-          (g.name.length >= 4 && ivText.includes(g.name.toLowerCase())) ||
-          (g.nameKo && g.nameKo.length >= 2 && ivText.includes(g.nameKo.toLowerCase())),
-      );
-      if (mentionedActive) break;
-    }
-    const chosen = mentionedActive ?? bundle.gems.activeSkills.find((g) => g.id !== 'SparkPlayer') ?? bundle.gems.activeSkills[0];
-    nextSkills = chosen
-      ? [
-          {
-            id: `build-skill-0-${chosen.id}`,
-            nameKo: chosen.nameKo || chosen.name,
-            activeSkillId: chosen.id,
-            gemLevel: Math.min(20, Math.max(1, Math.round(inferredLevel / 4.5))),
-            quality: 0,
-            supportIds: [],
-            linkSockets: 4,
-            enabled: true,
-          },
-        ]
-      : base.skills;
-  } else {
-    nextSkills = base.skills;
-  }
+  // Text mentions remain in guide notes. They are not source-backed gem records and must not affect DPS/export.
+  const nextSkills = skills;
 
   const intervalNotes = (guide.level_intervals ?? [])
     .map((iv) =>
@@ -1663,7 +1663,7 @@ export function buildStateFromOfficialBuild(
     },
     ...(Object.keys(variantOverrides).length > 0 ? { variantOverrides } : {}),
     skills: nextSkills,
-    activeSkillSetupId: nextSkills[0].id,
+    activeSkillSetupId: nextSkills[0]?.id ?? '',
     gear,
     notes: [
       guide.description,

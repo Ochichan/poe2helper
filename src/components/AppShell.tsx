@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpCircle,
   Cloud,
@@ -36,7 +36,10 @@ import { AiConnectionModal } from './AiConnectionModal';
 import { AuthModal } from './AuthModal';
 import { CommandPalette } from './CommandPalette';
 import { CommanderCountdown, ZoneElapsed } from './LiveClock';
-import { OnboardingModal, shouldAutoOpenOnboarding } from './OnboardingModal';
+import { LinkCopyFallback } from './ManualCopy';
+import { DraftContext } from '../store/aiDrafts';
+import { OPEN_ONBOARDING_EVENT, ONBOARDING_COMPLETED_EVENT, completeOnboardingTask } from './onboardingGuides';
+import { OnboardingModal, type OnboardingOutcome, shouldAutoOpenOnboarding } from './OnboardingModal';
 import { QuickCheatsheetModal } from './QuickCheatsheetModal';
 import { SettingsModal } from './SettingsModal';
 import { GlobalFileDropZone, OPEN_UNIVERSAL_IMPORT_EVENT, UniversalImportModal } from './UniversalImportModal';
@@ -81,6 +84,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
   const [creatingDataset, setCreatingDataset] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
+  const drafts = useContext(DraftContext);
   const updater = useAppUpdater();
   const { setAuthModalOpen, setAiConnectionModalOpen } = store;
   const { closeModal: closeUpdateModal } = updater;
@@ -133,15 +137,19 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
     setQuickStartDismissed(true);
   }, []);
 
-  const closeOnboarding = useCallback(() => {
-    setOnboardingOpen(false);
-    dismissQuickStart();
-  }, [dismissQuickStart]);
+  useEffect(() => {
+    window.addEventListener(OPEN_ONBOARDING_EVENT, openOnboarding);
+    window.addEventListener(ONBOARDING_COMPLETED_EVENT, dismissQuickStart);
+    return () => {
+      window.removeEventListener(OPEN_ONBOARDING_EVENT, openOnboarding);
+      window.removeEventListener(ONBOARDING_COMPLETED_EVENT, dismissQuickStart);
+    };
+  }, [openOnboarding, dismissQuickStart]);
 
-  const openImportFromOnboarding = useCallback(() => {
-    dismissQuickStart();
-    openImportModal();
-  }, [dismissQuickStart, openImportModal]);
+  const closeOnboarding = useCallback((outcome: OnboardingOutcome) => {
+    setOnboardingOpen(false);
+    if (outcome === 'completed') dismissQuickStart();
+  }, [dismissQuickStart]);
 
   useEffect(() => {
     const onOpenImport = (ev: Event) => {
@@ -153,10 +161,10 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   }, [openImportModal]);
 
   useEffect(() => {
-    if (store.savedBuilds.length > 0 && !quickStartDismissed) {
+    if (!store.isDemoDataActive && store.savedBuilds.length > 0 && !quickStartDismissed) {
       dismissQuickStart();
     }
-  }, [store.savedBuilds.length, quickStartDismissed]);
+  }, [store.savedBuilds.length, quickStartDismissed, store.isDemoDataActive]);
 
   const uiMode = store.displayPrefs?.uiMode ?? 'simple';
 
@@ -749,11 +757,24 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             }}
           >
             <span style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>
-              <strong>예시 데이터 체험 중</strong> — 지금 수정한 내용은 저장되지 않으며, 원래 데이터는 안전하게 보관 중입니다.
+              <strong>예시 캐릭터 체험 중</strong> · 연습한 빌드만 따로 저장할 수 있습니다. 체험을 종료하면 이전 작업을 복원합니다.
             </span>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+              if (!store.canCreateBuildInVault()) {
+                store.pushToast('gold', '보관함 공간이 부족합니다', '보관함에서 연습 빌드를 .wlp2 파일로 저장한 뒤 체험을 종료하세요.');
+                return;
+              }
+              const sample = store.pob2State;
+              store.clearDemoData();
+              if (store.createBlankBuildInVault(sample.buildName, sample)) {
+                completeOnboardingTask('sample');
+                store.setActiveView('build');
+                store.setBuildSubTab('vault');
+              }
+            }}>연습 빌드만 내 보관함에 저장</button>
             <button
               type="button"
-              className="btn btn-sm btn-primary"
+              className="btn btn-sm"
               onClick={() => store.clearDemoData()}
             >
               체험 종료하고 원래 상태 복원
@@ -792,16 +813,18 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             </button>
           </div>
         )}
-        {!quickStartDismissed && !onboardingOpen && !store.activePublicShare && (
+        {!quickStartDismissed && !onboardingOpen && !store.activePublicShare && !store.isDemoDataActive && store.activeView === 'build' && (
           <QuickStart
             store={store}
             onOpenImport={openImportModal}
+            onResume={openOnboarding}
             onDismiss={dismissQuickStart}
           />
         )}
         {children}
       </main>
 
+      <LinkCopyFallback />
       <GlobalFileDropZone store={store} />
 
       <UniversalImportModal
@@ -816,7 +839,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         store={store}
         open={onboardingOpen}
         onClose={closeOnboarding}
-        onOpenImport={openImportFromOnboarding}
+        onOpenImport={openImportModal}
       />
 
       <SettingsModal
@@ -832,7 +855,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
       <AiConnectionModal store={store} />
 
-      <UpdateModal updater={updater} />
+      <UpdateModal updater={updater} hasUnsentDrafts={drafts?.hasText() ?? false} />
 
       <AiCoachDrawer store={store} onJumpToTreeNode={onJumpToTreeNode} />
 
@@ -874,21 +897,22 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 function QuickStart({
   store,
   onOpenImport,
+  onResume,
   onDismiss,
 }: {
   store: AppStore;
   onOpenImport: () => void;
+  onResume: () => void;
   onDismiss: () => void;
 }) {
   return (
     <nav className="road-actions road-start" aria-label="처음 시작하기">
-      <strong>빠르게 시작하기</strong>
+      <button type="button" className="btn btn-sm" onClick={onResume}>첫 안내 이어 보기</button>
       <button
         type="button"
         className="btn btn-sm btn-primary"
         onClick={() => {
           onOpenImport();
-          onDismiss();
         }}
       >
         <Upload size={12} />
@@ -899,7 +923,6 @@ function QuickStart({
         className="btn btn-sm"
         onClick={() => {
           store.setActiveView('ai');
-          onDismiss();
         }}
       >
         새 캐릭터 · 스타터 비교
@@ -910,7 +933,6 @@ function QuickStart({
         onClick={() => {
           store.setBuildSubTab('guide');
           store.setActiveView('build');
-          onDismiss();
         }}
       >
         가이드 따라가기
@@ -920,16 +942,11 @@ function QuickStart({
         className="btn btn-sm"
         onClick={() => {
           store.setActiveView('shop');
-          onDismiss();
         }}
       >
         내 장비 개선
       </button>
-      <span className="panel-hint">
-        {store.isDesktop
-          ? '어디든 링크 붙여넣기(Ctrl+V) · .build 파일 드래그 가능 · Ctrl / ⌘ + K 검색'
-          : '어디든 .build 파일 드래그 · PoB2 코드/가이드 붙여넣기(Ctrl+V) · Ctrl / ⌘ + K 검색'}
-      </span>
+
       <button type="button" className="btn btn-sm btn-ghost" onClick={onDismiss}>
         닫기
       </button>
