@@ -1,4 +1,5 @@
 import { isEmptyGearSlot } from './pobItemText';
+import { isPassiveNodeAvailableForVariants } from './passiveVariantBranches';
 import { gemLevelWithCorruption } from './gemLevel';
 import { activeGearSet, gearInWeaponSet, type ActiveGearSet } from './activeGear';
 import type {
@@ -1882,6 +1883,7 @@ function runTreeSweep(
     for (let i = 0; i < c.nLen; i++) {
       const u = c.nIdx[i];
       if ((wantAsc ? ti.ascN[u] === ascName : ti.asc[u] === 0) && seen[u] !== ep) {
+        if (!isPassiveNodeAvailableForVariants(tree, state, ti.i2id[u])) continue;
         seen[u] = ep; par[u] = -1; dist[u] = 0; cpx[u] = 0; sBuf.set(c.buf, u * STRIDE); q[tail++] = u;
       }
     }
@@ -1900,6 +1902,7 @@ function runTreeSweep(
         const nx = ti.aTgt[e];
         if (seen[nx] === ep) continue;
         if (wantAsc ? ti.ascN[nx] !== ascName : ti.asc[nx] !== 0 || (ti.kind[nx] === 0 && nx !== clsStartIdx)) continue;
+        if (!isPassiveNodeAvailableForVariants(tree, state, ti.i2id[nx])) continue;
         seen[nx] = ep; par[nx] = curr; dist[nx] = nd; q[tail++] = nx;
       }
     }
@@ -1949,7 +1952,7 @@ function runTreeSweep(
         metA[mOff] = dG; metA[mOff + 1] = eG; metA[mOff + 2] = lG; metA[mOff + 3] = sG; metA[mOff + 4] = sc;
         if (sc > maxScore) maxScore = sc;
       }
-      if (rankNK && isNK && (metric === 'life' ? lG > 0.2 : metric === 'es' ? sG > 0.2 : metric === 'ehp' ? eG > 0.3 : dG > 0.2 || eG > 0.5)) {
+      if (rankNK && isNK && (metric === 'life' ? lG > 0.2 : metric === 'es' ? sG > 0.2 : metric === 'ehp' ? eG > 0.3 : dG > 0.2)) {
         const nd = ti.nodes[u];
         ranked.push({ nodeId: nd.id, name: localizePoe2NodeNameKo(nd), kind: nd.kind, pathLen: pLen, dpsGainPct: dG, ehpGainPct: eG, dpsPerPoint: dpp, sc });
       }
@@ -2154,7 +2157,7 @@ export function buildInitialAllocatedNodesForClass(
     if (ti.kind[c] === 4 && ti.aOff[c + 1] > ti.aOff[c] && c !== sIdx) { jIdx = c; break; }
     for (let e = ti.aOff[c], end = ti.aOff[c + 1]; e < end; e++) {
       const nx = ti.aTgt[e];
-      if (seen[nx] !== ep && ti.asc[nx] === 0) { seen[nx] = ep; par[nx] = c; q[t++] = nx; }
+      if (seen[nx] !== ep && ti.asc[nx] === 0 && !ti.nodes[nx].isOnlyImage) { seen[nx] = ep; par[nx] = c; q[t++] = nx; }
     }
   }
   const allocated = new Set<string>([cls.startNodeId]);
@@ -2167,7 +2170,7 @@ export function buildInitialAllocatedNodesForClass(
     if (!nd) continue;
     for (const nx of [...nd.adj].sort((a, b) => (tree.nodes[b]?.kind === 'notable' ? 3 : tree.nodes[b]?.kind === 'small' ? 2 : 1) - (tree.nodes[a]?.kind === 'notable' ? 3 : tree.nodes[a]?.kind === 'small' ? 2 : 1))) {
       const next = tree.nodes[nx];
-      if (vis.has(nx) || !next || next.asc || next.kind === 'keystone') continue;
+      if (vis.has(nx) || !next || next.isOnlyImage || next.asc || next.kind === 'keystone') continue;
       vis.add(nx); allocated.add(nx); eq.push(nx);
       if (allocated.size >= 24) break;
     }
@@ -2178,7 +2181,7 @@ export function buildInitialAllocatedNodesForClass(
     const aq = [asc.startNodeId], avis = new Set([asc.startNodeId]);
     for (let h = 0, added = 0; h < aq.length && added < 4; ) {
       for (const nx of tree.nodes[aq[h++]]?.adj ?? []) {
-        if (avis.has(nx) || tree.nodes[nx]?.asc !== asc.name) continue;
+        if (avis.has(nx) || tree.nodes[nx]?.asc !== asc.name || tree.nodes[nx].isOnlyImage || !isPassiveNodeAvailableForVariants(tree, {}, nx)) continue;
         avis.add(nx); allocated.add(nx); aq.push(nx);
         if (++added >= 4) break;
       }

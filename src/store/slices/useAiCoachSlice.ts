@@ -83,7 +83,7 @@ export interface UseAiCoachSliceParams {
   setActiveView: (view: ViewId) => void;
   setBuildSubTab: React.Dispatch<
     React.SetStateAction<
-      'vault' | 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history'
+      'vault' | 'tree' | 'simulator' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history'
     >
   >;
   setCheatSheetId: (id: string) => void;
@@ -1110,6 +1110,7 @@ export function useAiCoachSlice({
               resolvedArgs.tab as
                 | 'vault'
                 | 'tree'
+                | 'simulator'
                 | 'skills'
                 | 'gear'
                 | 'config'

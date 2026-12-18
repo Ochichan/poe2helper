@@ -1,3 +1,4 @@
+import { searchPassiveTree } from '../engine/passiveSearch';
 import { hasPact, verificationProblems, selectedFullDps } from '../engine/pobIntegrity';
 import { spellIntrinsicForReport } from '../engine/spellIntrinsics';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
@@ -70,6 +71,7 @@ import { BuildConfigPanel } from './BuildConfigPanel';
 import { BuildGuideImportPanel } from './BuildGuideImportPanel';
 import { OfficialBuildV1Editor } from './OfficialBuildV1Editor';
 import { BuildGearPanel } from './BuildGearPanel';
+import { PassiveSimulator } from './build/PassiveSimulator';
 import { BuildSkillsPanel } from './BuildSkillsPanel';
 import { BuildTradePanel } from './BuildTradePanel';
 import { BuildVaultPanel } from './BuildVaultPanel';
@@ -276,44 +278,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     return null;
   }, [bundle, selectedNodeId, allocatedJewelSockets, currentClass]);
 
-  const treeSearchMatches = useMemo(() => {
-    if (!bundle) return [];
-    const q = treeSearch.trim().toLowerCase();
-    if (!q) return [];
-    const list = Object.values(bundle.tree.nodes).filter((n) => {
-      if (treeFocus === 'ascendancy') {
-        if (!currentAsc || n.asc !== currentAsc.name) return false;
-      } else {
-        if (n.asc) return false;
-      }
-      const koName = localizePoe2NodeNameKo(n).toLowerCase();
-      return (
-        koName.includes(q) ||
-        n.name.toLowerCase().includes(q) ||
-        n.stats.some((s) => s.toLowerCase().includes(q) || localizePoe2StatKo(s).toLowerCase().includes(q))
-      );
-    });
-    // Sort keystones & notables first so jump lands on key nodes first
-    list.sort((a, b) => {
-      const rank = (k: string) => (k === 'keystone' ? 0 : k === 'notable' || k === 'ascNotable' ? 1 : 2);
-      return rank(a.kind) - rank(b.kind);
-    });
-    return list;
-  }, [bundle, treeSearch, treeFocus, currentAsc]);
-
-  useEffect(() => {
-    setSearchMatchIdx(0);
-  }, [treeSearch, treeFocus]);
-
-  const jumpToSearchMatch = (idx: number) => {
-    if (treeSearchMatches.length === 0) return;
-    const wrapped = ((idx % treeSearchMatches.length) + treeSearchMatches.length) % treeSearchMatches.length;
-    setSearchMatchIdx(wrapped);
-    const target = treeSearchMatches[wrapped];
-    setSelectedNodeId(target.id);
-    setFocusNode((prev) => ({ id: target.id, nonce: (prev?.nonce ?? 0) + 1 }));
-  };
-
   const treeHeatmap = useMemo(() => {
     if (!bundle || (!completeDpsAvailable && !store.pobPrecise.view.available) || !showNodePower || store.buildSubTab !== 'tree' || treeFocus === 'atlas') return null;
     const hm = computeFullTreeNodeHeatmap(bundle.tree, bundle.gems, bundle.socketables, pob, nodePowerMetric, 5);
@@ -382,6 +346,24 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     return previewProposalOnState(bundle, pob, activePreviewProposal);
   }, [bundle, pob, activePreviewProposal]);
   const previewTree = proposalTreePreview?.simulatedState ?? pob;
+  const searchResult = useMemo(
+    () => bundle && treeSearch.trim() && treeFocus !== 'atlas'
+      ? searchPassiveTree(bundle.tree, treeSearch, treeFocus, currentAsc?.name, previewTree.variantOverrides)
+      : null,
+    [bundle, treeSearch, treeFocus, currentAsc, previewTree.variantOverrides],
+  );
+  const treeSearchMatches = searchResult?.matches ?? [];
+  useEffect(() => setSearchMatchIdx(0), [searchResult]);
+
+  const jumpToSearchMatch = (idx: number) => {
+    if (treeSearchMatches.length === 0) return;
+    const wrapped = ((idx % treeSearchMatches.length) + treeSearchMatches.length) % treeSearchMatches.length;
+    setSearchMatchIdx(wrapped);
+    const target = treeSearchMatches[wrapped];
+    setSelectedNodeId(target.id);
+    setFocusNode((prev) => ({ id: target.id, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
+
   const proposalOwnershipDiff = useMemo(() => {
     const currentIds = new Set([
       ...pob.allocatedNodeIds,
@@ -691,7 +673,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const activeAnointRecipe = activeNode ? getAnointRecipeForNode(activeNode, bundle?.tree) : null;
 
   const pageTitle =
-    store.buildSubTab === 'vault'
+    store.buildSubTab === 'simulator' ? '패시브 시뮬레이터' : store.buildSubTab === 'vault'
       ? '내 빌드 보관함'
       : store.buildSubTab === 'tree'
         ? treeFocus === 'atlas'
@@ -1037,6 +1019,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             [
               { id: 'vault', label: '보관함', advanced: false },
               { id: 'tree', label: '패시브 트리', advanced: false },
+              { id: 'simulator', label: '시뮬레이터', advanced: false },
               { id: 'skills', label: '스킬', advanced: false },
               { id: 'gear', label: '장비', advanced: false },
               { id: 'trade', label: '거래 · 업그레이드', advanced: false },
@@ -1279,6 +1262,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </section>
       )}
 
+      {store.buildSubTab === 'simulator' && bundle && (
+        <PassiveSimulator key={bundle.tree.version} bundle={bundle} base={pob} precise={store.pobPrecise}
+          initialId={selectedNodeId} onShowTree={jumpToTreeNode} />
+      )}
       {store.buildSubTab === 'vault' && <BuildVaultPanel store={store} />}
       {store.buildSubTab === 'compare' && bundle && <BuildComparePanel store={store} />}
       {store.buildSubTab === 'history' && <BuildHistoryPanel store={store} />}
@@ -1394,7 +1381,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               </div>
 
               {treeFocus !== 'atlas' && (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
                   <div style={{ position: 'relative', width: 200 }}>
                     <Search
                       size={13}
@@ -1410,7 +1397,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     <input
                       className="input"
                       style={{ paddingLeft: 30, height: 34 }}
-                      placeholder="노드 · 스탯 검색 (주문, 보호막)"
+                      placeholder="노드 · 스탯 · CI · #번호"
                       aria-label="패시브 노드 검색"
                       value={treeSearch}
                       onChange={(e) => setTreeSearch(e.target.value)}
@@ -1422,10 +1409,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     />
                   </div>
                   {treeSearch.trim() && (
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 3 }}>
                       <span className="meta-chip num">
                         {treeSearchMatches.length > 0 ? `${searchMatchIdx + 1}/${treeSearchMatches.length}` : '0개'}
                       </span>
+                      {searchResult?.hint && (searchResult.jump ? (
+                        <button type="button" className="btn btn-sm" onClick={() => jumpToTreeNode(searchResult.jump!.id)}>
+                          {searchResult.hint}
+                        </button>
+                      ) : <span role="status" className="panel-hint">{searchResult.hint}</span>)}
                       <button
                         type="button"
                         className="btn btn-sm btn-ghost"
@@ -2228,6 +2220,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           <strong style={{ fontSize: 13.5 }}>
                             {localizePoe2NodeNameKo(activeNode)}
                             {store.displayPrefs.showEnglishNames && activeNode.name ? ` (${activeNode.name})` : ''}
+                            <small className="panel-hint num"> #{activeNode.id}</small>
                           </strong>
                           <span
                             className={`tag ${
@@ -2252,6 +2245,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           </span>
                         </div>
 
+                        {activeNode.kind !== 'start' && activeNode.kind !== 'ascStart' && (
+                          <button type="button" className="btn btn-sm" onClick={() => {
+                            setSelectedNodeId(activeNode.id);
+                            store.setBuildSubTab('simulator');
+                          }}>이 노드 시뮬레이션</button>
+                        )}
                         {activeNode.stats.includes(ATTRIBUTE_NODE_STAT) && allocatedSet.has(activeNode.id) && (
                           <div className="pobx-attr-pick">
                             <span className="pobx-field-label">
@@ -2440,7 +2439,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         {nodePower.state.status === 'running'
                           ? `PoB2 계산 중 ${nodePower.state.done.toLocaleString()} / ${nodePower.state.total.toLocaleString()}`
                           : nodePower.fresh
-                            ? `PoB2 정밀 · 노드 ${nodePower.state.total.toLocaleString()}개 · ${(nodePower.state.ms / 1000).toFixed(1)}초`
+                            ? `PoB2 정밀 · 노드 ${nodePower.heatmap?.evaluatedNodeCount.toLocaleString()}개 · ${(nodePower.state.ms / 1000).toFixed(1)}초`
                             : completeDpsAvailable
                               ? '간이 추정'
                               : 'PoB2 정밀 계산 대기'}
@@ -2461,6 +2460,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         </button>
                       )}
                     </div>
+                  )}
+                  {shownHeatmap && (
+                    <p className="panel-hint" style={{ margin: '8px 14px', whiteSpace: 'normal' }}>
+                      {nodePower.fresh
+                        ? '목표 노드 하나의 증가량을 경로 포인트로 나눠 정렬합니다. 중간 노드 효과는 제외하며 DPS는 주력 스킬 기준입니다.'
+                        : '간이 추정은 중간 노드까지 포함한 경로 전체의 포인트당 증가율로 정렬합니다.'}
+                      {nodePower.fresh && (nodePower.state.skipped > 0 || nodePower.state.failed > 0) && (
+                        <span role="status"> · 제외 {nodePower.state.skipped}개 · 계산 실패 {nodePower.state.failed}개</span>
+                      )}
+                    </p>
                   )}
                   {nodePower.state.status === 'running' && (
                     <div className="progress-track" style={{ borderRadius: 0, height: 3 }}>
@@ -2538,7 +2547,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       ) : (
                         <tr>
                           <td style={{ color: 'var(--text-muted)', fontSize: 12.5, padding: '10px 15px' }}>
-                            {completeDpsAvailable ? (
+                            {shownHeatmap ? (
+                              '선택한 지표에서 추천할 노드가 없습니다. 다른 지표나 주력 스킬을 확인하세요.'
+                            ) : completeDpsAvailable ? (
                               '상단 [추천 노드 표시]를 켜면 인접 주요 노드 효율을 자동 계산합니다.'
                             ) : store.pobPrecise.view.available ? (
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>

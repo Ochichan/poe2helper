@@ -275,7 +275,7 @@ export interface UseSquadSliceParams {
   setActiveView: (view: ViewId) => void;
   setBuildSubTab: React.Dispatch<
     React.SetStateAction<
-      'vault' | 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history'
+      'vault' | 'tree' | 'simulator' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history'
     >
   >;
   pushToast: PushToastFn;

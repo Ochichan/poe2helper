@@ -207,6 +207,15 @@ describe('PoB2 engine consistency, support optimization, and spatial hit-testing
     }
   });
 
+  it('keeps defence-only gains out of DPS rankings even without a damaging skill', () => {
+    const state = { ...createInitialPob2State(), skills: [], activeSkillSetupId: '' };
+    expect(computeTopNodePower(tree, gems, socketables, state, 5, 'ehp').length).toBeGreaterThan(0);
+    expect(computeTopNodePower(tree, gems, socketables, state, 5, 'dps')).toEqual([]);
+    const heatmap = computeFullTreeNodeHeatmap(tree, gems, socketables, state, 'dps');
+    expect(heatmap.topNodes).toEqual([]);
+    expect(heatmap.evaluatedNodeCount).toBeGreaterThan(4000);
+  });
+
   it('evaluates full reachable tree in heatmap and computeTopNodePower matching calculatePob2Build', () => {
     for (const fix of fixtures) {
       for (const useCond of [false, true]) {

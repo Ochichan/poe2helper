@@ -105,7 +105,7 @@ const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
-  build: ['vault', 'tree', 'skills', 'gear', 'config', 'calcs', 'trade', 'guide', 'compare', 'history'],
+  build: ['vault', 'tree', 'simulator', 'skills', 'gear', 'config', 'calcs', 'trade', 'guide', 'compare', 'history'],
   ai: [],
   reforge: ['appraise', 'market', 'bridge', 'db', 'craft'],
   regex: [],
@@ -534,7 +534,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Switch the screen the player sees, and optionally its tab.',
     args: [
       { name: 'view', type: 'string', required: true, choices: VIEWS },
-      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: vault|tree|skills|gear|config|calcs|trade|guide|compare|history, reforge: appraise|market|bridge|db|craft' },
+      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: vault|tree|simulator|skills|gear|config|calcs|trade|guide|compare|history, reforge: appraise|market|bridge|db|craft' },
     ],
     mutates: true,
     run: async ({ view, tab }, ctx) => {
@@ -551,7 +551,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         if (target === 'campaign') store.setCampaignSubTab(tab as 'campaign' | 'atlas' | 'deaths');
         if (target === 'build')
           store.setBuildSubTab(
-            tab as 'vault' | 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history',
+            tab as 'vault' | 'tree' | 'simulator' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history',
           );
         if (target === 'reforge') store.setReforgeSubTab(tab as 'appraise' | 'market' | 'bridge' | 'db' | 'craft');
       }

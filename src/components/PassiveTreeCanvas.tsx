@@ -1,3 +1,4 @@
+import { passiveMatcher } from '../engine/passiveSearch';
 import { useEffect, useMemo, useRef, useState, type DependencyList } from 'react';
 import { planPassiveAllocation, type PassiveAllocationPlan } from '../engine/buildTreeExtras';
 import { hitTestSpatial, prepareTreeRenderCache, renderTreeFrame } from '../engine/passiveTreeRender';
@@ -141,20 +142,8 @@ export function PassiveTreeCanvas({
   const visibleNodes = renderCache.visibleNodes;
 
   const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return new Set<string>();
-    const set = new Set<string>();
-    for (const n of visibleNodes) {
-      const koName = localizePoe2NodeNameKo(n).toLowerCase();
-      if (
-        koName.includes(q) ||
-        n.name.toLowerCase().includes(q) ||
-        n.stats.some((s) => s.toLowerCase().includes(q) || localizePoe2StatKo(s).toLowerCase().includes(q))
-      ) {
-        set.add(n.id);
-      }
-    }
-    return set;
+    if (!searchQuery.trim()) return new Set<string>();
+    return new Set(visibleNodes.filter(passiveMatcher(searchQuery)).map(n => n.id));
   }, [visibleNodes, searchQuery]);
 
   // Use the validating planner for previews too; raw-tree BFS can cross a hidden choice branch.

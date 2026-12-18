@@ -82,9 +82,9 @@ export function useAppStore() {
     initialTab === 'atlas' ? 'atlas' : initialTab === 'deaths' ? 'deaths' : 'campaign',
   );
   const [buildSubTab, setBuildSubTab] = useState<
-    'vault' | 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history'
+    'vault' | 'tree' | 'simulator' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history'
   >(() =>
-    initialTab === 'calc' || initialTab === 'skills'
+    initialTab === 'simulator' ? 'simulator' : initialTab === 'calc' || initialTab === 'skills'
       ? 'skills'
       : initialTab === 'vault' || initialTab === 'home'
         ? 'vault'

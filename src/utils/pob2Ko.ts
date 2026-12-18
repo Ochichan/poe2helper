@@ -302,6 +302,9 @@ const STAT_TERM_KO: Array<[RegExp, string]> = [
 export function localizePoe2StatKo(raw: string): string {
   const line = raw.trim();
   if (!line) return '';
+  if (line === 'Maximum Life is 1\nImmune to Chaos Damage and Bleeding') return '최대 생명력이 1로 고정됩니다. 카오스 피해와 출혈에 면역이 됩니다.';
+  if (line === 'Maximum Life is 1') return '최대 생명력이 1로 고정됩니다.';
+  if (line === 'Immune to Chaos Damage and Bleeding') return '카오스 피해와 출혈에 면역이 됩니다.';
   if (/[가-힣]/.test(line)) return line;
 
   for (const [re, rep] of STAT_TERM_KO) {
