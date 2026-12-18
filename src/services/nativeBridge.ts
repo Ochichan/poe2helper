@@ -94,10 +94,7 @@ export async function startLogWatcher(path: string): Promise<{ ok: boolean; erro
 
 export async function stopLogWatcher(): Promise<void> {
   if (!isTauriRuntime()) return;
-  try {
-    await tauriInvoke<void>('stop_log_watcher');
-  } catch {
-  }
+  await tauriInvoke<void>('stop_log_watcher');
 }
 
 // GGG 3.30.0 Compliant: Manual single-shot read only (NO background polling)

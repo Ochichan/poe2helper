@@ -417,17 +417,22 @@ fn start_log_watcher(
     {
         return Err(format!("Client.txt 파일을 찾을 수 없습니다: {path}"));
     }
-    File::open(&target).map_err(|e| format!("게임 로그를 읽을 수 없습니다: {e}"))?;
-
-    if let Ok(mut guard) = state.log_stop.lock() {
+    let len = File::open(&target)
+        .and_then(|file| file.metadata())
+        .map_err(|e| format!("게임 로그를 읽을 수 없습니다: {e}"))?
+        .len();
+    let (tail, mut offset) = read_tail_lines(&target, len, 25);
+    {
+        let mut guard = state
+            .log_stop
+            .lock()
+            .map_err(|_| "게임 기록 읽기 상태를 변경할 수 없습니다.")?;
         if let Some(flag) = guard.take() {
             flag.store(true, Ordering::SeqCst);
         }
         let stop_flag = Arc::new(AtomicBool::new(false));
         *guard = Some(stop_flag.clone());
 
-        let len = fs::metadata(&target).map_err(|e| e.to_string())?.len();
-        let (tail, mut offset) = read_tail_lines(&target, len, 25);
         for line in tail {
             let _ = app.emit("client-log-line", line);
         }
@@ -463,10 +468,12 @@ fn start_log_watcher(
 
 #[tauri::command]
 fn stop_log_watcher(state: State<'_, AppState>) -> Result<(), String> {
-    if let Ok(mut guard) = state.log_stop.lock() {
-        if let Some(flag) = guard.take() {
-            flag.store(true, Ordering::SeqCst);
-        }
+    let mut guard = state
+        .log_stop
+        .lock()
+        .map_err(|_| "게임 기록 읽기를 중지할 수 없습니다.")?;
+    if let Some(flag) = guard.take() {
+        flag.store(true, Ordering::SeqCst);
     }
     Ok(())
 }

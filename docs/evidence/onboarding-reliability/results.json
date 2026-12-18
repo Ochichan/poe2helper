@@ -12,10 +12,12 @@
     "Small viewport keyboard flow restores the original empty vault",
     "A passive-only Sorceress retains zero imported skills and zero equipment across restart",
     "A cancelled batch retries just the remaining file without duplicating the first",
+    "Cancelling keeps the practice session; opening only a real guide restores the original build and persists the guide",
+    "Both filter import routes preview first; cancel keeps every saved rule and download contains the accepted rules",
     "Simulated Windows IPC: mismatched installer blocked, portable restored on reload, stale install hidden offline",
     "Simulated update requires explicit draft loss consent; cancelling keeps text",
-    "Simulated path detection alone does not start the log reader; explicit start and stop work"
+    "Simulated path detection never auto-starts; failed switch keeps the old active path across reload until explicit stop"
   ],
   "errors": [],
-  "firstMs": 574
+  "firstMs": 612
 }

@@ -127,7 +127,7 @@ export const ONBOARDING_GUIDES: Record<OnboardingTopic, OnboardingGuide> = {
     title: '바닥 아이템 표시 바꾸기 (.filter)',
     summary: '땅에 떨어진 아이템의 표시 규칙을 파일로 설치합니다.',
     steps: [
-      '아이템 필터 만들기에서 프리셋과 규칙을 확인합니다. 받은 .filter 파일도 빌드 가져오기에서 열 수 있습니다.',
+      '아이템 필터 만들기에서 프리셋과 규칙을 확인합니다. 받은 .filter 파일은 빌드 가져오기에서 미리 볼 수 있어요. 현재 규칙이 필요하면 교체 전에 저장하세요.',
       '데스크톱은 PoE 2 폴더에 바로 설치, 웹은 파일을 내려받아 문서 → My Games → Path of Exile 2에 넣습니다.',
       '게임 설정 → 게임 → 아이템 필터에서 새로고침 후 직접 선택합니다. 문제가 있으면 이전 필터로 되돌립니다.',
     ],
@@ -195,7 +195,7 @@ export function saveOnboardingOutcome(outcome: OnboardingOutcome, topic?: Onboar
 
 export function getSavedOnboardingTopic(): OnboardingTopic | null {
   const topic = readState()?.topic;
-  return topic && topic in ONBOARDING_GUIDES ? topic : null;
+  return topic && Object.hasOwn(ONBOARDING_GUIDES, topic) ? topic : null;
 }
 
 export function getOnboardingStatus(): StoredOnboardingState['status'] | 'new' {

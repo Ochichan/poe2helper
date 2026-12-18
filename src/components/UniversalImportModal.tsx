@@ -42,9 +42,10 @@ import {
 } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import { isImeComposing } from '../utils/ime';
+import { requestRegexWorkspace } from './onboardingGuides';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
-import { reviewBuild, useImportReview } from '../views/build/ImportReview';
+import { reviewBuild, reviewFilter, useImportReview } from '../views/build/ImportReview';
 
 export const IMPORTED_FILTER_EVENT = 'wl:imported-filter';
 export const OPEN_UNIVERSAL_IMPORT_EVENT = 'wl:open-universal-import';
@@ -164,8 +165,11 @@ interface UniversalImportModalProps {
 const ACCEPTED_FILE_EXTENSIONS = '.build,.xml,.json,.wlp2,.pob,.txt,.filter,.html,.htm,.md';
 export const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
 export const MAX_BATCH_IMPORT_FILES = 12;
-const GUIDE_EDITOR_REPLACEMENT_WARNING =
-  '계속하면 현재 가이드 편집 내용을 교체합니다. 가이드만 열기는 빌드 슬롯과 계산 중인 빌드는 유지합니다.';
+function guideReplacementWarning(isDemo: boolean) {
+  return isDemo
+    ? '계속하면 연습을 끝내고 원래 빌드로 돌아가서 가이드 편집 내용을 교체합니다. 취소하면 계속 연습할 수 있습니다.'
+    : '계속하면 현재 가이드 편집 내용을 교체합니다. 가이드만 열기는 빌드 슬롯과 계산 중인 빌드는 유지합니다.';
+}
 
 function officialCharacterSizeError(file: File, text: string): string | null {
   if (file.size <= MAX_OFFICIAL_CHARACTER_JSON_BYTES) return null;
@@ -345,6 +349,9 @@ export function useUniversalImporter(store: AppStore) {
           if (options?.disallowLootFilter) {
             return { ok: false, error: '빌드 가이드 안의 아이템 필터 링크는 건너뜁니다.' };
           }
+          const draft = reviewFilter(text, fileName ?? 'imported.filter');
+          const choice = await requestReviewChoice(draft.review, draft.choices);
+          if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const payload: PendingFilterImport = {
             importId: nextFilterImportId(),
             name: fileName ?? 'imported.filter',
@@ -358,9 +365,10 @@ export function useUniversalImporter(store: AppStore) {
           }
           store.setActiveView('regex');
           window.setTimeout(() => {
-            window.dispatchEvent(new CustomEvent(IMPORTED_FILTER_EVENT, { detail: payload }));
+            if (pendingFilterInMemory === payload) {
+              window.dispatchEvent(new CustomEvent(IMPORTED_FILTER_EVENT, { detail: payload }));
+            }
           }, 80);
-          store.pushToast('jade', '아이템 필터 불러오기 완료', `${fileName ?? '필터 텍스트'}를 필터 편집기로 보냈습니다.`);
           return { ok: true };
         }
 
@@ -403,7 +411,7 @@ export function useUniversalImporter(store: AppStore) {
             treeResolution.ambiguous
               ? `사용자가 ${targetVersion.replace('_', '.')} 트리를 선택했습니다.`
               : treeResolution.reasonKo,
-            GUIDE_EDITOR_REPLACEMENT_WARNING,
+            guideReplacementWarning(store.isDemoDataActive),
           ];
           const draft = await reviewBuild('.build 파일', converted.state, allWarnings, bundle);
           const choice = await requestReviewChoice(
@@ -424,6 +432,8 @@ export function useUniversalImporter(store: AppStore) {
           if (choice === 'build') {
             const slotId = saveImportedBuildToVault(converted.state.buildName, converted.state);
             if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
+          } else {
+            exitDemoBeforeRealImport();
           }
           store.setOfficialBuildGuide(parsed.guide);
           store.setBuildSubTab(choice === 'guide' || converted.isGuideOnly ? 'guide' : 'tree');
@@ -495,11 +505,12 @@ export function useUniversalImporter(store: AppStore) {
           if (!opened.ok) {
             return fail(opened.error ?? '필터 사이트를 열지 못했습니다.', false, targetUrl);
           }
+          requestRegexWorkspace('filter');
           store.setActiveView('regex');
           store.pushToast(
             'jade',
             `${classified.hints?.hostLabel ?? '아이템 필터'} 사이트 안내`,
-            '필터 사이트에서 .filter 파일을 다운로드한 뒤 앱 창 아무 곳에 끌어다 놓으면 바로 편집·설치됩니다.',
+            '받은 .filter 파일을 앱 창에 끌어다 놓고 규칙을 확인하세요. 게임 설정에서 직접 선택해야 적용됩니다.',
           );
           return { ok: true };
         }
@@ -579,14 +590,23 @@ export function useUniversalImporter(store: AppStore) {
               treeResolution.ambiguous
                 ? `사용자가 ${targetVersion.replace('_', '.')} 트리를 선택했습니다.`
                 : treeResolution.reasonKo,
-              GUIDE_EDITOR_REPLACEMENT_WARNING,
+              guideReplacementWarning(store.isDemoDataActive),
             ],
             bundle,
           );
-          const choice = await requestReviewChoice(draft.review, [
+          const choice = await requestReviewChoice({ ...draft.review, guide: true }, [
+            { id: 'guide', label: '가이드만 열기' },
             { id: 'build', label: '새 빌드로 열기', primary: true },
           ]);
           if (!choice || signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
+          if (choice === 'guide') {
+            exitDemoBeforeRealImport();
+            store.setOfficialBuildGuide(parsedPlanner.guide);
+            store.setBuildSubTab('guide');
+            store.setActiveView('build');
+            store.pushToast('jade', 'Maxroll 가이드를 열었습니다', parsedPlanner.guide.name);
+            return { ok: true };
+          }
           const slotId = saveImportedBuildToVault(converted.state.buildName, converted.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setOfficialBuildGuide(parsedPlanner.guide);
@@ -738,7 +758,7 @@ export function useUniversalImporter(store: AppStore) {
           const official = officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds);
           const wsState = matchedStage ? workstationFromGuide(guide, matchedStage.id, resolvedClassId, bundle) : null;
           const truncateNote = guide.warnings?.[0];
-          const previewWarnings = [...(guide.warnings ?? []), GUIDE_EDITOR_REPLACEMENT_WARNING];
+          const previewWarnings = [...(guide.warnings ?? []), guideReplacementWarning(store.isDemoDataActive)];
           const preview = wsState
             ? (await reviewBuild(hints?.hostLabel ?? '웹 가이드', wsState, previewWarnings, bundle)).review
             : {
@@ -773,6 +793,7 @@ export function useUniversalImporter(store: AppStore) {
                 : `${matchedStage?.title ?? '전체 구간'}${hints?.weaponSet ? ` · 무기 세트 ${hints.weaponSet}` : ''} 기준으로 내 빌드에 열었습니다.`,
             );
           } else {
+            exitDemoBeforeRealImport();
             store.setOfficialBuildGuide(official);
             store.setBuildSubTab('guide');
             store.setActiveView('build');
@@ -899,7 +920,7 @@ export function useUniversalImporter(store: AppStore) {
           const stage = guide.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ?? guide.stages[0];
           const wsState = stage ? workstationFromGuide(guide, stage.id, resolvedClassId, bundle) : null;
           const truncateNote = guide.warnings?.[0];
-          const previewWarnings = [...(guide.warnings ?? []), GUIDE_EDITOR_REPLACEMENT_WARNING];
+          const previewWarnings = [...(guide.warnings ?? []), guideReplacementWarning(store.isDemoDataActive)];
           const preview = wsState
             ? (await reviewBuild('붙여넣은 가이드', wsState, previewWarnings, bundle)).review
             : {
@@ -930,6 +951,7 @@ export function useUniversalImporter(store: AppStore) {
               truncateNote ? `빌드에 반영했습니다. (${truncateNote})` : '빌드와 가이드 체크리스트에 반영했습니다.',
             );
           } else {
+            exitDemoBeforeRealImport();
             store.setOfficialBuildGuide(official);
             store.setBuildSubTab('guide');
             store.pushToast(

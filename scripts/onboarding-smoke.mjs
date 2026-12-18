@@ -44,6 +44,8 @@ try {
   await button(p, '안내 닫기').waitFor();
   const firstMs = await p.evaluate(() => Math.round(performance.now()));
   await shot(p, '01-start');
+  await button(p, '나중에 이어 하기').click();
+  await button(p, '첫 안내 이어 보기').click();
   await p.getByText('게임이나 다른 프로그램에서 볼래요', { exact: true }).click();
   await p.locator('.onboarding-guide').waitFor();
   await shot(p, '02-pob2');
@@ -275,6 +277,67 @@ try {
   record('A cancelled batch retries just the remaining file without duplicating the first');
   await p.close();
 
+  p = await newPage();
+  await p.goto(origin);
+  await p.getByRole('button', { name: /아직 빌드가 없어요/ }).click();
+  const original = await saved(p);
+  await button(p, '예제 빌드 열기').click();
+  const leaveDemo = button(p, '체험 종료하고 원래 상태 복원');
+  await leaveDemo.waitFor();
+  const loadDemoGuide = async () => {
+    await p.getByText('빌드 가져오기', { exact: true }).first().click();
+    await p.locator('[role=dialog] input[type=file][multiple]').setInputFiles(sample);
+    await p.getByTestId('import-review-1_0').click();
+    await p.getByTestId('import-review-guide').waitFor();
+  };
+  await loadDemoGuide();
+  await p.getByTestId('import-review-cancel').click();
+  await leaveDemo.waitFor();
+  if (await p.locator('[role=dialog] input[type=file][multiple]').count()) await p.keyboard.press('Escape');
+  await loadDemoGuide();
+  await p.getByTestId('import-review-guide').click();
+  await p.locator('dialog.import-review-dialog').waitFor({ state: 'detached' });
+  await leaveDemo.waitFor({ state: 'detached' });
+  const guideName = JSON.parse(await readFile(sample, 'utf8')).name;
+  await p.waitForFunction(({ key, name }) => JSON.parse(localStorage.getItem(key))?.officialBuildGuide?.name === name, { key: stateKey, name: guideName });
+  await p.reload();
+  await tab(p, '가이드 · 가져오기').click();
+  await p.getByLabel('빌드 가이드 제목').waitFor();
+  assert.equal(await p.getByLabel('빌드 가이드 제목').inputValue(), guideName);
+  assert.deepEqual((await saved(p)).pob2State, original.pob2State);
+  assert.deepEqual((await saved(p)).savedBuilds, original.savedBuilds);
+  await p.getByLabel('빌드 가이드 제목').scrollIntoViewIfNeeded();
+  await shot(p, '22-demo-guide');
+  record('Cancelling keeps the practice session; opening only a real guide restores the original build and persists the guide');
+  await p.close();
+
+  p = await newPage();
+  await p.goto(origin);
+  await p.getByText('바닥 아이템 표시를 바꿀래요', { exact: true }).click();
+  await button(p, '아이템 필터 만들기 열기').click();
+  const filterKey = 'wraeclast.filter-ast-draft.v2';
+  const filter = () => p.evaluate(key => JSON.parse(localStorage.getItem(key)), filterKey);
+  await p.waitForFunction(key => !!localStorage.getItem(key), filterKey);
+  const initialFilter = await filter();
+  const example = { name: '친구가 준 필터.filter', mimeType: 'text/plain', buffer: Buffer.from('Show\n  BaseType == "Divine Orb"\n  SetFontSize 45\nHide\n  Rarity Normal') };
+  await p.locator('input[accept=".filter,.txt"]').setInputFiles(example);
+  await p.getByTestId('import-review-filter').waitFor();
+  await p.getByTestId('import-review-cancel').click();
+  await p.locator('dialog.import-review-dialog').waitFor({ state: 'detached' });
+  assert.deepEqual(await filter(), initialFilter);
+  await p.getByText('빌드 가져오기', { exact: true }).first().click();
+  await p.locator('[role=dialog] input[type=file][multiple]').setInputFiles(example);
+  await p.getByTestId('import-review-filter').waitFor();
+  assert.deepEqual(await filter(), initialFilter);
+  await shot(p, '23-filter-review');
+  await p.getByTestId('import-review-filter').click();
+  await p.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.rules.length === 2, filterKey);
+  assert.deepEqual((await filter()).rules.map(r => r.action), ['Show', 'Hide']);
+  const [filterFile] = await Promise.all([p.waitForEvent('download'), button(p, '.filter 다운로드').click()]);
+  assert.match(await readFile(await filterFile.path(), 'utf8'), /Show[\s\S]*Divine Orb[\s\S]*Hide/);
+  record('Both filter import routes preview first; cancel keeps every saved rule and download contains the accepted rules');
+  await p.close();
+
   // Real React update controller with simulated Tauri responses. No download or installer can run.
   p = await newPage();
   const mocks = await readFile(createRequire(import.meta.url).resolve('@tauri-apps/api/mocks'), 'utf8');
@@ -289,8 +352,13 @@ try {
       if (cmd === 'detect_client_log') return 'C:/Games/PoE2/logs/Client.txt';
       if (cmd === 'detect_build_planner_dir') return 'C:/Documents/My Games/Path of Exile 2/BuildPlanner';
       if (cmd === 'build_planner_dir_exists') return true;
-      if (cmd === 'start_log_watcher') { window.starts++; return args.path; }
-      if (cmd === 'stop_log_watcher') return null;
+      if (cmd === 'start_log_watcher') {
+        window.starts++;
+        if (args.path.includes('missing')) throw Error('테스트용 경로 오류');
+        window.watched = args.path;
+        return args.path;
+      }
+      if (cmd === 'stop_log_watcher') { window.watched = ''; return null; }
       if (cmd === 'confirm_windows_update_started' || cmd.startsWith('detect_')) return null;
       if (cmd === 'list_build_files') return [];
       if (cmd === 'download_and_install_update') window.attempts++;
@@ -349,10 +417,20 @@ try {
   assert.equal(await p.evaluate(() => window.starts), 1);
   await stop.scrollIntoViewIfNeeded();
   await shot(p, '19-connection-mock');
+  const logFile = 'C:/Games/PoE2/logs/Client.txt';
+  await p.getByLabel('게임 로그 파일', { exact: true }).fill('C:/missing/Client.txt');
+  await button(p, '새 경로로 재연결').click();
+  await p.getByText('새 경로 연결 실패 · 기존 경로 유지', { exact: true }).waitFor();
+  assert.equal(await p.evaluate(() => window.watched), logFile);
+  assert.equal(await p.evaluate(() => localStorage.getItem('wl.logWatchPath.v1')), logFile);
+  await shot(p, '24-log-reconnect-mock');
+  await p.reload();
+  await p.waitForFunction(path => window.watched === path, logFile);
+  await button(p, '설정 및 게임 연동').click();
   await stop.click();
   await start.waitFor();
   assert.equal(await p.evaluate(() => localStorage.getItem('wl.logWatchPath.v1')), null);
-  record('Simulated path detection alone does not start the log reader; explicit start and stop work');
+  record('Simulated path detection never auto-starts; failed switch keeps the old active path across reload until explicit stop');
   assert.deepEqual(errors, []);
   await writeFile(dest + '/results.json', JSON.stringify({ browser: browser.version(), externalNetwork: false, checks, errors, firstMs }, null, 2) + '\n');
 } catch (e) {

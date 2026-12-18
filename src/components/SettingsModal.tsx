@@ -98,13 +98,9 @@ export function SettingsModal({
     path: string;
     status: 'unchecked' | 'checking' | 'confirmed' | 'missing';
   }>({ path: '', status: 'unchecked' });
-  const [watchedPath, setWatchedPath] = useState<string>(() => (store.logWatchActive ? store.clientLogPath.trim() : ''));
   const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
   const modalRef = useRef<HTMLDivElement | null>(null);
   const prevOpenRef = useRef(open);
-  const prevLogWatchActiveRef = useRef(store.logWatchActive);
-  const clientLogPathRef = useRef(store.clientLogPath);
-  clientLogPathRef.current = store.clientLogPath;
   const isDesktop = isTauriRuntime();
   const isMac = isMacPlatform();
   const prefs = store.displayPrefs;
@@ -122,9 +118,7 @@ export function SettingsModal({
 
   useEffect(() => {
     const justOpened = !prevOpenRef.current && open;
-    const watchFlipped = prevLogWatchActiveRef.current !== store.logWatchActive;
     prevOpenRef.current = open;
-    prevLogWatchActiveRef.current = store.logWatchActive;
     if (justOpened) {
       setShortcutCfg(loadAppShortcutConfig());
       const plannerPath = store.buildPlannerDir.trim();
@@ -135,10 +129,7 @@ export function SettingsModal({
         });
       }
     }
-    if (justOpened || watchFlipped) {
-      setWatchedPath(store.logWatchActive ? store.clientLogPath.trim() : '');
-    }
-  }, [open, store.logWatchActive, store.clientLogPath, store.buildPlannerDir, isDesktop]);
+  }, [open, store.buildPlannerDir, isDesktop]);
 
   useEffect(() => {
     const sync = () => setShortcutCfg(loadAppShortcutConfig());
@@ -411,6 +402,9 @@ export function SettingsModal({
                       onChange={(e) => store.setClientLogPath(e.target.value)}
                     />
                   </label>
+                  {store.watchedLogPath && store.clientLogPath.trim() !== store.watchedLogPath && (
+                    <small style={{ overflowWrap: 'anywhere' }}>현재 읽는 파일 · {store.watchedLogPath}</small>
+                  )}
                   {!isMac && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {WINDOWS_LOG_PRESETS.map((preset) => (
@@ -421,16 +415,11 @@ export function SettingsModal({
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {store.logWatchActive && store.clientLogPath.trim() && store.clientLogPath.trim() !== watchedPath && (
+                    {store.logWatchActive && store.clientLogPath.trim() && store.clientLogPath.trim() !== store.watchedLogPath && (
                       <button
                         type="button"
                         className="btn btn-sm btn-primary"
-                        onClick={() => {
-                          const nextPath = store.clientLogPath.trim();
-                          void store.toggleLogWatcher(nextPath).then((ok) => {
-                            if (ok) setWatchedPath(clientLogPathRef.current.trim());
-                          });
-                        }}
+                        onClick={() => void store.toggleLogWatcher(store.clientLogPath.trim())}
                       >
                         <RefreshCw size={13} /> 새 경로로 재연결
                       </button>
@@ -438,12 +427,7 @@ export function SettingsModal({
                     <button
                       type="button"
                       className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
-                      onClick={() => {
-                        const wasActive = store.logWatchActive;
-                        void store.toggleLogWatcher().then((ok) => {
-                          if (ok) setWatchedPath(wasActive ? '' : clientLogPathRef.current.trim());
-                        });
-                      }}
+                      onClick={() => void store.toggleLogWatcher()}
                     >
                       {store.logWatchActive ? '게임 기록 읽기 중지' : '게임 기록 읽기 시작'}
                     </button>

@@ -23,14 +23,10 @@ import { createCompletedMapRun, normalizeCommanders } from '../engine/telemetryE
 import { createTradeLedgerEntry } from '../engine/tradeLedgerEngine';
 import {
   detectBuildPlannerDir,
-  detectClientLogPath,
   isTauriRuntime,
   listBuildFiles,
   readBuildFile,
   setCompactHudWindow,
-  startLogWatcher,
-  stopLogWatcher,
-  subscribeLogEvents,
   writeBuildFile,
 } from '../services/nativeBridge';
 import { playHideoutChime } from '../services/soundAlert';
@@ -61,6 +57,7 @@ import {
   type DatasetPayload,
   type ToastTone,
 } from './slices/storePersistence';
+import { useLogWatcher } from './slices/useLogWatcher';
 import { useAiCoachSlice } from './slices/useAiCoachSlice';
 import { useMarketSlice } from './slices/useMarketSlice';
 import { usePlayLedgerSlice } from './slices/usePlayLedgerSlice';
@@ -140,9 +137,10 @@ export function useAppStore() {
 
   // Desktop environment & Client.txt telemetry state
   const isDesktop = isTauriRuntime();
-  const [clientLogPath, setClientLogPath] = useState(saved.clientLogPath ?? '');
-  const [receivedLogZone, setReceivedLogZone] = useState('');
-  const watcherRequest = useRef(0);
+  const {
+    clientLogPath, setClientLogPath, watchedLogPath, logWatchActive, toggleLogWatcher,
+    receivedLogZone, setReceivedLogZone, ingestLogLineRef,
+  } = useLogWatcher(isDesktop, saved.clientLogPath, pushToast);
   const [buildPlannerDir, setRawBuildPlannerDir] = useState<string>(
     saved.buildPlannerDir ?? '',
   );
@@ -166,7 +164,6 @@ export function useAppStore() {
     },
     [refreshLocalBuildFiles],
   );
-  const [logWatchActive, setLogWatchActive] = useState<boolean>(false);
   const logWatchActiveRef = useRef(logWatchActive);
   logWatchActiveRef.current = logWatchActive;
   const [hideoutSoundEnabled, setHideoutSoundEnabled] = useState<boolean>(saved.hideoutSoundEnabled ?? true);
@@ -604,6 +601,8 @@ export function useAppStore() {
   }, [snapshotPayload, playLedger, squad, market, currentZone, isInHideout, zoneEnteredAt, sessionDeaths, syncZoneTelemetry, pushToast]);
 
   const clearDemoData = useCallback(() => {
+    // A batch can still hold a callback from the render before the first file exited practice.
+    if (!isDemoDataActiveRef.current) return;
     const backup = demoBackupRef.current;
     setRecentEvents([]);
     observedZoneEntry.current = null;
@@ -860,42 +859,7 @@ export function useAppStore() {
     };
   }, [isDesktop, saved.buildPlannerDir, setBuildPlannerDir]);
 
-  const ingestLogLineRef = useRef(ingestLogLine);
   ingestLogLineRef.current = ingestLogLine;
-
-  // Subscribe before starting the watcher: startup emits the existing tail synchronously.
-  // Remember only a path the player explicitly started. A detected location is not consent.
-  useEffect(() => {
-    if (!isDesktop) return;
-    let cancelled = false;
-    const request = watcherRequest.current;
-    let unsub: (() => void) | null = null;
-    void (async () => {
-      const off = await subscribeLogEvents((line) => ingestLogLineRef.current(line, true));
-      if (cancelled) { off(); return; }
-      unsub = off;
-      let enabledPath = '';
-      try { enabledPath = localStorage.getItem('wl.logWatchPath.v1') ?? ''; } catch { /* session only */ }
-      if (watcherRequest.current !== request) return;
-      if (enabledPath && enabledPath === saved.clientLogPath) {
-        const result = await startLogWatcher(enabledPath);
-        if (cancelled || watcherRequest.current !== request) return;
-        if (result.ok) setLogWatchActive(true);
-        else pushToast('gold', '게임 기록 읽기 대기', '설정에서 Client.txt 위치를 확인하고 다시 시작하세요.');
-      } else if (!saved.clientLogPath) {
-        const detected = await detectClientLogPath();
-        if (detected && !cancelled && watcherRequest.current === request) {
-          setClientLogPath(current => current || detected);
-        }
-      }
-    })().catch(() => {
-      if (!cancelled) pushToast('gold', '게임 기록을 연결하지 못했습니다', '앱을 다시 열고 설정에서 확인하세요.');
-    });
-    return () => {
-      cancelled = true;
-      unsub?.();
-    };
-  }, [isDesktop, saved.clientLogPath, pushToast]);
 
   // Death log CRUD & regex export
   const addDeathLog = useCallback(
@@ -1030,43 +994,6 @@ export function useAppStore() {
     return raw;
   }, []);
 
-  const toggleLogWatcher = useCallback(async (pathOverride?: string): Promise<boolean> => {
-    const cleanOverride = pathOverride?.trim();
-    watcherRequest.current++;
-    setReceivedLogZone('');
-    try { localStorage.removeItem('wl.logWatchPath.v1'); } catch { /* session only */ }
-    if (logWatchActive && !cleanOverride) {
-      await stopLogWatcher();
-      setLogWatchActive(false);
-      return true;
-    }
-    if (logWatchActive && cleanOverride) {
-      await stopLogWatcher();
-      setLogWatchActive(false);
-    }
-    let targetPath = cleanOverride || clientLogPath.trim();
-    if (cleanOverride && cleanOverride !== clientLogPath) {
-      setClientLogPath(cleanOverride);
-    }
-    let res = targetPath ? await startLogWatcher(targetPath) : { ok: false, error: '' };
-    if (!targetPath && isDesktop) {
-      const detected = await detectClientLogPath();
-      if (detected) {
-        targetPath = detected;
-        setClientLogPath(detected);
-        res = await startLogWatcher(detected);
-      }
-    }
-    if (res.ok) {
-      setLogWatchActive(true);
-      try { localStorage.setItem('wl.logWatchPath.v1', targetPath); } catch { /* session only */ }
-      pushToast('jade', '게임 기록 읽기 시작', targetPath);
-      return true;
-    }
-    pushToast('gold', '게임 자동 연동 안내', res.error || '상단 [설정]에서 게임 설치 경로를 확인해 주세요.');
-    return false;
-  }, [clientLogPath, isDesktop, logWatchActive, pushToast]);
-
   const storeApi = {
     activeView,
     setActiveView,
@@ -1120,6 +1047,7 @@ export function useAppStore() {
     refreshLocalBuildFiles,
     localBuildFiles,
     logWatchActive,
+    watchedLogPath,
     receivedLogZone,
     toggleLogWatcher,
     hideoutSoundEnabled,

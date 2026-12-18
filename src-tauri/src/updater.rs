@@ -1268,6 +1268,28 @@ fn windows_update_backup_path(current_exe: &Path, attempt_id: &str) -> Result<Pa
 }
 
 #[cfg(any(target_os = "windows", test))]
+fn existing_portable_backup(exe: &Path) -> Result<Option<PathBuf>, String> {
+    let parent = exe.parent().ok_or("실행 폴더를 찾을 수 없습니다.")?;
+    let file_name = exe
+        .file_name()
+        .ok_or("실행 파일 이름을 찾을 수 없습니다.")?;
+    let prefix = format!("{}.", file_name.to_string_lossy().to_lowercase());
+    let scan_error = |e| format!("이전 업데이트 백업을 확인할 수 없어 교체를 중단했습니다. {e}");
+    for entry in fs::read_dir(parent).map_err(scan_error)? {
+        let entry = entry.map_err(scan_error)?;
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if let Some(suffix) = name.strip_prefix(&prefix) {
+            if (suffix == "bak" || suffix.ends_with(".bak"))
+                && !entry.file_type().map_err(scan_error)?.is_dir()
+            {
+                return Ok(Some(entry.path()));
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(any(target_os = "windows", test))]
 fn write_windows_update_diagnostic(
     path: &Path,
     diagnostic: &WindowsUpdateDiagnostic,
@@ -1463,7 +1485,13 @@ try {
     throw "Portable version did not match target: $actualVersion"
   }
   $failureCode = 'backup_already_exists'
-  if (Test-Path -LiteralPath $env:WL_BAK_EXE) {
+  $prefix = [IO.Path]::GetFileName($env:WL_TARGET_EXE) + '.'
+  $dir = [IO.Path]::GetDirectoryName($env:WL_TARGET_EXE)
+  $leftover = Get-ChildItem -LiteralPath $dir -File -Force | Where-Object {
+    $_.Name.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+      $_.Name.EndsWith('.bak', [StringComparison]::OrdinalIgnoreCase)
+  } | Select-Object -First 1
+  if ($leftover) {
     throw 'A previous update backup still exists.'
   }
 
@@ -1510,7 +1538,7 @@ pub fn confirm_windows_update_started() -> Result<Option<WindowsUpdateStartupSta
         }
         let mut diagnostic = read_windows_update_diagnostic(&state_path)?;
         let backup_pending = diagnostic.selected_mode == INSTALL_MODE_WINDOWS_PORTABLE
-            && windows_update_backup_path(&current_exe, &diagnostic.attempt_id)?.exists();
+            && existing_portable_backup(&current_exe)?.is_some();
         if !matches!(
             diagnostic.last_stage.as_str(),
             "relaunch_started" | "awaiting_startup_confirmation"
@@ -1646,16 +1674,16 @@ fn apply_verified_update(
 
     let staged_new = current_exe.with_extension("exe.new");
     let backup_exe = windows_update_backup_path(&current_exe, &attempt_id)?;
-    if backup_exe.exists() {
+    if let Some(leftover) = existing_portable_backup(&current_exe)? {
         let mut failed = diagnostic;
         failed.last_stage = "failed".to_string();
         failed.error_code = Some("backup_already_exists".to_string());
         let _ = write_windows_update_diagnostic(&state_path, &failed);
         let _ = Command::new("explorer.exe")
             .arg("/select,")
-            .arg(&backup_exe)
+            .arg(&leftover)
             .spawn();
-        return Err("이전 업데이트 백업이 남아 있어 원본 보존을 위해 교체를 중단했습니다. 열린 폴더에서 .exe.bak 파일과 실행 상태를 확인해 주세요.".to_string());
+        return Err("이전 업데이트 백업이 남아 있어 원본 보존을 위해 교체를 중단했습니다. 열린 폴더에서 선택된 .bak 파일과 실행 상태를 확인해 주세요.".to_string());
     }
     if let Err(err) = fs::copy(verified_file, &staged_new) {
         let mut failed = diagnostic;
@@ -2159,6 +2187,30 @@ mod tests {
         assert!(portable.contains("awaiting_startup_confirmation"));
         assert!(portable.contains("if (-not $startupConfirmed) { Write-State"));
         assert!(!portable.contains("Remove-Item -LiteralPath $env:WL_BAK_EXE"));
+    }
+
+    #[test]
+    fn previous_attempt_and_legacy_backups_block_portable_replacement() {
+        let dir = std::env::temp_dir().join(format!("수첩 백업 {}", windows_update_attempt_id()));
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join("Ledger [test].exe");
+        let other = dir.join("other.exe.first.bak");
+        fs::write(&other, b"other").unwrap();
+        fs::write(dir.join("Ledger [test].exe.new"), b"stage").unwrap();
+        fs::write(dir.join("Ledger [test].exe.bak.txt"), b"note").unwrap();
+        assert_eq!(existing_portable_backup(&exe).unwrap(), None);
+        for prior in [
+            windows_update_backup_path(&exe, "win-123-456").unwrap(),
+            dir.join("Ledger [test].exe.bak"),
+            dir.join("LEDGER [TEST].EXE.earlier.BAK"),
+        ] {
+            fs::write(&prior, b"original").unwrap();
+            assert_eq!(existing_portable_backup(&exe).unwrap(), Some(prior.clone()));
+            assert_eq!(fs::read(&prior).unwrap(), b"original");
+            fs::remove_file(prior).unwrap();
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(existing_portable_backup(&exe).is_err());
     }
 
     #[test]

@@ -143,7 +143,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
   const relatedTopics = RELATED_TOPICS[topic];
 
   const closeWith = (outcome: OnboardingOutcome) => {
-    saveOnboardingOutcome(outcome, topic);
+    saveOnboardingOutcome(outcome, stage === 'choose' ? undefined : topic);
     onClose(outcome);
   };
 

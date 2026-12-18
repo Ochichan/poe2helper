@@ -8,6 +8,8 @@ import {
   type LoadedPob2Bundle,
 } from '../../services/pob2DataLoader';
 import { normalizePassiveVariantChoices } from '../../engine/passiveVariantChoices';
+import { parsePoe2Filter } from '../../engine/filterParser';
+import { validateFilterAst } from '../../engine/filterAst';
 import { isEmptyGearSlot } from '../../engine/pobItemText';
 
 export interface ImportReview {
@@ -67,6 +69,27 @@ export async function reviewBuild(
     warnings: [...new Set(notes)],
   };
   return { review, state: normalized };
+}
+
+export function reviewFilter(text: string, name: string) {
+  const parsed = parsePoe2Filter(text, name);
+  if (!parsed.rules.length) throw new Error('표시하거나 숨길 규칙이 없습니다. Show, Hide 또는 Minimal이 들어 있는 .filter 파일을 선택하세요.');
+  const validation = validateFilterAst(parsed);
+  const count = (action: string) => parsed.rules.filter(rule => rule.action === action).length;
+  const warnings = [
+    '수첩에서 편집 중인 필터를 교체합니다. 기존 규칙이 필요하면 먼저 파일로 저장하세요.',
+    '게임에는 아직 적용되지 않습니다. 저장 후 게임 설정에서 직접 선택하세요.',
+  ];
+  if (!validation.valid) warnings.push(`오류 ${validation.errors.length}건을 수정해야 저장할 수 있습니다.`);
+  const review: ImportReview = {
+    source: '아이템 필터',
+    name,
+    guide: true,
+    counts: `규칙 ${parsed.rules.length}개 · 표시 ${count('Show')} · 숨김 ${count('Hide')} · 간소화 ${count('Minimal')}`,
+    warnings: [...warnings, ...validation.errors.slice(0, 3), ...validation.warnings.slice(0, 3)],
+  };
+  const choices = [{ id: 'filter', label: '필터 편집기에 열기', primary: true }];
+  return { parsed, review, choices };
 }
 
 export function reviewGuide(guide: OfficialBuildGuide): ImportReview {
