@@ -365,7 +365,14 @@ export interface SkillLinkSetup {
   gemLevel: number;
   quality: number;
   linkSockets: 2 | 3 | 4 | 5 | 6;
+  /** Ordered sockets after the primary gem. Empty strings represent unoccupied sockets. */
   supportIds: string[];
+  /** Zero-based socket indices of active gems inside a meta skill. */
+  linkedActiveIndices?: number[];
+  linkedGemSettings?: Record<number, { skillPart?: number; statSet?: number; count?: number }>;
+  activeGemEnabled?: boolean;
+  mainActiveSkill?: number;
+  mainActiveSkillCalcs?: number;
   /** Gem level of each support, parallel to `supportIds`. Absent means level 20. */
   supportLevels?: number[];
   /** Quality of each support, parallel to `supportIds`. Absent means 0. */
@@ -454,11 +461,32 @@ export interface Pob2WeaponSetSharedSlots {
   offhand: boolean;
 }
 
+export interface PobInputLoss {
+  groupId: string;
+  gemId?: string;
+  reason: string;
+  scope: 'skills' | 'config';
+}
+
+export interface PobCustomModifierBlock {
+  title: string;
+  enabled: boolean;
+  text: string;
+}
+
+export interface PobGrantedSkill extends SkillLinkSetup {
+  source: string;
+  sourceSlot?: string;
+}
+
 export interface Pob2FormatDiagnostics {
+  inputLosses?: PobInputLoss[];
   source: 'official_character' | 'pob2_xml' | 'ggg_build';
   duplicateNodeIds?: string[];
   unknownNodeIds?: string[];
   unsupportedWeaponSets?: number[];
+  /** Build-wide subset of verificationBlockedReasons retained when switching tree specs. */
+  buildBlockedReasons?: string[];
   verificationBlockedReasons?: string[];
 }
 
@@ -472,6 +500,7 @@ export interface Pob2PassivePointBudget {
 }
 
 export interface Pob2TreeSpec {
+  formatDiagnostics?: Pob2FormatDiagnostics;
   classId?: string;
   ascendancyId?: string;
   id: string;
@@ -509,6 +538,9 @@ export interface Pob2PatchModeProfile {
   attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
   variantOverrides?: Record<string, string>;
   jewelItems?: Record<string, string>;
+  customModifierBlocks?: PobCustomModifierBlock[];
+  grantedSkills?: PobGrantedSkill[];
+  activeGrantedSkillId?: string;
   pobConfig?: Record<string, number | boolean | string>;
   pobMappedAtImport?: Record<string, number | boolean | string>;
   formatDiagnostics?: Pob2FormatDiagnostics;
@@ -597,6 +629,9 @@ export interface Pob2BuildState {
   /** PoB2 1.0 passive variant selection: passive node id -> effect id. */
   variantOverrides?: Record<string, string>;
   jewelItems?: Record<string, string>;
+  customModifierBlocks?: PobCustomModifierBlock[];
+  grantedSkills?: PobGrantedSkill[];
+  activeGrantedSkillId?: string;
   pobConfig?: Record<string, number | boolean | string>;
   /** Import-time mapped defaults omitted on export while unchanged. */
   pobMappedAtImport?: Record<string, number | boolean | string>;

@@ -1,3 +1,4 @@
+import { verificationProblems } from './pobIntegrity';
 import type { Pob2BuildState, Pob2TreeData } from '../types/pob2';
 import type { PobPreciseView } from '../types/pobPrecise';
 
@@ -11,9 +12,10 @@ export function calculationEvidence(
   tree: Pob2TreeData | undefined,
   view?: PobPreciseView | null,
 ) {
-  const outputs = currentResults(view);
+  const blockers = verificationProblems(state);
+  const outputs = blockers.length ? null : currentResults(view);
   const group = outputs?.socketGroups.find((row) => row.index === outputs.mainSkill.socketGroup);
-  const status = outputs
+  const status = blockers.length ? 'blocked' : outputs
     ? 'native'
     : view?.state === 'error'
       ? 'error'
@@ -25,6 +27,11 @@ export function calculationEvidence(
   const boss = state.pobConfig?.enemyIsBoss;
   return {
     status,
+    ...(blockers.length ? { blockers } : {}),
+    ...(outputs?.pact ? { pact: outputs.pact } : {}),
+    ...(outputs?.fullDps?.skills.some(s => s.trigger) ? {
+      triggers: outputs.fullDps.skills.filter(s => s.trigger).map(({ name, trigger, dps, count }) => ({ name, trigger, dps, count })),
+    } : {}),
     revision: outputs ? (view?.revision ?? null) : null,
     source: outputs ? 'pob2' : tree?.version === '1_0' ? 'scoped' : tree ? 'estimate' : 'pending',
     treeVersion: tree?.version ?? state.treeVersion ?? null,

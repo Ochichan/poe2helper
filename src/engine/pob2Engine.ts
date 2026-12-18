@@ -825,6 +825,7 @@ export function calculationRuntimeInfo(
   const setup = state.skills.find((skill) => skill.id === state.activeSkillSetupId) ?? state.skills[0];
   const skill = setup ? gemsData.activeSkills.find((entry) => entry.id === setup.activeSkillId) : undefined;
   const provenance = gemsData.calculation;
+  const losses = state.formatDiagnostics?.inputLosses ?? [];
   if (!provenance) {
     return {
       dataVersion: gemsData.version,
@@ -858,12 +859,12 @@ export function calculationRuntimeInfo(
       primaryConvertedDamageType: null,
       appliedVerifiedSupportIds: [],
       scopedDps: { value: null, scope: 'whole_character_estimate', includesSupports: true, wholeCharacter: true, reason: null },
-      completeDpsAvailable: true,
-      limitations: ['compact PoB2 data estimate; use the embedded PoB2 engine for precise 0.5 verification'],
+      completeDpsAvailable: !losses.length && !state.skills.some(s => s.linkedActiveIndices?.length),
+      limitations: [...losses.map(loss => loss.reason), 'compact PoB2 data estimate; use the embedded PoB2 engine for precise 0.5 verification'],
     };
   }
 
-  const limitations = [...provenance.limitations];
+  const limitations = [...provenance.limitations, ...losses.map(loss => loss.reason)];
   // The verified base hit uses the gem's intrinsic level, including corruption.
   const gemMultiplier = setup && skill?.damageMultiplierByLevel?.[clampedSkillLevel(skill, gemLevelWithCorruption(setup))];
   const verifiedBaseMultiplier = skill?.calculationAvailable !== false && Boolean(gemMultiplier) && skill?.isAttack === true;

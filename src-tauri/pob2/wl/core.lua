@@ -446,8 +446,9 @@ function M.outputs()
 	local b = wl.build()
 	local output = b.calcsTab.mainOutput
 	local env = b.calcsTab.mainEnv
-	return {
+	local result = {
 		player = scalar_fields(output),
+		pactVersion = wl.pact.capability,
 		weaponSet = env.weaponSet,
 		passiveOwnership = passive_ownership(b.spec),
 		minion = output.Minion and scalar_fields(output.Minion) or null,
@@ -463,6 +464,11 @@ function M.outputs()
 		warnings = collect_warnings(),
 		notCounted = not_counted(),
 	}
+	local pact = wl.pactOutput()
+	if pact then
+		result.pact = pact
+	end
+	return result
 end
 
 local function group_at(index)
@@ -715,6 +721,11 @@ function M.setConfig(args)
 			customText = v == null and "" or v
 		elseif not varData then
 			error("unknown config option: " .. tostring(var), 0)
+		elseif var == "wlCurrentMana" and v ~= null then
+			local n = tonumber(v)
+			if not n or n ~= n or n == math.huge or n == -math.huge or n < 0 then
+				error("wlCurrentMana expects a finite non-negative number", 0)
+			end
 		end
 		if var == "customMods" then
 			-- handled below

@@ -272,10 +272,10 @@ export function createInitialPob2State(): Pob2BuildState {
 }
 
 /**
- * Default build loaded on a fresh app launch or "new blank build".
+ * Compatibility baseline reused by legacy estimates, tests, and version transitions.
  * Uses 100% PoB2 0.5-compatible skills and translatable Korean gear mods so the
  * embedded PoB2 LuaJIT engine calculates real DPS with zero missing-gem warnings
- * on first launch (while keeping `createInitialPob2State()` intact for legacy fixtures).
+ * while `createFreshAppStartupPob2State()` owns the current new-user version.
  */
 export const APP_STARTUP_POB2_GEAR: Record<GearSlotId, EquippedGearSlot> = {
   ...INITIAL_POB2_GEAR,
@@ -344,5 +344,30 @@ export function createAppStartupPob2State(): Pob2BuildState {
     activeSkillSetupId: 'sk-main-arc',
     enemyResPct: 30,
     enemyLevel: 82,
+  };
+}
+
+/** New installations start on 1.0 without rewriting existing or compatibility 0.5 states. */
+export function createFreshAppStartupPob2State(): Pob2BuildState {
+  const legacy = createAppStartupPob2State();
+  const gear = structuredClone(legacy.gear);
+  gear.amulet.modLines = [...gear.amulet.modLines, '지능 +80', '민첩 +80'];
+  const skills = legacy.skills
+    .filter((setup) => setup.activeSkillId !== 'WindDancerPlayer')
+    .map((setup) => ({
+      ...setup,
+      gemLevel: 10,
+      supportIds: setup.supportIds.map((id) =>
+        id === 'SupportLightningPenetrationPlayer' ? 'SupportElementalPenetrationPlayer' : id,
+      ),
+    }));
+  return {
+    ...legacy,
+    patchMode: '1.0',
+    treeVersion: '1_0',
+    rule10ZeroTreeCrit: true,
+    rule10AllowDupSupports: false,
+    gear,
+    skills,
   };
 }

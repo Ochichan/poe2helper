@@ -1,3 +1,4 @@
+import { hasPact } from './pobIntegrity';
 import { equipActiveSlot } from './activeGear';
 import {
   POE2_UNIQUE_ITEMS,
@@ -552,6 +553,7 @@ export function runBuildOptimization(
   hooks: BuildOptimizerHooks = {},
 ): BuildOptimizationResult {
   const blockers = pob2VerificationBlockers(baseState);
+  if (hasPact(baseState)) blockers.push('화염술사의 계약 빌드는 간이 최적화 대신 PoB2 정밀 비교를 사용하세요.');
   if (blockers.length) throw new Error(blockers.join(' · '));
   const startedAt = performance.now();
   const seed = req.seed ?? 20261210;
@@ -1044,7 +1046,7 @@ export function runBuildOptimization(
       // Exact Branch-and-Bound optimal support links for the refined state
       const activeSetup = workingState.skills.find((s) => s.id === workingState.activeSkillSetupId) ?? workingState.skills[0];
       let optimalSupportIds: string[] = activeSetup ? [...activeSetup.supportIds] : [];
-      if (activeSetup && !checkStop(phaseDeadline, phaseEvalCap)) {
+      if (activeSetup && !activeSetup.linkedActiveIndices?.length && !checkStop(phaseDeadline, phaseEvalCap)) {
         const optSup = computeOptimalSupportLinks(bundle.tree, bundle.gems, bundle.socketables, workingState);
         const targetLinks = Math.max(2, Math.min(6, activeSetup.linkSockets));
         const step = optSup.steps.find((st) => st.links === targetLinks) ?? optSup.steps[optSup.steps.length - 1];

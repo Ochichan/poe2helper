@@ -241,7 +241,7 @@ describe('PoB2 1.0 calc parity', () => {
     expect(pob2VerificationBlockers(parsed.state)).toEqual([]);
   });
 
-  it('attaches non-fatal notCounted lines as warnings in verifyListingShortlist instead of rejecting valid DPS/EHP', async () => {
+  it.each([false, true])('keeps non-fatal listing warnings and respects a zero Full DPS when checked=%s', async (checked) => {
     const base = createAppStartupPob2State();
     const helmetRaw = `Item Class: Helmets\nRarity: RARE\nTest Crown\nImperial Greathelm\nItem Level: 80\nArmour: 300\nImplicits: 0\n+80 to maximum Life\n+20% to Fire Resistance`;
     const listing: ListingCandidate = {
@@ -274,6 +274,8 @@ describe('PoB2 1.0 calc parity', () => {
           ? { CombinedDPS: 1000, FullDPS: 0, TotalEHP: 5000, FireResist: 75, ColdResist: 75, LightningResist: 75 }
           : { CombinedDPS: 1200, FullDPS: 0, TotalEHP: 5500, FireResist: 75, ColdResist: 75, LightningResist: 75 },
       );
+      out.socketGroups[0].includeInFullDPS = checked;
+      out.socketGroups[0].enabled = !checked;
       return job(async <R,>(method: string) => {
         if (method === 'outputs') return out as R;
         if (method === 'parseItem') {
@@ -303,7 +305,7 @@ describe('PoB2 1.0 calc parity', () => {
 
     expect(result.rejected).toEqual([]);
     expect(result.verified).toBe(1);
-    expect(result.top[0].metrics.dps).toBe(1200);
+    expect(result.top[0].metrics.dps).toBe(checked ? 0 : 1200);
     expect(result.top[0].warnings).toEqual([
       'PoB2 미적용 줄(Helmet): Unrecognised flavour line',
     ]);

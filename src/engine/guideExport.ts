@@ -148,13 +148,13 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
   };
   const notes = [guide.passives.map((p) => p.nameKo).join(' · '), translation || guide.body].filter(Boolean);
   const skills = exportedIntervals.flatMap((interval) => interval.stages.flatMap((stage) => stage.gems
-    .filter((gem) => gem.kind === 'active' && officialGemId(gem.id, released))
+    .filter((gem) => gem.kind === 'active' && !gem.linkedTo && officialGemId(gem.id, released))
     .map((gem) => ({
       id: officialGemId(gem.id, released)!,
       level_interval: [interval.min_level, interval.max_level] as [number, number],
       additional_text: [stage.title, gem.nameKo].filter(Boolean).join(' · '),
       support_skills: stage.gems
-        .filter((support) => support.kind === 'support' && support.linkedTo === gem.id && officialGemId(support.id, released))
+        .filter((support) => support.linkedTo === gem.id && officialGemId(support.id, released))
         .map((support) => ({
           id: officialGemId(support.id, released)!,
           level_interval: [interval.min_level, interval.max_level] as [number, number],
@@ -208,11 +208,16 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   const level = Math.max(1, Math.min(maxLevel, fromLevel));
   const gemLevel = level <= 5 ? 1 : Math.max(1, Math.min(20, Math.round(level / 4.5)));
   const skills: SkillLinkSetup[] = stage.gems
-    .filter((g) => g.kind === 'active' && calculableActiveIds.has(effectId(g.id))).map((g) => {
-    const supportIds = stage.gems.filter((s) => s.kind === 'support' && s.linkedTo === g.id)
-      .map((s) => effectId(s.id)).filter((id) => calculableSupportIds.has(id)).slice(0, 5);
+    .filter((g) => g.kind === 'active' && !g.linkedTo && calculableActiveIds.has(effectId(g.id))).map((g) => {
+    const linkedGems = stage.gems.filter((s) => s.linkedTo === g.id)
+      .map((s) => ({ id: effectId(s.id), kind: s.kind }))
+      .filter(({ id, kind }) => kind === 'active' ? calculableActiveIds.has(id) : calculableSupportIds.has(id))
+      .slice(0, 5);
+    const supportIds = linkedGems.map(({ id }) => id);
+    const linkedActiveIndices = linkedGems.flatMap(({ kind }, index) => kind === 'active' ? [index] : []);
     return {
       id: g.key, nameKo: g.nameKo, activeSkillId: effectId(g.id), gemLevel, quality: 0, supportIds,
+      ...(linkedActiveIndices.length > 0 ? { linkedActiveIndices } : {}),
       supportLevels: supportIds.map(() => gemLevel),
       linkSockets: Math.max(2, supportIds.length + 1) as SkillLinkSetup['linkSockets'], enabled: true,
     };
@@ -269,19 +274,21 @@ const workstationSlots: Record<GearSlotId, string> = {
 
 /** GGG's format stores gear as slot hints and has no machine-readable combat configuration. */
 export function officialGuideFromWorkstation(state: Pob2BuildState, bundle: LoadedPob2Bundle) {
-  const warnings: string[] = [];
+  const warnings: string[] = (state.formatDiagnostics?.inputLosses ?? [])
+    .map((loss) => `원본 입력 손실: ${loss.reason}`);
   const tree = officialPassivesFromBuildState(state, bundle);
   if (tree.blocked) throw new Error(tree.warnings.join(' '));
   const skills: OfficialBuildSkill[] = [];
-  for (const setup of state.skills.filter(s => s.enabled)) {
+  for (const setup of state.skills.filter(s => s.enabled && s.activeGemEnabled !== false)) {
     const id = officialGemId(setup.activeSkillId, bundle.gems.guideGemIds);
     if (!id) { warnings.push(`공식 가이드 젬 ID 없음: ${setup.activeSkillId}`); continue; }
     const support_skills: string[] = [];
     for (const [index, support] of setup.supportIds.slice(0, setup.linkSockets - 1).entries()) {
       if (setup.disabledSupportIndices?.includes(index)) continue;
+      if (!support) continue;
       const gem = officialGemId(support, bundle.gems.guideGemIds);
       if (gem) support_skills.push(gem);
-      else warnings.push(`공식 가이드 보조 젬 ID 없음: ${support}`);
+      else warnings.push(`공식 가이드 연결 젬 ID 없음: ${support}`);
     }
     skills.push({ id, support_skills, additional_text: `${setup.nameKo} · 젬 레벨 ${setup.gemLevel} · 퀄리티 ${setup.quality}%` });
   }

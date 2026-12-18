@@ -1,3 +1,4 @@
+import { selectedFullDps } from './pobIntegrity';
 import { activeGearSet } from './activeGear';
 import { listingOperations } from '../ai/listingOperations';
 import { applyProposalOperationsToClone } from '../ai/proposalEngine';
@@ -279,10 +280,10 @@ export function evaluateEquipmentEligibilityRecords(
 
 function metricsFromOutputs(outputs: PobOutputs): ListingMetrics | null {
   const actor = outputs.mainSkill.isMinion && outputs.minion ? outputs.minion : outputs.player;
-  const fullDps = outputs.fullDps?.combinedDPS;
+  const fullDps = selectedFullDps(outputs);
   const combinedDps = numeric(actor, 'CombinedDPS');
   const totalDps = numeric(actor, 'TotalDPS');
-  const dps = typeof fullDps === 'number' && Number.isFinite(fullDps) && fullDps > 0
+  const dps = typeof fullDps === 'number' && Number.isFinite(fullDps) && fullDps >= 0
     ? fullDps
     : combinedDps !== null && combinedDps > 0
       ? combinedDps

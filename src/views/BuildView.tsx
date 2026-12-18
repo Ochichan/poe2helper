@@ -1,3 +1,4 @@
+import { hasPact, verificationProblems, selectedFullDps } from '../engine/pobIntegrity';
 import { spellIntrinsicForReport } from '../engine/spellIntrinsics';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { officialPassivesFromBuildState } from '../engine/guideExport';
@@ -156,7 +157,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const precisePlayer = preciseOutputs?.player ?? null;
   const headline = useMemo(() => {
     if (precisePlayer) {
-      const dps = headlineDps(
+      const dps = preciseOutputs && selectedFullDps(preciseOutputs) === 0 ? { value: 0, labelKo: 'Full DPS' } : headlineDps(
         precisePlayer,
         preciseOutputs?.mainSkill?.isMinion ? (preciseOutputs.minion ?? null) : null,
       );
@@ -925,6 +926,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </div>
       </div>
 
+      {verificationProblems(pob).length > 0 && (
+        <section role="alert" className="pobx-notice">
+          <h3 className="pobx-notice-title">정밀 검산 보류</h3>
+          <ul className="pobx-notice-list">{verificationProblems(pob).map(message => <li key={message}>{message}</li>)}</ul>
+          {pob.formatDiagnostics?.inputLosses?.length ? <p>누락된 항목은 원본에서 복구한 뒤 다시 가져오세요.</p> : null}
+        </section>
+      )}
+      {(hasPact(pob) || store.pobPrecise.view.error?.includes('인식하지 못한 젬')) && store.pobPrecise.view.state === 'error' && <p role="alert">{store.pobPrecise.view.error}</p>}
       {showStatBar && report && (
         <>
           {isExpert && <CalculationCoverageNotice report={report} precise={store.pobPrecise.view} />}

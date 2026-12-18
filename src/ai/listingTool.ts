@@ -1,3 +1,4 @@
+import { hasPact, verificationProblems } from '../engine/pobIntegrity';
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import { liveDivineRate, priceListings } from '../engine/shopPlan';
 import { findPartialBudgetCombinations } from '../engine/shopCart';
@@ -32,6 +33,9 @@ export async function runListingTool(
   try {
     const bundle = store.pob2Bundle;
     if (!bundle) throw new Error('빌드 데이터를 불러온 후 다시 비교해 주세요.');
+    const blockers = verificationProblems(store.pob2State);
+    if (blockers.length) throw new Error(blockers.join(' · '));
+    if (hasPact(store.pob2State) && !usePrecise) throw new Error('화염술사의 계약이 포함된 매물 비교에는 정밀 계산이 필요합니다.');
     const league = store.selectedLeague;
     const observed = (store.listingCandidates ?? []).filter(item => item.league === league);
     const { divineRate } = args;
@@ -77,6 +81,7 @@ export async function runListingTool(
     const exportWarnings = usePrecise
       ? exportPob2XmlDetailed(base, bundle).warnings.filter((w) => !isNonFatalPobExportWarning(w))
       : [];
+    if (hasPact(base) && exportWarnings.length) throw new Error(exportWarnings.join(' · '));
     const verify = usePrecise && !exportWarnings.length;
     if (verify) {
       opts.onProgress?.('상위 조합을 PoB2로 다시 계산하는 중…');

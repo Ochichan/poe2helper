@@ -13,7 +13,7 @@ export function skillRequiresBothSets(skill: SkillLinkSetup): boolean {
 
 export function skillAvailableInSet(skill: SkillLinkSetup, set: ActiveGearSet, state?: Pob2BuildState): boolean {
   if (set === 3 && (!state || !hasThirdWeaponSet(state))) return false;
-  if (!skill.enabled || skill.weaponSetExcluded) return false;
+  if (!skill.enabled || skill.activeGemEnabled === false || skill.weaponSetExcluded) return false;
   if (skill.grantedWeaponSet && skill.grantedWeaponSet !== set &&
       (skill.grantedBySlot === 'weapon' || skill.grantedBySlot === 'offhand') &&
       (skill.grantedWeaponSet === 3 || set === 3 || !state?.weaponSet2Shared?.[skill.grantedBySlot])) return false;

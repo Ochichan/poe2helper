@@ -6,7 +6,7 @@ import {
 } from '../../data/buildData';
 import { INITIAL_CAMPAIGN_STEPS } from '../../data/campaignData';
 import { CHEAT_SHEETS } from '../../data/cheatsheetData';
-import { createAppStartupPob2State } from '../../data/pob2Defaults';
+import { createAppStartupPob2State, createFreshAppStartupPob2State } from '../../data/pob2Defaults';
 import { INITIAL_LAUNCH_CHECKLIST } from '../../data/squadData';
 import { INITIAL_TRADE_PRESETS } from '../../data/tradeData';
 import { isCompleteBuildState } from '../../engine/buildStateGuard';
@@ -50,6 +50,8 @@ const VALID_REGEX_MODES: ReadonlyArray<SavedRegexSlot['mode']> = ['waystone', 'v
 const PUBLIC_SHARE_ID_RE = /^[A-Za-z0-9_-]{4,32}$/;
 const DEFAULT_REGEX_SLOTS_JSON = JSON.stringify(INITIAL_SAVED_REGEX_SLOTS);
 const DEFAULT_LAUNCH_CHECKLIST_JSON = JSON.stringify(INITIAL_LAUNCH_CHECKLIST);
+const LEGACY_STARTUP_POB2_JSON = JSON.stringify(createAppStartupPob2State());
+const FRESH_STARTUP_POB2_JSON = JSON.stringify(createFreshAppStartupPob2State());
 
 function normalizeRegexMode(raw: unknown): SavedRegexSlot['mode'] {
   return typeof raw === 'string' && (VALID_REGEX_MODES as readonly string[]).includes(raw)
@@ -150,7 +152,7 @@ function extractBackupMeta(record: PreLoginBackupRecord | null): PreLoginBackupM
 function isStartupDefaultPob2(state: Pob2BuildState | undefined, startupDefaultJson?: string): boolean {
   if (!state) return true;
   const json = JSON.stringify(state);
-  if (json === JSON.stringify(createAppStartupPob2State())) return true;
+  if (json === LEGACY_STARTUP_POB2_JSON || json === FRESH_STARTUP_POB2_JSON) return true;
   if (startupDefaultJson && json === startupDefaultJson) return true;
   return false;
 }
@@ -231,7 +233,7 @@ export function createEmptyDatasetPayload(): Partial<DatasetPayload> {
     savedRegexSlots: structuredClone(INITIAL_SAVED_REGEX_SLOTS),
     launchChecklist: structuredClone(INITIAL_LAUNCH_CHECKLIST),
     priceAlerts: [],
-    pob2State: createAppStartupPob2State(),
+    pob2State: createFreshAppStartupPob2State(),
     savedBuilds: [],
     activeSavedBuildId: '',
     cheatNotes: {},

@@ -1516,64 +1516,109 @@ export function buildStateFromOfficialBuild(
 
   // Build skill lookup maps.
   const effectByItem = guideEffectsByItem(bundle.gems.guideGemIds);
-  const activeByKey = new Map<string, (typeof bundle.gems.activeSkills)[number]>();
-  const supportByKey = new Map<string, (typeof bundle.gems.supportGems)[number]>();
+  const activeById = new Map<string, (typeof bundle.gems.activeSkills)[number]>();
+  const supportById = new Map<string, (typeof bundle.gems.supportGems)[number]>();
+  const activeByName = new Map<string, Array<(typeof bundle.gems.activeSkills)[number]>>();
+  const supportByName = new Map<string, Array<(typeof bundle.gems.supportGems)[number]>>();
+
+  const addName = <T extends { id: string },>(map: Map<string, T[]>, key: string, gem: T) => {
+    if (!key) return;
+    const matches = map.get(key) ?? [];
+    if (!matches.some((candidate) => candidate.id === gem.id)) map.set(key, [...matches, gem]);
+  };
 
   for (const gem of bundle.gems.activeSkills) {
-    activeByKey.set(fold(gem.id), gem);
-    activeByKey.set(fold(gem.name), gem);
-    if (gem.nameKo) activeByKey.set(fold(gem.nameKo), gem);
+    activeById.set(fold(gem.id), gem);
+    addName(activeByName, fold(gem.name), gem);
+    if (gem.nameKo) addName(activeByName, fold(gem.nameKo), gem);
   }
   for (const gem of bundle.gems.supportGems) {
-    supportByKey.set(fold(gem.id), gem);
-    supportByKey.set(fold(gem.name), gem);
-    if (gem.nameKo) supportByKey.set(fold(gem.nameKo), gem);
+    supportById.set(fold(gem.id), gem);
+    addName(supportByName, fold(gem.name), gem);
+    if (gem.nameKo) addName(supportByName, fold(gem.nameKo), gem);
   }
+
+  const uniqueNamed = <T,>(map: Map<string, T[]>, key: string): T | undefined => {
+    const matches = map.get(key) ?? [];
+    return matches.length === 1 ? matches[0] : undefined;
+  };
 
   const resolveActive = (rawId: string) => {
     const mapped = effectByItem.get(rawId) ?? effectByItem.get(rawId.replace('/Gem/', '/Gems/')) ?? rawId;
     const tail = rawId.split('/').pop() ?? rawId;
     return (
-      activeByKey.get(fold(mapped)) ??
-      activeByKey.get(fold(rawId)) ??
-      activeByKey.get(fold(tail.replace(/^SkillGem/i, '')))
+      activeById.get(fold(mapped)) ??
+      activeById.get(fold(rawId)) ??
+      activeById.get(fold(tail)) ??
+      uniqueNamed(activeByName, fold(tail.replace(/^SkillGem/i, ''))) ??
+      uniqueNamed(activeByName, fold(rawId))
     );
   };
   const resolveSupport = (rawId: string) => {
     const mapped = effectByItem.get(rawId) ?? effectByItem.get(rawId.replace('/Gem/', '/Gems/')) ?? rawId;
     const tail = rawId.split('/').pop() ?? rawId;
     return (
-      supportByKey.get(fold(mapped)) ??
-      supportByKey.get(fold(rawId)) ??
-      supportByKey.get(fold(tail.replace(/^SupportGem/i, '')))
+      supportById.get(fold(mapped)) ??
+      supportById.get(fold(rawId)) ??
+      supportById.get(fold(tail)) ??
+      uniqueNamed(supportByName, fold(tail.replace(/^SupportGem/i, ''))) ??
+      uniqueNamed(supportByName, fold(rawId))
     );
   };
 
   const skills: SkillLinkSetup[] = [];
+  const inputLosses: NonNullable<NonNullable<Pob2BuildState['formatDiagnostics']>['inputLosses']> = [];
   let unmatchedSkills = 0;
   for (const [idx, rawSkill] of (guide.skills ?? []).entries()) {
     const rawId = typeof rawSkill === 'string' ? rawSkill : rawSkill.id;
+    const sourceGroupId = `build-skill-${idx + 1}`;
     const active = resolveActive(rawId);
     if (!active) {
       unmatchedSkills++;
+      inputLosses.push({
+        groupId: sourceGroupId,
+        gemId: rawId,
+        reason: `스킬 젬 '${rawId}'을 현재 젬 카탈로그에서 하나로 식별하지 못해 제외했습니다.`,
+        scope: 'skills',
+      });
       continue;
     }
+    const groupId = `build-skill-${idx}-${active.id}`;
     const rawSupports = typeof rawSkill === 'string' ? [] : (rawSkill.support_skills ?? []);
     const supportIds: string[] = [];
-    for (const rawSup of rawSupports) {
+    const linkedActiveIndices: number[] = [];
+    for (const rawSup of rawSupports.slice(0, 5)) {
       const supId = typeof rawSup === 'string' ? rawSup : rawSup.id;
-      const sup = resolveSupport(supId);
-      if (sup && !supportIds.includes(sup.id) && supportIds.length < 5) {
-        supportIds.push(sup.id);
+      const linkedActive = resolveActive(supId);
+      const linkedGem = linkedActive ?? resolveSupport(supId);
+      if (linkedGem) {
+        if (linkedActive) linkedActiveIndices.push(supportIds.length);
+        supportIds.push(linkedGem.id);
+      } else {
+        inputLosses.push({
+          groupId,
+          gemId: supId,
+          reason: `'${active.name}'의 연결 젬 '${supId}'을 현재 젬 카탈로그에서 하나로 식별하지 못해 제외했습니다.`,
+          scope: 'skills',
+        });
+        supportIds.push('');
       }
     }
+    if (rawSupports.length > 5) {
+      inputLosses.push({
+        groupId,
+        reason: `'${active.name}'의 여섯 번째 이후 연결 젬은 앱의 6링크 한도를 넘어 제외했습니다.`,
+        scope: 'skills',
+      });
+    }
     skills.push({
-      id: `build-skill-${idx}-${active.id}`,
+      id: groupId,
       nameKo: active.nameKo || active.name,
       activeSkillId: active.id,
       gemLevel: 19,
       quality: 0,
       supportIds,
+      ...(linkedActiveIndices.length > 0 ? { linkedActiveIndices } : {}),
       supportLevels: supportIds.map(() => 19),
       linkSockets: Math.max(2, Math.min(6, supportIds.length + 1)) as SkillLinkSetup['linkSockets'],
       enabled: true,
@@ -1673,6 +1718,13 @@ export function buildStateFromOfficialBuild(
     ]
       .filter(Boolean)
       .join('\n\n'),
+    ...(inputLosses.length > 0 ? {
+      formatDiagnostics: {
+        source: 'ggg_build',
+        inputLosses,
+        verificationBlockedReasons: [`원본 스킬 입력 ${inputLosses.length}개를 온전히 보존하지 못했습니다.`],
+      },
+    } : {}),
   };
 
   return {

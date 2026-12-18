@@ -138,13 +138,73 @@ local function restore_granted_gems(snap)
 	end
 end
 
+-- CALCULATOR changes the passive modifiers but only MAIN generates/removes the
+-- granted group. Give the preview its own group list, preserving the user's
+-- cached grant settings and restoring the live list even on calculation errors.
+function wl.pactCalculator(b, calculate)
+	local node = b.spec.nodes[34419]
+	if not node or b.spec.treeVersion ~= "1_0" or not wl.pact.damageMap then
+		return calculate
+	end
+	local tab = b.skillsTab
+	local function newGrant()
+		local skill = data.skills.PyromanticPactPlayer
+		local level = data.gems[data.gemForSkill[skill]].naturalMaxLevel
+		while level > 1 and skill.levels[level].levelRequirement > b.characterLevel do
+			level = level - 1
+		end
+		local removed = tab.skillSets[tab.activeSkillSetId].removedSocketGroupList
+		local cached = removed["Tree:34419\0\0PyromanticPactPlayer"]
+		local group = cached and copyTable(cached, true) or { label = "", enabled = true }
+		group.source, group.sourceNode = "Tree:34419", node
+		local gems = { {
+			skillId = skill.id, nameSpec = skill.name, fromTree = true, level = level,
+			quality = 0, enabled = true, count = 1, enableGlobal1 = true, enableGlobal2 = true,
+		} }
+		for _, gem in ipairs(group.gemList or {}) do
+			gems[#gems + 1] = copyTable(gem, true)
+		end
+		group.gemList = gems
+		tab:ProcessSocketGroup(group)
+		return group
+	end
+	return function(override, ...)
+		local add = override and override.addNodes and override.addNodes[node]
+		local remove = override and override.removeNodes and override.removeNodes[node]
+		if not add and not remove then
+			return calculate(override, ...)
+		end
+		local live, trial = tab.socketGroupList, {}
+		local found = false
+		for i, group in ipairs(live) do
+			if group.source == "Tree:34419" then
+				found = true
+				if remove and i == b.mainSocketGroup then
+					error("select a main skill other than the removed Pyromantic Pact", 0)
+				end
+				trial[i] = remove and { enabled = false, gemList = {} } or group
+			else
+				trial[i] = group
+			end
+		end
+		if add and not found then
+			trial[#trial + 1] = newGrant()
+		end
+		tab.socketGroupList = trial
+		local ok, output = pcall(calculate, override, ...)
+		tab.socketGroupList = live
+		if not ok then error(output, 0) end
+		return output
+	end
+end
+
 local function misc_calculator(b, gemSnap)
 	local ok, calcFunc, calcBase = pcall(b.calcsTab.GetMiscCalculator, b.calcsTab)
 	restore_granted_gems(gemSnap)
 	if not ok then
 		error(calcFunc, 0)
 	end
-	return calcFunc, calcBase
+	return wl.pactCalculator(b, calcFunc), calcBase
 end
 
 local function radius_affected_nodes(b)

@@ -1,3 +1,4 @@
+import { checkPactCapability, hasPact } from '../engine/pobIntegrity';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { exportPob2XmlDetailed, pob2VerificationBlockers } from '../engine/pob2XmlCodec';
 import { hasPob2Engine, pob2Exclusive, pob2Status } from '../services/pob2Bridge';
@@ -96,7 +97,12 @@ export function requestPreciseOutputs(build: { xml: string; fingerprint: string 
 }
 
 const NON_FATAL_EXPORT_WARNING = /PoB2가 읽지 못하는 줄|내보내지 않았습니다/;
-const FATAL_LOAD_WARNING = /malformed|could not load|unknown tree|invalid/i;
+const FATAL_LOAD_WARNING = /malformed|could not load|unknown tree|invalid|unrecogni[sz]ed gem/i;
+
+function assertKnownGems(loaded: PobLoadResult | null) {
+  const warning = loaded?.warnings.find(message => /unrecogni[sz]ed gem/i.test(message));
+  if (warning) throw new Error(`PoB2가 인식하지 못한 젬이 있어 검산을 보류했습니다. ${warning}`);
+}
 
 export function isPobEngineCompatible(
   engineTreeVersion: string | null | undefined,
@@ -135,17 +141,19 @@ export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bu
   if (fatalExportWarnings.length) throw new Error(fatalExportWarnings.join(' · '));
   return pob2Exclusive(call => {
     if (isolateSheet) { loadedFingerprint = null; loadedMeta = null; }
-    return runWithBuild(call, xml, fingerprintOf(xml), (run, loaded) => {
-    const errors = loaded?.warnings.filter(message => {
-      if (acceptLoadWarning?.(message)) return false;
-      // When no custom filter is given, tolerate minor non-fatal PoB2 warnings (unrecognized mod line, unused passives, etc.)
-      if (!acceptLoadWarning) return isFatalPobLoadWarning(message);
-      return true;
-    });
-    if (errors?.length) throw new Error(errors.join(' · '));
-    if (!isolateSheet) return job(run);
-    // A sheet query can change skill/part selection in the VM. Force a clean reload for the next caller.
-    return job(run).finally(() => { loadedFingerprint = null; loadedMeta = null; });
+    return runWithBuild(call, xml, fingerprintOf(xml), async (run, loaded) => {
+      assertKnownGems(loaded);
+      const errors = loaded?.warnings.filter(message => {
+        if (acceptLoadWarning?.(message)) return false;
+        // When no custom filter is given, tolerate minor non-fatal PoB2 warnings (unrecognized mod line, unused passives, etc.)
+        if (!acceptLoadWarning) return isFatalPobLoadWarning(message);
+        return true;
+      });
+      if (errors?.length) throw new Error(errors.join(' · '));
+      if (hasPact(state)) checkPactCapability(await run<PobOutputs>('outputs'));
+      if (!isolateSheet) return job(run);
+      // A sheet query can change skill/part selection in the VM. Force a clean reload for the next caller.
+      return job(run).finally(() => { loadedFingerprint = null; loadedMeta = null; });
     });
   });
 }
@@ -225,7 +233,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
       const blockers = pob2VerificationBlockers(state);
       if (blockers.length) throw new Error(blockers.join(' · '));
       const res = exportPob2XmlDetailed(state, bundle);
-      return { xml: res.xml, fingerprint: fingerprintOf(res.xml), warnings: res.warnings };
+      return { xml: res.xml, fingerprint: fingerprintOf(res.xml), warnings: res.warnings, pact: hasPact(state) };
     } catch (err) {
       return { xml: '', fingerprint: `error:${String(err)}`, warnings: [err instanceof Error ? err.message : String(err)] };
     }
@@ -250,6 +258,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
   useEffect(() => {
     if (!exported) return;
     if (!exported.xml) {
+      resultFingerprint.current = null;
       setView((v) => ({ ...v, state: 'error', error: exported.warnings.join(' · ') || 'PoB2 XML을 만들지 못했습니다.', outputs: null, summary: null, stale: true }));
       return;
     }
@@ -266,6 +275,8 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
       requestPreciseOutputs(exported, controller.signal)
         .then(({ loaded, outputs }) => {
           if (controller.signal.aborted) return;
+          assertKnownGems(loaded);
+          if (exported.pact) checkPactCapability(outputs);
           resultFingerprint.current = exported.fingerprint;
           calculatedState.current = state;
           setView((v) => ({
@@ -299,7 +310,11 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
   const withBuild = useCallback(<T,>(job: PobEngineJob<T>): Promise<T> => {
     const current = exportedRef.current;
     if (!current || !current.xml) return Promise.reject(new Error('PoB2 엔진을 쓸 수 없습니다.'));
-    return pob2Exclusive((call) => runWithBuild(call, current.xml, current.fingerprint, (run) => job(run)));
+    return pob2Exclusive((call) => runWithBuild(call, current.xml, current.fingerprint, async (run, loaded) => {
+      assertKnownGems(loaded);
+      if (current.pact) checkPactCapability(await run<PobOutputs>('outputs'));
+      return job(run);
+    }));
   }, []);
 
   const refresh = useCallback(() => {

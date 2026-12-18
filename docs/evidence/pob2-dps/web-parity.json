@@ -1,0 +1,160 @@
+{
+  "generatedAt": "2026-12-18T12:52:42.924Z",
+  "luaRuntime": "wasmoon-lua5.4",
+  "commit": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "bootMs": 8180,
+  "bundleBytes": 5846896,
+  "transpiledCompoundOps": 23,
+  "goldenCount": 7,
+  "goldenAllPass": true,
+  "totalGoldenFieldsChecked": 162,
+  "worstRelErr": 0,
+  "extraXmlCount": 4,
+  "extraAllPass": true,
+  "sandboxCheck": {
+    "bytecodeRejected": true,
+    "noStringDump": true,
+    "noLoadlib": true,
+    "noIoOpenOutside": true,
+    "noFfi": true,
+    "noOsExecute": true
+  },
+  "goldenResults": [
+    {
+      "fixture": "mercenary-tactician-explosiveshot",
+      "elapsedMs": 5466,
+      "fieldsChecked": 23,
+      "maxRelErr": 0,
+      "maxDiffField": null,
+      "combinedDpsGolden": 2947.1831375018,
+      "combinedDpsWasm": 2947.1831375018,
+      "lifeGolden": 1925,
+      "lifeWasm": 1925,
+      "esGolden": 0,
+      "esWasm": 0,
+      "pass": true
+    },
+    {
+      "fixture": "ranger-deadeye-lightningarrow",
+      "elapsedMs": 776,
+      "fieldsChecked": 23,
+      "maxRelErr": 0,
+      "maxDiffField": null,
+      "combinedDpsGolden": 3224.287484836,
+      "combinedDpsWasm": 3224.287484836,
+      "lifeGolden": 1893,
+      "lifeWasm": 1893,
+      "esGolden": 0,
+      "esWasm": 0,
+      "pass": true
+    },
+    {
+      "fixture": "sorceress-stormweaver-spark-es",
+      "elapsedMs": 817,
+      "fieldsChecked": 23,
+      "maxRelErr": 0,
+      "maxDiffField": null,
+      "combinedDpsGolden": 2354.66,
+      "combinedDpsWasm": 2354.66,
+      "lifeGolden": 1937,
+      "lifeWasm": 1937,
+      "esGolden": 3155,
+      "esWasm": 3155,
+      "pass": true
+    },
+    {
+      "fixture": "warrior-titan-boneshatter",
+      "elapsedMs": 846,
+      "fieldsChecked": 23,
+      "maxRelErr": 0,
+      "maxDiffField": null,
+      "combinedDpsGolden": 11919.36869945,
+      "combinedDpsWasm": 11919.36869945,
+      "lifeGolden": 2555,
+      "lifeWasm": 2555,
+      "esGolden": 0,
+      "esWasm": 0,
+      "pass": true
+    },
+    {
+      "fixture": "witch-infernalist-fireball",
+      "elapsedMs": 914,
+      "fieldsChecked": 23,
+      "maxRelErr": 0,
+      "maxDiffField": null,
+      "combinedDpsGolden": 6045.1833333333,
+      "combinedDpsWasm": 6045.1833333333,
+      "lifeGolden": 2047,
+      "lifeWasm": 2047,
+      "esGolden": 1360,
+      "esWasm": 1360,
+      "pass": true
+    },
+    {
+      "fixture": "witch-lich-essencedrain",
+      "elapsedMs": 770,
+      "fieldsChecked": 23,
+      "maxRelErr": 0,
+      "maxDiffField": null,
+      "combinedDpsGolden": 5321.5669642857,
+      "combinedDpsWasm": 5321.5669642857,
+      "lifeGolden": 1891,
+      "lifeWasm": 1891,
+      "esGolden": 4196,
+      "esWasm": 4196,
+      "pass": true
+    },
+    {
+      "fixture": "witch-lich-skeletalwarrior",
+      "elapsedMs": 1082,
+      "fieldsChecked": 24,
+      "maxRelErr": 0,
+      "maxDiffField": null,
+      "combinedDpsGolden": 0,
+      "combinedDpsWasm": 0,
+      "lifeGolden": 2044,
+      "lifeWasm": 2044,
+      "esGolden": 1491,
+      "esWasm": 1491,
+      "pass": true
+    }
+  ],
+  "extraResults": [
+    {
+      "fixture": "sorceress-stormweaver",
+      "elapsedMs": 931,
+      "combinedDps": 808.9017125,
+      "life": 1762,
+      "es": 200,
+      "ehp": 4294.9510834949,
+      "pass": true
+    },
+    {
+      "fixture": "ranger-deadeye-two-specs",
+      "elapsedMs": 820,
+      "combinedDps": 7.46643744,
+      "life": 1491,
+      "es": 107,
+      "ehp": 1389.3130055283,
+      "pass": true
+    },
+    {
+      "fixture": "warrior-titan-weapon-set-1",
+      "elapsedMs": 769,
+      "combinedDps": 43.039577291151,
+      "life": 1933,
+      "es": 98,
+      "ehp": 2200.4202464066,
+      "pass": true
+    },
+    {
+      "fixture": "warrior-titan-weapon-set-2",
+      "elapsedMs": 712,
+      "combinedDps": 206.85211828838,
+      "life": 1885,
+      "es": 98,
+      "ehp": 2102.7319057354,
+      "pass": true
+    }
+  ]
+}
