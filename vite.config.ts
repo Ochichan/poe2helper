@@ -5,9 +5,9 @@ import react from '@vitejs/plugin-react';
 const pkgVersion = (() => {
   try {
     const raw = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: unknown };
-    return typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '1.0.8';
+    return typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '1.0.9';
   } catch {
-    return '1.0.8';
+    return '1.0.9';
   }
 })();
 
