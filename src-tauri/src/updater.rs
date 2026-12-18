@@ -2384,6 +2384,43 @@ mod tests {
         let _ = fs::remove_dir_all(temp_dir);
     }
 
+    // Tauri stamps the bundle type into the copy embedded in the NSIS installer.
+    // Require exactly one stamp and compare every byte on both sides of it.
+    fn nsis_matches_portable(installed: &[u8], portable: &[u8]) -> bool {
+        const ORIGINAL: &[u8] = b"__TAURI_BUNDLE_TYPE_VAR_UNK";
+        const STAMPED: &[u8] = b"__TAURI_BUNDLE_TYPE_VAR_NSS";
+        let mut offsets = portable
+            .windows(ORIGINAL.len())
+            .enumerate()
+            .filter_map(|(i, bytes)| (bytes == ORIGINAL).then_some(i));
+        let Some(start) = offsets.next() else {
+            return false;
+        };
+        let end = start + ORIGINAL.len();
+        installed.len() == portable.len()
+            && offsets.next().is_none()
+            && installed[..start] == portable[..start]
+            && &installed[start..end] == STAMPED
+            && installed[end..] == portable[end..]
+    }
+
+    #[test]
+    fn nsis_requires_only_the_tauri_bundle_stamp_to_change() {
+        let portable = b"MZ__TAURI_BUNDLE_TYPE_VAR_NSS__TAURI_BUNDLE_TYPE_VAR_UNK!";
+        let installed = b"MZ__TAURI_BUNDLE_TYPE_VAR_NSS__TAURI_BUNDLE_TYPE_VAR_NSS!";
+        assert!(nsis_matches_portable(installed, portable));
+        assert!(!nsis_matches_portable(portable, portable));
+        assert!(!nsis_matches_portable(installed, installed));
+        assert!(!nsis_matches_portable(&installed[..2], portable));
+        for i in [0, installed.len() - 2, installed.len() - 1] {
+            let mut corrupted = *installed;
+            corrupted[i] ^= 1;
+            assert!(!nsis_matches_portable(&corrupted, portable));
+        }
+        let duplicate = b"MZ__TAURI_BUNDLE_TYPE_VAR_UNK__TAURI_BUNDLE_TYPE_VAR_UNK!";
+        assert!(!nsis_matches_portable(portable, duplicate));
+    }
+
     // Only on a disposable GitHub-hosted Windows runner. Launches this PR's built
     // Tauri binaries, never a release fetched from the network or a user's app.
     #[cfg(target_os = "windows")]
@@ -2466,10 +2503,16 @@ mod tests {
             assert_eq!(diagnostic.attempt_id, attempt);
             assert_eq!(diagnostic.last_stage, "startup_confirmed");
             assert!(!backup.exists());
-            assert!(
-                fs::read(&exe).unwrap() == fs::read(&portable).unwrap(),
-                "{mode} executable differs"
-            );
+            let actual = fs::read(&exe).unwrap();
+            let expected = fs::read(&portable).unwrap();
+            if mode == INSTALL_MODE_WINDOWS_NSIS {
+                assert!(
+                    nsis_matches_portable(&actual, &expected),
+                    "unexpected NSIS payload"
+                );
+            } else {
+                assert!(actual == expected, "portable executable differs");
+            }
         }
     }
 
