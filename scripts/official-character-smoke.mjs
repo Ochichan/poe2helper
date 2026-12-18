@@ -1,88 +1,105 @@
-// Runs the normal vault file-picker against the real sandboxed PoB2 dev bridge.
-// PLAYWRIGHT_MODULE=/absolute/path/to/playwright node scripts/official-character-smoke.mjs
+// Build first. Route the production web server request to the real pinned LuaJIT
+// importer in this process. The test browser cannot reach any external service.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { createServer as createNetServer } from 'node:net';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
+import { runSequence } from './pob2-run.mjs';
 
-const root = resolve(import.meta.dirname, '..');
-const fixture = resolve(root, 'tests/fixtures/official-character/sorceress-stormweaver.json');
-const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-
-const freePort = () => new Promise((resolvePort, reject) => {
-  const server = createNetServer();
-  server.once('error', reject);
-  server.listen(0, '127.0.0.1', () => {
-    const address = server.address();
-    const port = typeof address === 'object' && address ? address.port : 0;
-    server.close(error => error ? reject(error) : resolvePort(port));
-  });
-});
-
-const bridgePort = await freePort();
-const bridgeUrl = `http://127.0.0.1:${bridgePort}`;
-const bridge = spawn(process.execPath, ['scripts/pob2-dev-server.mjs', '--port', String(bridgePort)], {
-  cwd: root,
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-const bridgeReady = new Promise((resolveReady, reject) => {
-  let output = '';
-  const timeout = setTimeout(() => reject(new Error(`PoB2 bridge did not start: ${output}`)), 90000);
-  bridge.stdout.on('data', chunk => {
-    output += chunk;
-    if (output.includes('engine ready')) {
-      clearTimeout(timeout);
-      resolveReady();
-    }
-  });
-  bridge.stderr.on('data', chunk => { output += chunk; });
-  bridge.once('exit', code => {
-    clearTimeout(timeout);
-    reject(new Error(`PoB2 bridge exited with ${code}: ${output}`));
-  });
-});
-
-let vite;
-let browser;
+const fixture = resolve('tests/fixtures/official-character/sorceress-stormweaver.json');
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const dest = process.env.WL_EVIDENCE || 'output/onboarding';
+await mkdir(dest, { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const root = resolve('dist');
+const appOrigin = 'https://ledger.invalid';
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block', locale: 'ko-KR', reducedMotion: 'reduce' });
+const shot = async name => {
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: resolve(dest, name + '.png'), animations: 'disabled', caret: 'hide' });
+};
 try {
-  await bridgeReady;
-  process.env.VITE_POB2_DEV_BRIDGE = bridgeUrl;
-  const { createServer } = await import('vite');
-  vite = await createServer({ root, server: { host: '127.0.0.1', port: 0 } });
-  await vite.listen();
-  const address = vite.httpServer.address();
-  const appOrigin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(15000);
   const errors = [];
   let rejectLegacyCalls = false;
   let rejectedLegacyCalls = 0;
+  const uploads = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/*', route => {
-    const requestUrl = new URL(route.request().url());
-    const origin = requestUrl.origin;
-    if (rejectLegacyCalls && origin === bridgeUrl && requestUrl.pathname === '/call') {
-      rejectedLegacyCalls++;
-      return route.abort();
+  await page.addInitScript(() => localStorage.setItem('wl.pob2.webMode.v1', 'server'));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== appOrigin) return route.abort();
+    if (url.pathname === '/api/pob2/calc') {
+      const { method, args, xml } = route.request().postDataJSON();
+      if (rejectLegacyCalls) {
+        rejectedLegacyCalls++;
+        return route.abort();
+      }
+      if (method !== 'importCharacter') return route.fulfill({ status: 503 });
+      if (xml !== undefined) errors.push('Unrelated build sent with character');
+      const request = JSON.parse(args);
+      uploads.push(request);
+      const { results } = runSequence([{ method, args: request }]);
+      return route.fulfill({ json: results[0] });
     }
-    return origin === appOrigin || origin === bridgeUrl ? route.continue() : route.abort();
+    const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+    if (!path.startsWith(root + sep)) return route.abort();
+    try { await route.fulfill({ path }); } catch { await route.abort().catch(() => {}); }
   });
-  await page.goto(appOrigin);
-  const nav = page.getByRole('navigation', { name: '주요 기능 메뉴' });
-  await nav.getByRole('button', { name: /^빌드/ }).click();
+  await page.goto(appOrigin + '/?view=build&tab=vault');
   await page.getByRole('tab', { name: '보관함', exact: true }).click();
   const snapshot = () => page.evaluate(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')));
+  // A genuinely edited build must be backed up. Pristine samples need no additional slot.
+  await page.waitForFunction(() => !!localStorage.getItem('wraeclast_ledger_state_v2'));
+  await page.evaluate(() => {
+    const key = 'wraeclast_ledger_state_v2';
+    const state = JSON.parse(localStorage.getItem(key));
+    state.pob2State.notes = '내 빌드 미저장 편집';
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await page.reload();
+  await page.getByRole('tab', { name: '보관함', exact: true }).click();
   const before = await snapshot();
-  const pickerLabel = page.getByText('GGG 캐릭터 JSON 파일', { exact: true });
+  assert.equal(before.pob2State.notes, '내 빌드 미저장 편집');
+  const pickerLabel = page.getByText('공식 캐릭터 파일 열기 (.json)', { exact: true });
   const picker = pickerLabel.locator('input[type="file"]');
-  await picker.waitFor({ state: 'attached' });
-  await assert.doesNotReject(() => picker.setInputFiles(fixture));
+  const upload = page.getByTestId('import-review-upload');
+  const cancel = page.getByTestId('import-review-cancel');
+  const dialog = page.locator('dialog.import-review-dialog');
+  await picker.setInputFiles(fixture);
+  await upload.waitFor();
+  assert.match(await dialog.innerText(), /ledger\.invalid/);
+  await shot('25-character-consent');
+  await cancel.click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(uploads.length, 0);
+  assert.deepEqual((await snapshot()).pob2State, before.pob2State);
+  const broken = JSON.parse(await readFile(fixture, 'utf8'));
+  broken.character.skills[0].properties[0].values = [];
+  const beforeFailure = await snapshot();
+  await picker.setInputFiles({
+    name: 'broken-after-switch.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(broken)),
+  });
+  await upload.click();
+  await page.getByText('캐릭터 파일 가져오기 실패', { exact: true }).waitFor();
+  const afterFailure = await snapshot();
+  assert.deepEqual(afterFailure.pob2State, beforeFailure.pob2State);
+  assert.equal(afterFailure.activeSavedBuildId, beforeFailure.activeSavedBuildId);
+  assert.equal(afterFailure.savedBuilds.length, beforeFailure.savedBuilds.length);
+  await page.getByText('캐릭터 파일 가져오기 실패', { exact: true }).waitFor({ state: 'hidden' });
+
+  await picker.setInputFiles(fixture);
+  await upload.click();
+  await page.getByRole('button', { name: '새 슬롯에서 열기', exact: true }).waitFor();
+  assert.equal(uploads.length, 2);
+  assert.equal(uploads[1].character.id, undefined);
+  assert.equal(uploads[1].character.league, undefined);
+  assert(!JSON.stringify(uploads[1]).includes('내 빌드 미저장 편집'));
+  await shot('26-character-preview');
   await page.getByRole('button', { name: '새 슬롯에서 열기', exact: true }).click();
-  await page.getByText(/GGG 캐릭터 JSON 가져오기 완료/).waitFor();
+  await page.getByText(/공식 캐릭터 불러오기 완료/).waitFor();
   await page.getByText('LocalJsonStormweaver', { exact: true }).first().waitFor();
   const after = await snapshot();
   assert.equal(after.pob2State.buildName, 'LocalJsonStormweaver');
@@ -100,21 +117,10 @@ try {
   await page.getByText(/가져오기 제한 사항/).click();
   await page.getByText(/API 표시 전용 아이템 필드는 저장하지 않습니다/).waitFor();
 
-  const broken = JSON.parse(await readFile(fixture, 'utf8'));
-  broken.character.skills[0].properties[0].values = [];
-  const beforeFailure = await snapshot();
-  await picker.setInputFiles({
-    name: 'broken-after-switch.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(broken)),
-  });
-  await page.getByText('캐릭터 JSON 가져오기 실패', { exact: true }).waitFor();
-  const afterFailure = await snapshot();
-  assert.deepEqual(afterFailure.pob2State, beforeFailure.pob2State);
-  assert.equal(afterFailure.activeSavedBuildId, beforeFailure.activeSavedBuildId);
-  assert.equal(afterFailure.savedBuilds.length, beforeFailure.savedBuilds.length);
-
-  await page.getByRole('button', { name: /1\.0 (부분 검증|정밀 계산 지원)/ }).click();
+  if (!(await page.getByText('현재 1.0 모드', { exact: true }).count())) {
+    await page.locator('details[aria-label="패치 데이터 모드 설정"]:not([open]) summary').click();
+    await page.getByRole('button', { name: /1\.0 (부분 검증|정밀 계산 지원)/ }).click();
+  }
   await page.getByText(/1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다/).waitFor();
   const release = JSON.parse(await readFile(fixture, 'utf8'));
   release.character.name = 'LocalJsonRelease';
@@ -140,6 +146,9 @@ try {
   const releaseWeapon = release.character.equipment[0];
   delete releaseWeapon.frameType;
   Object.assign(releaseWeapon, { rarity: 'Magic', frameTypeId: 'Magic', typeLine: 'Heavy Ashen Staff' });
+  // Let the previous build's automatic precision calculation finish before measuring
+  // the separate 1.0 file. Reject every compute call during this second import.
+  await page.getByText(/공식 캐릭터 불러오기 완료/).waitFor({ state: 'hidden' });
   rejectLegacyCalls = true;
   const beforeRelease = await snapshot();
   await picker.setInputFiles({
@@ -147,6 +156,8 @@ try {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(release)),
   });
+  await page.getByRole('button', { name: '새 슬롯에서 열기', exact: true }).waitFor();
+  await shot('27-character-local');
   await page.getByRole('button', { name: '새 슬롯에서 열기', exact: true }).click();
   await page.waitForFunction(() => {
     const state = JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2'));
@@ -172,7 +183,7 @@ try {
   assert.ok(afterRelease.savedBuilds.length >= beforeRelease.savedBuilds.length + 1);
   releaseGem.properties[0].values = [['1 + 2', 0]];
   await picker.setInputFiles({ name: 'invalid-release.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(release)) });
-  await page.getByText('캐릭터 JSON 가져오기 실패', { exact: true }).waitFor();
+  await page.getByText('캐릭터 파일 가져오기 실패', { exact: true }).waitFor();
   const failedRelease = await snapshot();
   assert.deepEqual(failedRelease.pob2State, afterRelease.pob2State);
   assert.deepEqual(failedRelease.savedBuilds, afterRelease.savedBuilds);
@@ -183,8 +194,13 @@ try {
   assert.equal(rejectedLegacyCalls, 0);
   assert.deepEqual(errors, []);
   console.log('PASS official character: 0.5 native conversion, Korean 1.0 gems and gear, missing levels and passives, vault rollback/reload');
+  await writeFile(resolve(dest, 'character.json'), JSON.stringify({
+    browser: browser.version(), externalNetwork: false, cancelledUploads: 0, approvedUploads: uploads.length,
+    releaseLegacyCalls: rejectedLegacyCalls, previousBuildPreserved: true, invalidFileRollback: true, errors,
+  }, null, 2) + '\n');
+} catch (e) {
+  await shot('character-failure');
+  throw e;
 } finally {
-  await browser?.close();
-  await vite?.close();
-  bridge.kill('SIGTERM');
+  await browser.close();
 }

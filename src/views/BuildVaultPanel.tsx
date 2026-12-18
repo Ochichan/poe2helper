@@ -32,6 +32,7 @@ import {
 } from '../engine/universalImport';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import {
+  CharacterUploadCancelled,
   importOfficialCharacterJson,
   MAX_OFFICIAL_CHARACTER_JSON_BYTES,
   OfficialCharacterImportError,
@@ -62,7 +63,7 @@ interface BuildVaultPanelProps {
 
 export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const transfer = useBuildTransfer(store);
-  const { requestReview, reviewDialog } = useImportReview();
+  const { requestReview, confirmCharacterUpload, reviewDialog } = useImportReview();
   const [newBuildName, setNewBuildName] = useState<string>('');
   const [newBuildTags, setNewBuildTags] = useState<string>('');
   const [universalCodeDraft, setUniversalCodeDraft] = useState<string>('');
@@ -259,7 +260,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         bundle.tree.version !== '1_0' && needsRelease10BundleForText(rawText.slice(0, 12000))
           ? await loadFullPob2Bundle('1_0')
           : bundle;
-      const result = await importOfficialCharacterJson(rawText, targetBundle);
+      const result = await importOfficialCharacterJson(rawText, targetBundle, confirmCharacterUpload);
       const draft = await reviewBuild('공식 캐릭터 파일', result.state, [...result.warnings, ...result.limitations], targetBundle);
       requestReview(draft.review, () => {
         if (!store.canCreateBuildInVault()) {
@@ -281,6 +282,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         );
       });
     } catch (error) {
+      if (error instanceof CharacterUploadCancelled) return;
       const message = error instanceof OfficialCharacterImportError
         ? error.message
         : '내장 PoB2 엔진이 이 파일을 변환하지 못했습니다.';
@@ -532,7 +534,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                     }} />
                 </label>
                 <small className="panel-hint">
-                  공식 홈페이지에서 내려받은 캐릭터 정보 파일을 기기에서 바로 읽습니다. 계정 로그인이나 API 연결 기능이 아닙니다.
+                  공식 캐릭터 상세 파일을 선택하세요. 계정 로그인이나 API 연결 기능이 아닙니다. 웹 서버에서 변환할 때는 전송 전에 확인합니다.
                   {releaseCharacterImport && ' 1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다.'}
                 </small>
               </div>

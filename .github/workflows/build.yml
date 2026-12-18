@@ -83,7 +83,9 @@ jobs:
       - name: Exercise Windows updater recovery
         if: github.event_name == 'pull_request'
         working-directory: src-tauri
-        run: cargo test -p poe2helper --lib updater::tests
+        env:
+          WL_PR_PORTABLE: ${{ github.workspace }}/src-tauri/target/release/poe2helper.exe
+        run: cargo test -p poe2helper --lib updater::tests -- --nocapture
 
       - name: Exercise Windows planner safeguards
         if: github.event_name == 'pull_request'

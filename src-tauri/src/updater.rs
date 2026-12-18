@@ -1366,10 +1366,7 @@ function Test-TargetVersion([string]$actual, [string]$target) {
   if ([string]::IsNullOrWhiteSpace($actual)) { return $false }
   $actualCore = ($actual -split '[ +\-]')[0]
   $targetCore = ($target -split '[ +\-]')[0]
-  if ($actualCore -eq $targetCore) { return $true }
-  $parts = [System.Collections.Generic.List[string]]@($actualCore.Split('.'))
-  while ($parts.Count -gt 3 -and $parts[$parts.Count - 1] -eq '0') { $parts.RemoveAt($parts.Count - 1) }
-  return (($parts -join '.') -eq $targetCore)
+  return ($actualCore -eq $targetCore -or $actualCore -eq ($targetCore + '.0'))
 }
 function Test-StartupConfirmed {
   try {
@@ -1404,7 +1401,7 @@ try {
     throw 'The installed executable was not found at the running app target.'
   }
   $failureCode = 'installed_version_mismatch'
-  $actualVersion = (Get-Item -LiteralPath $env:WL_TARGET_EXE).VersionInfo.ProductVersion
+  $actualVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:WL_TARGET_EXE).ProductVersion
   if (-not (Test-TargetVersion $actualVersion $env:WL_TARGET_VERSION)) {
     throw "Installed version did not match target: $actualVersion"
   }
@@ -1455,10 +1452,7 @@ function Test-TargetVersion([string]$actual, [string]$target) {
   if ([string]::IsNullOrWhiteSpace($actual)) { return $false }
   $actualCore = ($actual -split '[ +\-]')[0]
   $targetCore = ($target -split '[ +\-]')[0]
-  if ($actualCore -eq $targetCore) { return $true }
-  $parts = [System.Collections.Generic.List[string]]@($actualCore.Split('.'))
-  while ($parts.Count -gt 3 -and $parts[$parts.Count - 1] -eq '0') { $parts.RemoveAt($parts.Count - 1) }
-  return (($parts -join '.') -eq $targetCore)
+  return ($actualCore -eq $targetCore -or $actualCore -eq ($targetCore + '.0'))
 }
 function Test-StartupConfirmed {
   try {
@@ -1480,7 +1474,7 @@ try {
   }
 
   $failureCode = 'portable_version_mismatch'
-  $actualVersion = (Get-Item -LiteralPath $env:WL_NEW_EXE).VersionInfo.ProductVersion
+  $actualVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:WL_NEW_EXE).ProductVersion
   if (-not (Test-TargetVersion $actualVersion $env:WL_TARGET_VERSION)) {
     throw "Portable version did not match target: $actualVersion"
   }
@@ -2291,36 +2285,38 @@ mod tests {
     fn portable_helper_rolls_back_a_dummy_application_after_relaunch_failure() {
         let temp_dir = std::env::temp_dir().join(format!(
             "wl updater 한글 path rollback {}",
-            std::process::id()
+            windows_update_attempt_id()
         ));
-        fs::create_dir_all(&temp_dir).unwrap();
-        let source_exe = PathBuf::from(std::env::var_os("ComSpec").expect("ComSpec is set"));
+        fs::create_dir(&temp_dir).unwrap();
         let target_exe = temp_dir.join("dummy app.exe");
         let new_exe = temp_dir.join("dummy app.exe.new");
-        fs::copy(&source_exe, &target_exe).unwrap();
-        fs::copy(&source_exe, &new_exe).unwrap();
-        std::fs::OpenOptions::new()
-            .append(true)
-            .open(&new_exe)
-            .unwrap()
-            .write_all(b"wl-distinct-staged-update")
-            .unwrap();
+        // The previous executable is never started. System executables may rely
+        // on localized resources that are not present when a copy is renamed.
+        fs::copy(std::env::var_os("ComSpec").unwrap(), &target_exe).unwrap();
+        let target_version = if let Some(app) = std::env::var_os("WL_PR_PORTABLE") {
+            // Test the exact artifact and version that will also be used for startup.
+            fs::copy(app, &new_exe).unwrap();
+            env!("CARGO_PKG_VERSION").to_string()
+        } else {
+            // A local Windows unit-test run may not have a packaged Tauri build.
+            let output = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile", "-NonInteractive", "-Command",
+                    "$ErrorActionPreference = 'Stop'; $file = [object].Assembly.Location; [IO.File]::Copy($file, $env:WL_NEW_EXE); [Diagnostics.FileVersionInfo]::GetVersionInfo($file).ProductVersion",
+                ])
+                .env("WL_NEW_EXE", &new_exe)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        assert!(!target_version.is_empty());
         let original = fs::read(&target_exe).unwrap();
-        assert_ne!(fs::read(&new_exe).unwrap(), original);
-
-        let version_output = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "(Get-Item -LiteralPath $env:ComSpec).VersionInfo.ProductVersion",
-            ])
-            .output()
-            .unwrap();
-        assert!(version_output.status.success());
-        let target_version = String::from_utf8_lossy(&version_output.stdout)
-            .trim()
-            .to_string();
+        assert!(fs::read(&new_exe).unwrap() != original);
 
         let attempt_id = "win-functional-rollback";
         let backup_exe = windows_update_backup_path(&target_exe, attempt_id).unwrap();
@@ -2330,7 +2326,7 @@ mod tests {
         let script = windows_portable_helper_script()
             .replace(
                 "  $launched = Start-Process -FilePath $env:WL_TARGET_EXE -PassThru",
-                "  throw 'injected relaunch failure'",
+                "  [IO.File]::WriteAllText($env:WL_REACHED_RELAUNCH, 'relaunch'); throw 'injected relaunch failure'",
             )
             .replace(
                 "      Start-Process -FilePath $env:WL_TARGET_EXE",
@@ -2356,6 +2352,7 @@ mod tests {
             ])
             .arg(&script_path)
             .env("WL_PID", i32::MAX.to_string())
+            .env("WL_REACHED_RELAUNCH", temp_dir.join("relaunch.marker"))
             .env("WL_TARGET_EXE", &target_exe)
             .env("WL_NEW_EXE", &new_exe)
             .env("WL_BAK_EXE", &backup_exe)
@@ -2369,13 +2366,20 @@ mod tests {
             .output()
             .unwrap();
 
+        let report = fs::read_to_string(&state_path).unwrap_or_default();
+        eprintln!(
+            "rollback helper {:?}: {report} {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert!(!output.status.success());
-        assert_eq!(fs::read(&target_exe).unwrap(), original);
-        assert!(!backup_exe.exists());
-        assert!(!new_exe.exists());
         let diagnostic = read_windows_update_diagnostic(&state_path).unwrap();
         assert_eq!(diagnostic.last_stage, "failed");
         assert_eq!(diagnostic.error_code.as_deref(), Some("relaunch_failed"));
+        assert!(temp_dir.join("relaunch.marker").is_file());
+        assert_eq!(fs::read(&target_exe).unwrap(), original);
+        assert!(!backup_exe.exists());
+        assert!(!new_exe.exists());
         assert!(recovery_path.is_file());
         let _ = fs::remove_dir_all(temp_dir);
     }

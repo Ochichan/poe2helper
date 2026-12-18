@@ -138,7 +138,8 @@ try {
   await review.getByTestId('import-review-cancel').click();
   await review.waitFor({ state: 'detached' });
   assert.deepEqual((await saved(p)).savedBuilds, before.savedBuilds);
-  if (await p.locator('[role=dialog] input[type=file][multiple]').count()) await p.keyboard.press('Escape');
+  await button(p, '가져오기 창 닫기').click();
+  await button(p, '가져오기 창 닫기').waitFor({ state: 'detached' });
   await choose();
   await review.getByTestId('import-review-build').click();
   await p.locator('[role=dialog] input[type=file][multiple]').waitFor({ state: 'detached' });
@@ -293,7 +294,8 @@ try {
   await loadDemoGuide();
   await p.getByTestId('import-review-cancel').click();
   await leaveDemo.waitFor();
-  if (await p.locator('[role=dialog] input[type=file][multiple]').count()) await p.keyboard.press('Escape');
+  await button(p, '가져오기 창 닫기').click();
+  await button(p, '가져오기 창 닫기').waitFor({ state: 'detached' });
   await loadDemoGuide();
   await p.getByTestId('import-review-guide').click();
   await p.locator('dialog.import-review-dialog').waitFor({ state: 'detached' });

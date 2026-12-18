@@ -38,6 +38,19 @@
 
 [보관함 테스트](../../../tests/vaultCapacity.test.tsx)는 48·49·50칸 사용 상태에서 미저장 작업 보존을 확인한다. [파일 저장 테스트](../../../src-tauri/src/planner.rs)는 이름이 같은 파일을 사본으로 저장하고, 명시적인 교체가 실패하면 원본을 유지하는지 확인한다.
 
+### 기존 가이드와 계산값 비교
+
+- [브라우저에서 가이드 23개 열기와 저장](guide-ui.json)에서 SHA-256이 기록과 일치하는 공개 가이드 23개를 한 개씩 열었다. 다운로드한 각 파일의 JSON은 원본과 일치했고 현재 빌드와 보관함도 변하지 않았다.
+- [내장 PoB2 계산 결과](guide-engine.json)에서 XML 11개를 읽고 다시 내보낸 뒤 원본과 변환본을 같은 LuaJIT 엔진으로 계산했다. 캐릭터와 소환수 수치 8,973개의 최대 상대오차는 0이었다. 이 비교는 저장소의 고정 예제에 한정된다.
+
+### 공식 캐릭터 파일
+
+[서버 전송 전 확인](25-character-consent.png) · [PoB2 변환 결과](26-character-preview.png) · [1.0 로컬 변환](27-character-local.png) · [검사 결과](character.json)
+
+테스트용 소서리스 파일로 웹 서버 계산을 선택했다. 브라우저의 계산 요청을 가로채 로컬의 고정 PoB2 LuaJIT 엔진에서 캐릭터 변환을 실행했다. 외부 서버에는 연결하지 않았다. 전송을 취소했을 때 캐릭터 요청은 0건이었다. 손상된 파일과 정상 파일에 각각 동의한 뒤 잘못된 파일이 현재 작업을 건드리지 않고, 정상 파일은 원래 편집 중인 빌드를 백업하는지 확인했다. 전송한 캐릭터의 최상위 ID와 리그, 기존 빌드의 XML도 제외했다.
+
+0.5 모드에서 PoB2로 가져오면 변환 결과의 트리 버전이 표시된다. 이 검사에 사용한 고정 엔진은 1.0 트리를 반환했다. 별도로 1.0 모드에서 한글 젬과 장비가 있는 파일을 로컬로 변환했다. 없는 패시브와 레벨을 경고로 표시하고 잘못된 파일을 거부한 뒤 새로고침해도 빌드가 보존됐다. 이 검사는 파일 변환을 다룬다. 웹 서버 계산을 켜면 현재 빌드의 정밀 계산을 위해 별도의 요청이 발생할 수 있다.
+
 ## Windows 업데이트와 연동 화면 · 모의 응답
 
 아래 다섯 화면은 실제 앱 UI에 Tauri 명령 응답을 대신 제공한 결과다. **9.9.9는 테스트용 버전**이다. 이 검사에서는 설치 파일을 다운로드하거나 게임을 실행하지 않았다.
@@ -65,8 +78,12 @@ npm ci
 npm run build
 WL_EVIDENCE=output/onboarding node scripts/onboarding-smoke.mjs
 ROADMAP_EVIDENCE=output/roadmap/browser node scripts/roadmap-smoke.mjs
+WL_EVIDENCE=output/onboarding node scripts/official-character-smoke.mjs
+node scripts/roadmap-proof.mjs > output/onboarding/guide-engine.json
 ```
+
+[캐릭터 파일 검사](../../../scripts/official-character-smoke.mjs)와 [엔진 비교](../../../scripts/roadmap-proof.mjs)는 LuaJIT가 필요하다. 공개 가이드 23개를 포함해 검사할 때는 [기존 검증 기록](../roadmap/proof.json)의 SHA-256과 일치하는 파일이 있는 폴더의 경로를 `GUIDE_CORPUS_DIR` 환경 변수에 지정한다. 이 파일들은 PR에 재배포하지 않는다.
 
 [신규 화면 검사](../../../scripts/onboarding-smoke.mjs)는 서로 독립적인 시나리오마다 새 프로필을 사용한다. [기존 기능 검사](../../../scripts/roadmap-smoke.mjs)는 파티 예약 초과·중복 효과, 목표별 정렬, 100명 표본, 필터 3종과 맵핑 장부를 포함한다. 두 검사 모두 잡히지 않은 페이지 오류가 있으면 실패한다. `firstMs`는 브라우저 탐색 시작부터 첫 안내 닫기 버튼이 보일 때까지 단일 측정값이다.
 
-필수 검사에서 프런트엔드 1,337개, CLI 6개, 앱 라이브러리 84개가 통과했다. Vitest 52개와 Rust 2개는 실행 조건에 따라 건너뛰었다. 별도로 형식·타입 검사, Clippy, ToS 검사, Semgrep, 의존성 금지 목록, 내장 PoB2 번들 검증과 Windows x64 GNU 대상 테스트 코드 교차 컴파일을 수행했다. Vite에서 순환 청크 경고는 사라졌고, wasmoon의 Node 모듈 외부화와 500 kB 이상 청크 경고는 남아 있다.
+필수 검사에서 프런트엔드 1,339개, CLI 6개, 앱 라이브러리 84개가 통과했다. Vitest 52개와 Rust 2개는 실행 조건에 따라 건너뛰었다. 별도로 형식·타입 검사, Clippy, ToS 검사, Semgrep, 의존성 금지 목록, 내장 PoB2 번들 검증과 Windows x64 GNU 대상 테스트 코드 교차 컴파일을 수행했다. Vite에서 순환 청크 경고는 사라졌고, wasmoon의 Node 모듈 외부화와 500 kB 이상 청크 경고는 남아 있다.

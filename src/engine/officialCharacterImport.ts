@@ -1,5 +1,5 @@
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
-import { pob2Call } from '../services/pob2Bridge';
+import { characterUploadUrl, pob2Call } from '../services/pob2Bridge';
 import type { Pob2BuildState } from '../types/pob2';
 import { importUniversalBuildCode } from './pob2XmlCodec';
 import { isCompleteBuildState } from './buildStateGuard';
@@ -32,6 +32,8 @@ interface CharacterBridgeResult {
   warnings?: string[];
   limitations?: string[];
 }
+
+export class CharacterUploadCancelled extends Error {}
 
 export class OfficialCharacterImportError extends Error {
   constructor(message: string) {
@@ -188,6 +190,7 @@ function unique(lines: Array<string | undefined>): string[] {
 export async function importOfficialCharacterJson(
   raw: string,
   bundle: LoadedPob2Bundle,
+  confirmUpload?: (url: string) => Promise<boolean>,
 ): Promise<OfficialCharacterImportResult> {
   const release = bundle.gems.version === '1_0' || bundle.tree.version === '1_0';
   const { character, limitations, missingPassives } = parseCharacterResponse(raw, release);
@@ -215,8 +218,16 @@ export async function importOfficialCharacterJson(
   // The pinned PoB2 engine knows only sets I/II. Never let set III silently become shared;
   // retain all ownership below and send only supported sets to the conversion bridge.
   const thirdSetIds = new Set((specialisations.set3 as number[] | undefined) ?? []);
+  const server = characterUploadUrl();
+  if (server && !(await confirmUpload?.(server))) throw new CharacterUploadCancelled('캐릭터 전송을 취소했습니다.');
   const bridgeCharacter = {
-    ...character,
+    // Never forward the character ID, league, account metadata or unrelated top-level fields.
+    name: character.name,
+    class: character.class,
+    level: character.level,
+    equipment: character.equipment,
+    skills: character.skills,
+    jewels: character.jewels,
     passives: {
       ...passives,
       hashes: (passives.hashes as number[]).filter(id => !thirdSetIds.has(id)),
@@ -225,7 +236,7 @@ export async function importOfficialCharacterJson(
         .map(([set, ids]) => [set, (ids as number[]).filter(id => !thirdSetIds.has(id))])),
     },
   };
-  const bridge = await pob2Call<CharacterBridgeResult>('importCharacter', { character: bridgeCharacter });
+  const bridge = await pob2Call<CharacterBridgeResult>('importCharacter', { character: bridgeCharacter }, server);
   if (!bridge || typeof bridge.xml !== 'string') {
     throw new OfficialCharacterImportError('내장 PoB2 엔진이 변환된 빌드를 반환하지 않았습니다.');
   }

@@ -232,6 +232,8 @@ try {
       const source = JSON.parse(buffer.toString('utf8'));
       await picker.setInputFiles({name: 'sample-'+i+'.build', mimeType:'application/json', buffer});
       await button('가이드 열기').click();
+      // Import commits from the native dialog's asynchronous close event.
+      await page.locator('dialog.import-review-dialog').waitFor({ state: 'detached' });
       assert.equal(await page.getByLabel('빌드 가이드 제목').inputValue(), source.name);
       await button('.build 저장').click();
       const saved = JSON.parse(await download(button('새 파일로 저장')));

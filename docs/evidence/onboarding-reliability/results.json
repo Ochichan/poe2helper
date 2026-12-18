@@ -19,5 +19,5 @@
     "Simulated path detection never auto-starts; failed switch keeps the old active path across reload until explicit stop"
   ],
   "errors": [],
-  "firstMs": 612
+  "firstMs": 166
 }

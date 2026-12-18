@@ -152,6 +152,19 @@ export function useImportReview() {
     });
   const requestReviewChoice = (item: ImportReview, choices: ImportReviewChoice[]) =>
     new Promise<string | null>((resolve) => replacePending({ item, choices, settle: resolve }));
+  const confirmCharacterUpload = async (url: string) => {
+    const choice = await requestReviewChoice({
+      source: '0.5 캐릭터 변환',
+      name: '서버에 보낼까요?',
+      guide: true,
+      counts: `전송 대상 · ${url}`,
+      warnings: [
+        '웹 서버 계산이 켜져 있습니다. 캐릭터 이름, 직업, 레벨, 장비, 스킬, 주얼과 패시브 정보를 이 서버로 보냅니다.',
+        '전송 후에는 빌드 저장을 취소해도 보낸 정보를 되돌릴 수 없습니다. 기기에서만 열려면 취소하고 데스크톱 앱을 사용하세요.',
+      ],
+    }, [{ id: 'upload', label: '서버로 보내고 변환', primary: true }]);
+    return choice === 'upload';
+  };
   const settle = (choiceId: string | null) => {
     const finish = pendingRef.current?.settle;
     pendingRef.current = null;
@@ -237,5 +250,5 @@ export function useImportReview() {
       </div>
     </dialog>
   );
-  return { requestReview, requestReviewChoice, cancelReview, reviewDialog };
+  return { requestReview, requestReviewChoice, confirmCharacterUpload, cancelReview, reviewDialog };
 }

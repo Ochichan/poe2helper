@@ -19,7 +19,7 @@ import {
   parseBuildGuide,
 } from '../engine/guideImportEngine';
 import { officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
-import { importOfficialCharacterJson, MAX_OFFICIAL_CHARACTER_JSON_BYTES } from '../engine/officialCharacterImport';
+import { CharacterUploadCancelled, importOfficialCharacterJson, MAX_OFFICIAL_CHARACTER_JSON_BYTES } from '../engine/officialCharacterImport';
 import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import {
   buildStateFromOfficialBuild,
@@ -253,7 +253,7 @@ export function useUniversalImporter(store: AppStore) {
   const [retryFiles, setRetryFiles] = useState<File[]>(sharedImportState.retryFiles);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [requiresAuth, setRequiresAuth] = useState<boolean>(false);
-  const { requestReviewChoice, cancelReview, reviewDialog } = useImportReview();
+  const { requestReviewChoice, confirmCharacterUpload, cancelReview, reviewDialog } = useImportReview();
 
   useEffect(() => {
     const sync = (next: SharedImportState) => {
@@ -473,7 +473,7 @@ export function useUniversalImporter(store: AppStore) {
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
-          const result = await importOfficialCharacterJson(text, bundle);
+          const result = await importOfficialCharacterJson(text, bundle, confirmCharacterUpload);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const draft = await reviewBuild(
             '공식 캐릭터 파일',
@@ -976,7 +976,7 @@ export function useUniversalImporter(store: AppStore) {
           retrySnippet,
         );
       } catch (err) {
-        if (signal?.aborted) {
+        if (signal?.aborted || err instanceof CharacterUploadCancelled) {
           return CANCELLED_IMPORT_OUTCOME;
         }
         return fail(
@@ -986,7 +986,7 @@ export function useUniversalImporter(store: AppStore) {
         );
       }
     },
-    [fail, requestReviewChoice, store],
+    [fail, requestReviewChoice, confirmCharacterUpload, store],
   );
 
   const runImport = useCallback(
