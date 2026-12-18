@@ -1407,12 +1407,11 @@ try {
   }
 
   $failureCode = 'relaunch_failed'
-  Write-State 'relaunch_started' $null
+  # Hand off the state file before starting the app. Only the app writes success.
+  Write-State 'awaiting_startup_confirmation' $null
   $launched = Start-Process -FilePath $env:WL_TARGET_EXE -PassThru
   Start-Sleep -Seconds 3
-  $startupConfirmed = Test-StartupConfirmed
-  if ($launched.HasExited -and -not $startupConfirmed) { throw 'The updated app exited before startup confirmation.' }
-  if (-not $startupConfirmed) { Write-State 'awaiting_startup_confirmation' $null }
+  if ($launched.HasExited -and -not (Test-StartupConfirmed)) { throw 'The updated app exited before startup confirmation.' }
   exit 0
 } catch {
   try { Write-State 'failed' $failureCode } catch {}
@@ -1495,12 +1494,11 @@ try {
   $failureCode = 'portable_replace_failed'
   Move-Item -LiteralPath $env:WL_NEW_EXE -Destination $env:WL_TARGET_EXE
   $failureCode = 'relaunch_failed'
-  Write-State 'relaunch_started' $null
+  # Hand off the state file before starting the app. Only the app writes success.
+  Write-State 'awaiting_startup_confirmation' $null
   $launched = Start-Process -FilePath $env:WL_TARGET_EXE -PassThru
   Start-Sleep -Seconds 5
-  $startupConfirmed = Test-StartupConfirmed
-  if ($launched.HasExited -and -not $startupConfirmed) { throw 'The updated portable app exited before startup confirmation.' }
-  if (-not $startupConfirmed) { Write-State 'awaiting_startup_confirmation' $null }
+  if ($launched.HasExited -and -not (Test-StartupConfirmed)) { throw 'The updated portable app exited before startup confirmation.' }
   exit 0
 } catch {
   try {
@@ -2169,7 +2167,6 @@ mod tests {
         assert!(nsis.contains("Test-TargetVersion"));
         assert!(!nsis.contains("actualVersion.StartsWith"));
         assert!(nsis.contains("awaiting_startup_confirmation"));
-        assert!(nsis.contains("if (-not $startupConfirmed) { Write-State"));
 
         assert!(portable.contains("process_exit_timeout"));
         assert!(portable.contains("portable_version_mismatch"));
@@ -2179,8 +2176,27 @@ mod tests {
         assert!(portable
             .contains("Move-Item -LiteralPath $env:WL_BAK_EXE -Destination $env:WL_TARGET_EXE"));
         assert!(portable.contains("awaiting_startup_confirmation"));
-        assert!(portable.contains("if (-not $startupConfirmed) { Write-State"));
+
         assert!(!portable.contains("Remove-Item -LiteralPath $env:WL_BAK_EXE"));
+    }
+
+    #[test]
+    fn windows_helpers_cannot_overwrite_the_apps_confirmation_after_launch() {
+        for script in [
+            windows_nsis_helper_script(),
+            windows_portable_helper_script(),
+        ] {
+            let (before, after) = script
+                .split_once("$launched = Start-Process -FilePath $env:WL_TARGET_EXE")
+                .unwrap();
+            assert!(before
+                .trim_end()
+                .ends_with("Write-State 'awaiting_startup_confirmation' $null"));
+            let success = after.split_once("exit 0").unwrap().0;
+            assert!(!success.contains("Write-State"));
+            assert!(success.contains("Test-StartupConfirmed"));
+            assert!(success.contains("$launched.HasExited"));
+        }
     }
 
     #[test]
@@ -2490,7 +2506,11 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(250));
             }
             let report = fs::read_to_string(&state).unwrap_or_default();
-            println!("{mode} startup {report}");
+            println!(
+                "{mode} startup {report} (backup present: {}, staged file present: {})",
+                backup.exists(),
+                new.exists()
+            );
             let stopped = Command::new("powershell.exe")
                 .args(["-NoProfile", "-NonInteractive", "-Command",
                     "$apps = @(Get-Process -Name poe2helper -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:WL_TARGET_EXE }); $apps | Stop-Process -Force; if ($apps.Count -ne 1) { exit 1 }"])

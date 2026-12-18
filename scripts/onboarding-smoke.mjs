@@ -350,6 +350,7 @@ try {
     exports.mockWindows('main');
     window.attempts = 0;
     window.starts = 0;
+    window.confirmations = 0;
     exports.mockIPC((cmd, args) => {
       if (cmd === 'detect_client_log') return 'C:/Games/PoE2/logs/Client.txt';
       if (cmd === 'detect_build_planner_dir') return 'C:/Documents/My Games/Path of Exile 2/BuildPlanner';
@@ -361,7 +362,14 @@ try {
         return args.path;
       }
       if (cmd === 'stop_log_watcher') { window.watched = ''; return null; }
-      if (cmd === 'confirm_windows_update_started' || cmd.startsWith('detect_')) return null;
+      if (cmd === 'confirm_windows_update_started') {
+        if (sessionStorage.getItem('startupChecked')) return null;
+        if (++window.confirmations < 3) throw Error('테스트용 일시적인 파일 잠금');
+        sessionStorage.setItem('startupChecked', '1');
+        return { attemptId: 'mock-startup', targetVersion: '${version}', lastStage: 'startup_confirmed',
+          errorCode: null, backupPending: false };
+      }
+      if (cmd.startsWith('detect_')) return null;
       if (cmd === 'list_build_files') return [];
       if (cmd === 'download_and_install_update') window.attempts++;
       if (cmd === 'check_app_update') {
@@ -378,6 +386,16 @@ try {
     }, { shouldMockEvents: true });
   })();` });
   await p.goto(origin + '/?view=build');
+  await p.locator('.version-pill-row.has-update').click();
+  await button(p, '지금 업데이트 및 재시작').waitFor();
+  await p.getByText('v' + version + ' 시작을 확인했습니다.', { exact: false }).waitFor();
+  assert.equal(await p.evaluate(() => window.confirmations), 3);
+  assert.equal(await p.getByText(/테스트용 일시적인 파일 잠금/).count(), 0);
+  assert.equal(await p.evaluate(() => window.attempts), 0);
+  await shot(p, '28-startup-retry-mock');
+  record('Simulated Windows startup retries two temporary locks without triggering installation');
+  // Keep the mode and offline screenshots independent of the startup report.
+  await p.reload();
   await p.locator('.version-pill-row.has-update').click();
   await button(p, '지금 업데이트 및 재시작').waitFor();
   await p.getByText('설치 파일 · 보안 무결성 정보 보기', { exact: true }).click();
