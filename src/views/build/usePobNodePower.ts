@@ -20,6 +20,8 @@ export interface PobNodePowerState {
   status: 'idle' | 'running' | 'ready' | 'error';
   done: number;
   total: number;
+  skipped: number;
+  failed: number;
   ms: number;
   error: string | null;
 }
@@ -36,7 +38,7 @@ export interface PobNodePowerApi {
   top: Pob2NodePowerEntry[];
 }
 
-const IDLE: PobNodePowerState = { status: 'idle', done: 0, total: 0, ms: 0, error: null };
+const IDLE: PobNodePowerState = { status: 'idle', done: 0, total: 0, skipped: 0, failed: 0, ms: 0, error: null };
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -100,7 +102,8 @@ export function usePobNodePower(
     const startedEpoch = epochRef.current;
     const started = performance.now();
     const collected = new Map<string, PobNodePowerRow>();
-    setState({ status: 'running', done: 0, total: ids.length, ms: 0, error: null });
+    setState({ ...IDLE, status: 'running', total: ids.length });
+    let skipped = 0, failed = 0;
     void (async () => {
       try {
         for (let at = 0; at < ids.length; at += CHUNK) {
@@ -108,6 +111,8 @@ export function usePobNodePower(
           const chunk = ids.slice(at, at + CHUNK);
           const result = await withBuild((call) => call<PobNodePowerResult>('nodePower', { nodeIds: chunk, mode: 'add' }));
           if (runId.current !== mine || staleRef.current) return;
+          skipped += result.skipped.length;
+          failed += result.errors.length;
           for (const row of result.results) collected.set(String(row.id), row);
           setState((s) => ({ ...s, done: Math.min(ids.length, at + chunk.length) }));
         }
@@ -116,6 +121,7 @@ export function usePobNodePower(
         setRowsEpoch(startedEpoch);
         setState({
           status: 'ready',
+          skipped, failed,
           done: ids.length,
           total: ids.length,
           ms: Math.round(performance.now() - started),
@@ -123,12 +129,12 @@ export function usePobNodePower(
         });
       } catch (err) {
         if (runId.current !== mine) return;
-        setState({ status: 'error', done: 0, total: ids.length, ms: 0, error: err instanceof Error ? err.message : String(err) });
+        setState({ ...IDLE, status: 'error', total: ids.length, error: err instanceof Error ? err.message : String(err) });
       }
     })();
   }, [withBuild]);
 
-  const fresh = rows !== null && rowsEpoch === epoch && !stale;
+  const fresh = state.status === 'ready' && rows !== null && rowsEpoch === epoch && !stale;
 
   const heatmap = useMemo<Pob2TreeHeatmapResult | null>(() => {
     if (!fresh || !rows || !estimate) return null;

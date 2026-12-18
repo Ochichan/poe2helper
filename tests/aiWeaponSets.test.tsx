@@ -194,6 +194,39 @@ describe('AI weapon-set contracts', () => {
     expect(context).toContain('weaponSet');
   });
 
+  it('only recommends a keystone for the precise metric it improves, regardless of its name', async () => {
+    const store = makeStore();
+    const load = (part: string) => JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2/1_0', 'poe2-' + part + '.json'), 'utf8'));
+    const release = { tree: load('tree'), gems: load('gems'), socketables: load('socketables') };
+    store.pob2Bundle = release;
+    store.pob2State = { ...store.pob2State, patchMode: '1.0', allocatedNodeIds: ['61403'] };
+    store.pob2Report = calculatePob2Build(release.tree, release.gems, release.socketables, store.pob2State);
+    const deltas: Record<string, number> = { TotalEHP: 100 };
+    const call = vi.fn(async (_method: string, _args: { nodeIds: number[] }) => ({
+      results: [{ id: 56349, pathDist: 1, deltas, pct: { TotalEHP: 10 } }],
+    }));
+    store.pobPrecise = {
+      view: { available: true, state: 'ready', calculationTreeVersion: '1_0' },
+      withBuild: (run: (f: typeof call) => unknown) => run(call),
+    } as unknown as AppStore['pobPrecise'];
+    setPob2Transport({
+      status: async () => ({ available: true, booted: true, pobCommit: 'test', bootMs: 0, lastError: null }),
+      call: async () => JSON.stringify({ ok: true, result: {} }),
+    });
+    try {
+      const rank = async (metric: string) => (await executeAiToolAsync('rank_passive_nodes', { metric }, store)).data;
+      expect(await rank('dps')).toMatchObject({ engineVerified: 'pob2', nodes: [] });
+      expect(call.mock.calls[0][1].nodeIds).toContain(56349);
+      expect(await rank('ehp')).toMatchObject({ nodes: [{ nodeId: '56349', pob2Delta: 100 }] });
+      deltas.CombinedDPS = -1;
+      expect(await rank('dps')).toMatchObject({ nodes: [] });
+      deltas.CombinedDPS = 1;
+      expect(await rank('dps')).toMatchObject({ nodes: [{ nodeId: '56349', pob2Delta: 1 }] });
+    } finally {
+      setPob2Transport(null);
+    }
+  });
+
   it('does not mislabel scoped rank metrics with active-build PoB2 nodePower results', async () => {
     const store = makeStore();
     const withBuild = vi.fn(async () => {

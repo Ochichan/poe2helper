@@ -2265,21 +2265,18 @@ export async function executeAiToolAsync(
         .map((c) => {
           const node = tree.nodes[c.nodeId];
           const row = byId.get(c.nodeId);
-          if (!node || !row) return null;
+          if (!node || !row || !((row.deltas[metricKey] ?? 0) > 0)) return null;
           const pathCost = Math.max(1, row.pathDist ?? c.pathCost);
           return {
             nodeId: node.id,
             nameKo: localizePoe2NodeNameKo(node),
             nameEn: node.name,
             kind: node.kind,
-            dpsGainPct: Math.round((row.pct.CombinedDPS ?? row.pct.FullDPS ?? row.pct.MinionCombinedDPS ?? 0) * 100) / 100,
+            dpsGainPct: Math.round((row.pct.CombinedDPS ?? 0) * 100) / 100,
             ehpGainPct: Math.round((row.pct.TotalEHP ?? 0) * 100) / 100,
             pathCost,
             stats: node.stats.slice(0, 4).map(localizePoe2StatKo),
-            pob2Delta:
-              metric === 'dps'
-                ? (row.deltas.CombinedDPS ?? row.deltas.FullDPS ?? row.deltas.MinionCombinedDPS ?? 0)
-                : (row.deltas[metricKey] ?? 0),
+            pob2Delta: row.deltas[metricKey],
             pob2Verified: true as const,
           };
         })
@@ -2825,26 +2822,19 @@ export async function executeAiToolAsync(
           const enriched = nodes
             .map((n) => {
               const row = byId.get(n.nodeId);
-              if (!row) return { ...n, pob2Verified: false as const };
+              if (!row || !((row.deltas[metricKey] ?? 0) > 0)) return null;
               const pathCost = Math.max(1, row.pathDist ?? n.pathCost);
               return {
                 ...n,
                 pathCost,
-                dpsGainPct: Math.round((row.pct.CombinedDPS ?? n.dpsGainPct) * 100) / 100,
-                ehpGainPct: Math.round((row.pct.TotalEHP ?? n.ehpGainPct) * 100) / 100,
+                dpsGainPct: Math.round((row.pct.CombinedDPS ?? 0) * 100) / 100,
+                ehpGainPct: Math.round((row.pct.TotalEHP ?? 0) * 100) / 100,
                 pob2Delta: row.deltas[metricKey] ?? 0,
                 pob2Verified: true as const,
               };
             })
-            .sort((a, b) => {
-              if (a.pob2Verified !== b.pob2Verified) return a.pob2Verified ? -1 : 1;
-              if (a.pob2Verified && b.pob2Verified) {
-                const aScore = Number(a.pob2Delta) / Math.max(1, a.pathCost);
-                const bScore = Number(b.pob2Delta) / Math.max(1, b.pathCost);
-                return bScore - aScore;
-              }
-              return 0;
-            });
+            .filter((n): n is NonNullable<typeof n> => n !== null)
+            .sort((a, b) => b.pob2Delta / b.pathCost - a.pob2Delta / a.pathCost);
           return {
             ...baseResult,
             summaryKo: `PoB2 정밀 ${metric.toUpperCase()} 기준 상위 ${enriched.length}개 노드 산출`,
