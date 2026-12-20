@@ -16,3 +16,8 @@ server/*.db-shm
 /.pob2-publish.lock
 /.pob2-publish.sqlite*
 /.pob2-publish-*/
+
+# Local exports, QA reports, and private research notes
+/output/
+/reports/
+/research_notes/
