@@ -1,3 +1,4 @@
+import { resolveClassTree } from './launchTreeClassOverrides';
 import { isEmptyGearSlot } from './pobItemText';
 import { isPassiveNodeAvailableForVariants } from './passiveVariantBranches';
 import { gemLevelWithCorruption } from './gemLevel';
@@ -612,7 +613,12 @@ function getTreeIdx(tree: Pob2TreeData): TreeIdx {
   let cur = 0;
   for (let i = 0; i < n; i++) {
     aOff[i] = cur;
-    for (const aj of nodes[i].adj) { const t = id2i.get(aj); if (t !== undefined) aTgt[cur++] = t; }
+    // Mastery artwork is linked in the export, but cannot connect two paid passives.
+    if (nodes[i].isOnlyImage) continue;
+    for (const aj of nodes[i].adj) {
+      const t = id2i.get(aj);
+      if (t !== undefined && !nodes[t].isOnlyImage) aTgt[cur++] = t;
+    }
   }
   aOff[n] = cur;
   const ti: TreeIdx = {
@@ -709,7 +715,7 @@ export function findShortestPassivePath(
   tree: Pob2TreeData, allocatedIds: Set<string>, targetId: string, classStartId: string, ascStartId: string | null,
 ): string[] {
   const ti = getTreeIdx(tree), tgt = ti.id2i.get(targetId);
-  if (tgt === undefined) return [];
+  if (tgt === undefined || ti.nodes[tgt].isOnlyImage) return [];
   if (allocatedIds.has(targetId)) return [targetId];
   const tAsc = ti.ascN[tgt], isTAsc = Boolean(tAsc);
   if (!isTAsc && ti.kind[tgt] === 0 && targetId !== classStartId) return [];
@@ -1316,6 +1322,7 @@ function executePob2Build(
   tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData, state: Pob2BuildState,
   collectTrace: boolean, skipExtras: boolean, extraPath?: number[], capture?: { out: CoreSnap | null },
 ): { report: Pob2CalcReport; trace: Pob2CalcTrace | null } {
+  tree = resolveClassTree(tree, state.classId, state.ascendancyId);
   const ti = getTreeIdx(tree), gi = getGemsIdx(gemsData), si = getSockIdx(socketablesData);
   const cls = ti.clsMap.get(state.classId) ?? tree.classes[0];
   let setup: SkillLinkSetup | null = null;
@@ -1798,6 +1805,7 @@ function runTreeSweep(
   tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData,
   state: Pob2BuildState, metric: 'dps' | 'ehp' | 'life' | 'es', topLimit: number, fullHm: boolean,
 ) {
+  tree = resolveClassTree(tree, state.classId, state.ascendancyId);
   const ti = getTreeIdx(tree);
   if (!ti.allDone) { for (let i = 0; i < ti.n; i++) if (!ti.lines[i]) nodeLines(ti, i); ti.allDone = true; }
   const cls = ti.clsMap.get(state.classId) ?? tree.classes[0];
@@ -2146,6 +2154,7 @@ export function decodePob2BuildCode(code: string): Pob2BuildState | null {
 export function buildInitialAllocatedNodesForClass(
   tree: Pob2TreeData, classId: string, ascendancyId: string,
 ): { allocatedNodeIds: string[]; defaultJewelSocketId: string | null } {
+  tree = resolveClassTree(tree, classId, ascendancyId);
   const ti = getTreeIdx(tree), cls = ti.clsMap.get(classId) ?? tree.classes[0];
   const sIdx = cls ? ti.id2i.get(cls.startNodeId) : undefined;
   if (!cls || sIdx === undefined) return { allocatedNodeIds: [], defaultJewelSocketId: null };

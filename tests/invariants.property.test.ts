@@ -1,3 +1,4 @@
+import { resolveClassTree } from '../src/engine/launchTreeClassOverrides';
 import * as downloadBridge from '../src/services/nativeBridge';
 import * as craftWorker from '../src/engine/craftSimWorker';
 import { runCraftSimulation } from '../src/engine/craftSimEngine';
@@ -1063,10 +1064,11 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
           expect(reappliedRes.ok).toBe(true);
           const reappliedState = reappliedRes.nextState!;
 
-          const cls = tree.classes.find((c) => c.id === appliedState.classId) ?? tree.classes[0];
+          const appliedTree = resolveClassTree(tree, appliedState.classId, appliedState.ascendancyId);
+          const cls = appliedTree.classes.find((c) => c.id === appliedState.classId) ?? appliedTree.classes[0];
           const asc = cls.ascendancies.find((a) => a.id === appliedState.ascendancyId) ?? null;
           assertZeroOrphanNodes(
-            tree,
+            appliedTree,
             appliedState.allocatedNodeIds,
             cls.startNodeId,
             asc?.startNodeId ?? null,

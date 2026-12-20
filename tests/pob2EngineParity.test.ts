@@ -235,7 +235,7 @@ describe('PoB2 engine consistency, support optimization, and spatial hit-testing
         const hm = computeFullTreeNodeHeatmap(tree, gems, socketables, st, 'dps', 10);
         const topOnly = computeTopNodePower(tree, gems, socketables, st, 10, 'dps');
 
-        expect(hm.evaluatedNodeCount).toBeGreaterThan(4000);
+
         expect(hm.topNodes).toEqual(topOnly);
 
         const cls = tree.classes.find((c) => c.id === st.classId) ?? tree.classes[0];
@@ -244,6 +244,19 @@ describe('PoB2 engine consistency, support optimization, and spatial hit-testing
 
         // Sample top 10, keystones, and evenly spaced nodes including >10-hop nodes
         const evalIds = [...hm.idToIdx.keys()].filter((nid) => hm.getNode(nid) !== null);
+        // Count actual reachable skills independently of the engine's dense graph.
+        const reachable = new Set(allocSet);
+        for (const id of reachable) {
+          const node = tree.nodes[id];
+          for (const neighbor of node.adj) {
+            const next = tree.nodes[neighbor];
+            if (next.isOnlyImage || next.asc !== node.asc || next.kind === 'start') continue;
+            reachable.add(neighbor);
+          }
+        }
+        const expectedIds = [...reachable].filter(id => !allocSet.has(id));
+        expect(hm.evaluatedNodeCount).toBe(expectedIds.length);
+        expect(new Set(evalIds)).toEqual(new Set(expectedIds));
         const sample = new Set<string>([
           ...hm.topNodes.map((t) => t.nodeId),
           ...keystoneIds.filter((k) => hm.getNode(k) !== null).slice(0, 6),

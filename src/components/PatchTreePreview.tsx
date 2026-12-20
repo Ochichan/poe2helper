@@ -11,7 +11,7 @@ import {
 import { existingAscendancyChanges, passiveChanges, patchNotesKo } from '../data/passivePatchPreview';
 import { formatAnointIngredientKo } from '../engine/buildTreeExtras';
 import { isPassiveNodeAvailableForVariants } from '../engine/passiveVariantBranches';
-import { resolveLaunchClassTree, type ResolvedLaunchTreeNode } from '../engine/launchTreeClassOverrides';
+import { resolveClassTree, type ResolvedLaunchTreeNode } from '../engine/launchTreeClassOverrides';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { isTauriRuntime } from '../services/nativeBridge';
 import { loadPob2LaunchTreeData } from '../services/pob2DataLoader';
@@ -283,8 +283,9 @@ function LaunchAnointLookup({ tree, onChooseNode }: { tree: Pob2TreeData; onChoo
 function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
   const initialClass = tree.classes.find((entry) => entry.id === 'Duelist') ?? tree.classes[0];
   const [classId, setClassId] = useState(initialClass.id);
-  const selectedClass = tree.classes.find((entry) => entry.id === classId) ?? initialClass;
-  const [ascendancyId, setAscendancyId] = useState(selectedClass.ascendancies[0]?.id ?? '');
+  const [ascendancyId, setAscendancyId] = useState(initialClass.ascendancies[0]?.id ?? '');
+  const resolvedTree = resolveClassTree(tree, classId, ascendancyId);
+  const selectedClass = resolvedTree.classes.find((entry) => entry.id === classId) ?? initialClass;
   const selectedAscendancy = selectedClass.ascendancies.find((entry) => entry.id === ascendancyId)
     ?? selectedClass.ascendancies[0]
     ?? null;
@@ -294,10 +295,6 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
   const [focusNonce, setFocusNonce] = useState(0);
   const [choiceSelections, setChoiceSelections] = useState<LaunchTreeChoiceSelections>(() => loadLaunchTreeChoices(tree));
   const [choiceStorageStatus, setChoiceStorageStatus] = useState<'saved' | 'memory' | null>(null);
-  const resolvedTree = useMemo(
-    () => resolveLaunchClassTree(tree, selectedClass.id, selectedAscendancy?.id),
-    [tree, selectedClass.id, selectedAscendancy?.id],
-  );
   const variantOverrides = useMemo(() => Object.fromEntries(
     Object.values(resolvedTree.nodes)
       .filter((node) => node.choiceEffects?.length)
@@ -312,6 +309,7 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
     const query = search.trim().toLowerCase();
     if (!query) return [];
     return Object.values(resolvedTree.nodes).filter((node) => {
+      if (node.isOnlyImage) return false;
       if (focusMode === 'ascendancy' ? node.asc !== selectedAscendancy?.name : Boolean(node.asc)) return false;
       if (!isPassiveNodeAvailableForVariants(resolvedTree, { variantOverrides }, node.id)) return false;
       return node.name.toLowerCase().includes(query) || node.nameKo?.includes(query)
@@ -333,7 +331,8 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
     chooseNode(nextClass.startNodeId);
   };
   const chooseAscendancy = (nextAscendancyId: string) => {
-    const next = selectedClass.ascendancies.find((entry) => entry.id === nextAscendancyId);
+    const next = resolveClassTree(tree, classId, nextAscendancyId).classes
+      .find(entry => entry.id === classId)?.ascendancies.find(entry => entry.id === nextAscendancyId);
     setAscendancyId(nextAscendancyId);
     setFocusMode('ascendancy');
     if (next?.startNodeId) chooseNode(next.startNodeId);

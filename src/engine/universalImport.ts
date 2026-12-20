@@ -9,7 +9,7 @@ import { createAppStartupPob2State } from '../data/pob2Defaults';
 import { POE2_UNIQUE_ITEMS, equipUniqueToSlot } from '../data/poe2ItemCatalog';
 import { ascendancyNameForOfficialId, classForGuideAscendancy, parseOfficialBuildJson } from './buildCalcEngine';
 import { guideEffectsByItem } from './guideGemIdentity';
-import { resolveLaunchClassTree } from './launchTreeClassOverrides';
+import { resolveClassTree } from './launchTreeClassOverrides';
 import { emptyGearSlot } from './pobItemText';
 import { normalizeDirectRawBuildUrl, normalizePobbInRawUrl, parsePublicShareUrl } from '../services/buildUrlImport';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
@@ -1456,9 +1456,9 @@ export function buildStateFromOfficialBuild(
   }
 
   const cls = matchedClass ?? bundle.tree.classes[0];
-  const asc = matchedAsc ?? cls.ascendancies[0] ?? null;
-  const tree =
-    bundle.tree.version === '1_0' ? resolveLaunchClassTree(bundle.tree, cls.id, asc?.id) : bundle.tree;
+  const selectedAsc = matchedAsc ?? cls.ascendancies[0] ?? null;
+  const tree = resolveClassTree(bundle.tree, cls.id, selectedAsc?.id);
+  const asc = tree.classes.find(c => c.id === cls.id)?.ascendancies.find(a => a.id === selectedAsc?.id);
 
   // Build passive lookup maps (officialPassiveId, numeric node id, English name, Korean name).
   const byOfficialId = new Map<string, string>();

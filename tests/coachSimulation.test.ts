@@ -52,10 +52,16 @@ describe('beginner coach simulations', () => {
     const sim = result.starterSimulation!;
     expect(sim.attempted).toBe(BUILD_PRESETS.length * 3);
     expect(sim.candidates).toHaveLength(BUILD_PRESETS.length);
-    expect(new Set((['easy', 'boss', 'survival', 'mapping'] as const)
-      .map(goal => rankStarters(sim.candidates, goal)[0].id)).size).toBe(4);
+    // The fully connected Pathfinder now leads both ease and mapping. The rankings still differ.
+    const rankings = (['easy', 'survival', 'boss', 'mapping'] as const)
+      .map(goal => rankStarters(sim.candidates, goal).map(row => row.id));
+    expect(new Set(rankings.map(ids => ids.join(','))).size).toBe(4);
+    expect(rankings.map(ids => ids[0])).toEqual([
+      'pathfinder-rank1-poison-racer', 'smith-white-armour-scarred-forge',
+      'titan-shield-wall-supercharged-slam', 'pathfinder-rank1-poison-racer',
+    ]);
     expect(sim.candidates[0].missing).toEqual([]);
-    expect(sim.candidates.some(c => c.missing.length)).toBe(true);
+    expect(sim.candidates.flatMap(c => c.missing)).toEqual([]);
     expect(sim.candidates.some(c => c.points < (c.costs.nearest ?? 0))).toBe(true);
     for (const row of sim.candidates) {
       const preset = BUILD_PRESETS.find(p => p.id === row.id)!;

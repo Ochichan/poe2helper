@@ -1,3 +1,4 @@
+import { resolveClassTree } from '../engine/launchTreeClassOverrides';
 import { BUILD_PRESETS, type BuildPreset, type BuildRatingKey } from '../data/buildPresets';
 import { resolveBuildPreset, type PresetRoute } from '../engine/buildPresetEngine';
 import { calculatePassivePointUsage, validatePassiveAllocations } from '../engine/buildTreeExtras';
@@ -42,6 +43,7 @@ export interface StarterSimulation {
 
 export function simulateStarter(tree: Pob2TreeData, preset: BuildPreset): StarterCandidate | null {
   if (tree.version !== '1_0') throw new Error('스타터 비교에는 1.0 트리가 필요합니다.');
+  tree = resolveClassTree(tree, preset.classId, preset.ascendancyId);
   const cls = tree.classes.find(c => c.id === preset.classId);
   const asc = cls?.ascendancies.find(a => a.id === preset.ascendancyId);
   if (!cls || !asc?.startNodeId || !tree.nodes[asc.startNodeId]) return null;
