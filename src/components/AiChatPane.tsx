@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Brain,
   Check,
@@ -10,13 +10,25 @@ import {
   Loader2,
   RefreshCw,
   Send,
-  Sparkles,
+  ArrowDown,
+  ArrowUpRight,
+  ShieldCheck,
+  Waypoints,
+  Gem,
+  Activity,
+  Scale,
+  ClipboardList,
+  type LucideIcon,
   Square,
   Wrench,
 } from 'lucide-react';
+import { isSurfaceRenderable } from '../ai/a2ui/processor';
 import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
+import { AiProposalCard } from './AiProposalDeck';
 import { readClipboard } from '../services/nativeBridge';
+import { useQuestionDraft } from '../store/aiDrafts';
 import type { AppStore } from '../store/useAppStore';
+import { isImeComposing } from '../utils/ime';
 import {
   isValidModelId,
   supportsReasoningModel,
@@ -24,7 +36,10 @@ import {
   type AiReasoningEffort,
   type AiWebSearchMode,
 } from '../types/ai';
+import { CoachSimulationStart, CurrentBuildSimulation, StarterResults } from './CoachSimulation';
+import { simulationModel, starterPrompt } from '../ai/coachSimulation';
 import { AiMarkdown } from './AiMarkdown';
+import { buildDpsSummary, completeDpsText } from '../views/build/CalculationCoverageNotice';
 
 interface AiChatPaneProps {
   store: AppStore;
@@ -32,41 +47,47 @@ interface AiChatPaneProps {
   onJumpToTreeNode?: (nodeId: string) => void;
 }
 
-const QUICK_PROMPTS: Array<{ id: string; titleKo: string; descKo: string; prompt: string }> = [
+const QUICK_PROMPTS: Array<{ id: string; icon: LucideIcon; titleKo: string; descKo: string; prompt: string }> = [
   {
     id: 'qp-survive',
-    titleKo: '현재 빌드 취약점 & 생존 진단',
-    descKo: '저항·EHP·최대 피격을 분석하고 최적 생존 패시브 제안',
+    icon: ShieldCheck,
+    titleKo: '생존력 진단',
+    descKo: '저항과 유효 체력에서 취약한 부분 찾기',
     prompt: '현재 빌드의 생존 취약점과 EHP를 올릴 최적 패시브 경로를 분석하고 제안해 줘.',
   },
   {
     id: 'qp-dps',
-    titleKo: '다음 패시브 포인트 DPS 최적화',
-    descKo: '실측 Node Power 1순위 노드 경로 + Before/After 비교',
+    icon: Waypoints,
+    titleKo: '다음 패시브 선택',
+    descKo: '포인트당 피해 증가량과 투자 경로 비교',
     prompt: '현재 빌드에서 DPS 효율이 가장 높은 다음 패시브 노드를 찾아 경로를 제안해 줘.',
   },
   {
     id: 'qp-skills',
-    titleKo: '서포트 젬 · 스킬 링크 최적화',
-    descKo: 'Full DPS 평가 및 고배율 서포트 조합 제안',
+    icon: Gem,
+    titleKo: '스킬 링크 최적화',
+    descKo: '주력 스킬에 맞는 보조 젬 조합 찾기',
     prompt: '현재 주력 스킬의 서포트 젬 링크를 평가하고 최적화 제안을 만들어 줘.',
   },
   {
     id: 'qp-deaths',
-    titleKo: '사망 로그 분석 & 보강 정규식',
-    descKo: '최근 사망 패턴 교차 분석 + 250자 이하 상점 정규식',
-    prompt: '최근 사망 로그 원인을 분석하고 취약점 보강용 상점 정규식을 만들어 줘.',
+    icon: Activity,
+    titleKo: '사망 기록 분석',
+    descKo: '반복되는 위험 요소와 보완 방법 확인',
+    prompt: '최근 사망 로그 원인을 분석하고 위험한 경로석 모드 제외 정규식을 만들어 줘.',
   },
   {
     id: 'qp-trade',
-    titleKo: '부위별 업그레이드 거래 가중치',
-    descKo: '무기/방어구 옵션 기여도 순위 + 공식 거래소 링크',
+    icon: Scale,
+    titleKo: '장비 업그레이드',
+    descKo: '장비 옵션의 기여도와 거래 검색 조건 비교',
     prompt: '현재 빌드에서 무기 업그레이드 거래 가중치와 공식 거래소 검색 링크를 계산해 줘.',
   },
   {
     id: 'qp-consult',
-    titleKo: 'PoE 2 1.0 맞춤 빌드 상담 폼',
-    descKo: 'A2UI 인터랙티브 폼으로 목표·방어·예산 선택 후 맞춤 설계',
+    icon: ClipboardList,
+    titleKo: '1.0 맞춤 빌드 상담',
+    descKo: '목표와 예산에 맞춰 새 빌드 설계',
     prompt: '새 빌드 상담 폼을 열어서 내 조건에 맞는 1.0 빌드를 추천해 줘.',
   },
 ];
@@ -76,11 +97,11 @@ const PROVIDER_BADGE_KO: Record<AiProviderId, string> = {
   openai_api: 'OpenAI API',
   anthropic_api: 'Anthropic API',
   claude_cli: 'Claude CLI',
-  local_coach: '로컬 코치',
+  local_coach: '무료 내장 코치',
 };
 
 export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatPaneProps) {
-  const [draft, setDraft] = useState('');
+  const [paste, setPaste] = useState<{ threadId: string; text: string } | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [customModelOpen, setCustomModelOpen] = useState(false);
   const [customModelDraft, setCustomModelDraft] = useState('');
@@ -90,29 +111,96 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
     () => store.aiThreads.find((t) => t.id === store.activeAiThreadId) ?? store.aiThreads[0],
     [store.aiThreads, store.activeAiThreadId],
   );
+  const threadId = activeThread?.id ?? store.activeAiThreadId;
+  const { draft, setDraft, drafts } = useQuestionDraft(threadId);
+  const pasteSeq = useRef(0);
+  useLayoutEffect(() => {
+    setPaste(null);
+    return () => { pasteSeq.current++; };
+  }, [threadId, drafts]);
   const messages = activeThread?.messages ?? [];
 
+  const [readingHistory, setReadingHistory] = useState(false);
+  // null means the reader has left the live edge.
+  const followedTop = useRef<number | null>(0);
+  const lastMessageId = messages.at(-1)?.id;
+
+  function scrollToLatest() {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = messages.length ? el.scrollHeight : 0;
+    followedTop.current = el.scrollTop;
+    setReadingHistory(false);
+  }
+
+  function shouldFollow(el: HTMLDivElement) {
+    if (!el.clientHeight) return false;
+    const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    // A scroll can precede its event in the same frame. Compare with our last
+    // write so that growth below the reader isn't mistaken for an upward scroll.
+    if (!atBottom && (followedTop.current === null || el.scrollTop < followedTop.current - 1)) {
+      followedTop.current = null;
+      const comparison = el.querySelector('.ai-msg-assistant:last-child .ai-simulation-start');
+      setReadingHistory(!comparison || comparison.getBoundingClientRect().top > el.getBoundingClientRect().bottom);
+      return false;
+    }
+    if (atBottom) {
+      followedTop.current = el.scrollTop;
+      setReadingHistory(false);
+    }
+    return true;
+  }
+
+  useLayoutEffect(() => {
+    scrollToLatest();
+  }, [activeThread?.id, lastMessageId]);
+
+  // Follow streaming text, tool cards and panel resizes until the reader scrolls up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+    if (!lastMessageId || !el?.firstElementChild) return;
+    const observer = new ResizeObserver(() => {
+      if (shouldFollow(el)) scrollToLatest();
+    });
+    observer.observe(el);
+    observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [lastMessageId]);
+
+  // Long comparisons should open at the first recommendation, even on a small screen.
+  const last = messages.at(-1);
+  const comparisonReady = last?.status === 'done' && last.model === simulationModel && (last.starterSimulation || last.proposalIds.length > 0);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!comparisonReady || !el || followedTop.current === null) return;
+    const reply = el.querySelector('.ai-msg-assistant:last-child');
+    if (!reply) return;
+    el.scrollTop += reply.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+    if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+      followedTop.current = null;
+      setReadingHistory(false);
     }
-  }, [messages.length, store.aiStreaming, activeThread?.id]);
+  }, [comparisonReady, lastMessageId]);
 
   const handleSubmit = async () => {
     const trimmed = draft.trim();
     if (!trimmed || store.aiStreaming) return;
-    setDraft('');
-    await store.sendAiMessage(trimmed);
+    pasteSeq.current++;
+    setPaste(null);
+    await store.sendAiMessage(trimmed, { onAccepted: drafts.onAccepted(threadId) });
   };
 
   const handlePasteItemQuestion = async () => {
+    const seq = ++pasteSeq.current;
     const text = await readClipboard();
+    if (pasteSeq.current !== seq) return;
     if (!text || text.trim().length < 10) {
       store.pushToast('gold', '아이템 붙여넣기 안내', '인게임에서 Ctrl+C로 아이템을 복사한 뒤 다시 클릭하거나 직접 붙여넣으세요.');
       return;
     }
-    setDraft(`방금 복사한 아래 PoE 2 아이템을 내 현재 빌드와 비교해서 업그레이드인지 분석해 줘:\n\n${text.trim()}`);
+    const question = `방금 복사한 아래 PoE 2 아이템을 내 현재 빌드와 비교해서 업그레이드인지 분석해 줘:\n\n${text.trim()}`;
+    if (drafts.read(threadId)) setPaste({ threadId, text: question });
+    else setDraft(question);
   };
 
   const providerReady = (p: AiProviderId): boolean => {
@@ -187,14 +275,17 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
 
   return (
     <div className={`ai-chat-pane ${compact ? 'compact' : ''}`}>
-      {/* Control strip */}
       <div className="ai-toolbar">
         <div className="ai-toolbar-left">
           <select
             className="select ai-model-select"
-            aria-label="AI 프로바이더 및 모델 선택"
+            aria-label="AI 모델 선택"
             value={selectedModelValue}
             onChange={(e) => {
+              if (e.target.value === '__connect__') {
+                store.setAiConnectionModalOpen(true);
+                return;
+              }
               if (e.target.value === '__custom__') {
                 setCustomModelDraft(
                   store.aiSettings.provider === 'local_coach' ? '' : store.aiSettings.model,
@@ -204,6 +295,10 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
               }
               const [provider, model] = e.target.value.split('::') as [AiProviderId, string];
               setCustomModelOpen(false);
+              if (!providerReady(provider)) {
+                store.setAiConnectionModalOpen(true);
+                return;
+              }
               store.updateAiSettings({ provider, model });
             }}
           >
@@ -212,28 +307,33 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                 {store.aiSettings.model} (직접 지정)
               </option>
             )}
-            {store.aiModels.map((m) => (
-              <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
-                {m.labelKo} {providerReady(m.provider) ? '✓' : '(미연결)'}
-              </option>
-            ))}
-            {store.aiSettings.provider !== 'local_coach' && (
+            {store.aiModels
+              .filter((m) => store.displayPrefs?.uiMode === 'expert' || providerReady(m.provider) || `${m.provider}::${m.id}` === selectedModelValue)
+              .map((m) => (
+                <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
+                  {m.labelKo} {providerReady(m.provider) ? '✓' : '(연결 필요)'}
+                </option>
+              ))}
+            <option value="__connect__">+ ChatGPT · Claude 계정 연결하기…</option>
+            {store.displayPrefs?.uiMode === 'expert' && store.aiSettings.provider !== 'local_coach' && (
               <option value="__custom__">+ 직접 모델 ID 입력…</option>
             )}
           </select>
 
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            aria-label="최신 AI 모델 목록 동기화"
-            title="연결된 프로바이더의 최신 모델 목록을 자동으로 가져옵니다"
-            disabled={store.aiModelsLoading}
-            onClick={() => void store.refreshAiModels()}
-          >
-            <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
-          </button>
+          {store.aiSettings.provider !== 'local_coach' && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              aria-label="최신 AI 모델 목록 동기화"
+              title="연결된 프로바이더의 최신 모델 목록을 자동으로 가져옵니다"
+              disabled={store.aiModelsLoading}
+              onClick={() => void store.refreshAiModels()}
+            >
+              <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
+            </button>
+          )}
 
-          <button
+          {compact && <button
             type="button"
             className="btn btn-sm"
             aria-label="AI 구독 및 API 연결 설정"
@@ -241,32 +341,34 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           >
             <KeyRound size={12} />
             연결 설정
-          </button>
+          </button>}
         </div>
 
-        <div className="ai-toolbar-right">
-          {activeSupportsReasoning && (
+        {store.aiSettings.provider !== 'local_coach' && (
+          <div className="ai-toolbar-right">
+            {activeSupportsReasoning && (
+              <button
+                type="button"
+                className="filter-chip active"
+                aria-label="AI 추론 강도 전환"
+                title="GPT-5/6, o-시리즈, Claude CLI 추론 강도(낮음/보통/높음)를 전환합니다"
+                onClick={cycleReasoningEffort}
+              >
+                <Brain size={11} />
+                {reasoningLabel}
+              </button>
+            )}
             <button
               type="button"
-              className="filter-chip active"
-              aria-label="AI 추론 강도 전환"
-              title="GPT-5/6, o-시리즈, Claude CLI 추론 강도(낮음/보통/높음)를 전환합니다"
-              onClick={cycleReasoningEffort}
+              className={`filter-chip ${store.aiSettings.webSearchMode !== 'off' ? 'active' : ''}`}
+              aria-label="PoE 2 1.0 웹 검색 모드 전환"
+              onClick={cycleWebSearch}
             >
-              <Brain size={11} />
-              {reasoningLabel}
+              <Globe size={11} />
+              {webSearchLabel}
             </button>
-          )}
-          <button
-            type="button"
-            className={`filter-chip ${store.aiSettings.webSearchMode !== 'off' ? 'active' : ''}`}
-            aria-label="PoE 2 1.0 웹 검색 모드 전환"
-            onClick={cycleWebSearch}
-          >
-            <Globe size={11} />
-            {webSearchLabel}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {customModelOpen && store.aiSettings.provider !== 'local_coach' && (
@@ -279,10 +381,13 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
             value={customModelDraft}
             onChange={(e) => setCustomModelDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeComposing(e)) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
                 applyCustomModel();
               } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
                 setCustomModelOpen(false);
               }
             }}
@@ -300,72 +405,114 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         </div>
       )}
 
-      {/* Context slice toggles */}
-      <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">
-        <span className="ai-context-label">컨텍스트:</span>
-        {(
-          [
-            { key: 'buildSummary', label: '현재 빌드' },
-            { key: 'gearAndGaps', label: '장비·결손' },
-            { key: 'recentDeaths', label: '사망 로그' },
-            { key: 'appraisedItem', label: '감정 아이템' },
-          ] as const
-        ).map((item) => {
-          const on = store.aiSettings.contextSlices[item.key];
-          return (
-            <button
-              key={item.key}
-              type="button"
-              aria-pressed={on}
-              className={`ai-ctx-chip ${on ? 'active' : ''}`}
-              onClick={() =>
-                store.updateAiSettings({
-                  contextSlices: { ...store.aiSettings.contextSlices, [item.key]: !on },
-                })
-              }
-            >
-              {on && <Check size={10} strokeWidth={3} />}
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      {store.aiSettings.provider !== 'local_coach' && (
+        <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">
+          <span className="ai-context-label">상담에 포함</span>
+          {(
+            [
+              { key: 'buildSummary', label: '현재 빌드' },
+              { key: 'gearAndGaps', label: '장비 · 부족 스탯' },
+              { key: 'recentDeaths', label: '사망 기록' },
+              { key: 'appraisedItem', label: '감정한 아이템' },
+            ] as const
+          ).map((item) => {
+            const on = store.aiSettings.contextSlices[item.key];
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={on}
+                className={`ai-ctx-chip ${on ? 'active' : ''}`}
+                onClick={() =>
+                  store.updateAiSettings({
+                    contextSlices: { ...store.aiSettings.contextSlices, [item.key]: !on },
+                  })
+                }
+              >
+                {on && <Check size={10} strokeWidth={3} />}
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      {/* Messages / Empty Welcome */}
-      <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용">
+      <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용"
+        onScroll={event => shouldFollow(event.currentTarget)}
+      >
         {messages.length === 0 ? (
           <div className="ai-welcome">
             <div className="ai-welcome-head">
-              <Sparkles size={18} style={{ color: 'var(--gold)' }} />
-              <div>
-                <h3 className="ai-welcome-title">PoE 2 1.0 AI 빌드 코치 · A2UI 코파일럿</h3>
-                <p className="ai-welcome-sub">
-                  현재 빌드 <strong>{store.pob2State.buildName}</strong>
-                  {store.pob2Report
-                    ? ` (DPS ${store.pob2Report.effectiveDps.toLocaleString()} · EHP ${store.pob2Report.overallEhp.toLocaleString()})`
-                    : ''}
-                  를 실시간 계산기로 검증하고 Before/After A2UI 카드로 제안합니다.
-                </p>
-              </div>
+              <h2 className="ai-welcome-title">무엇을 개선해 볼까요?</h2>
+              <p className="ai-welcome-sub">
+                <strong>{store.pob2State.buildName}</strong>
+                {(() => {
+                  const pOut = store.pobPrecise?.view.available ? store.pobPrecise.view.outputs : undefined;
+                  const pActor = pOut?.mainSkill?.isMinion ? pOut.minion : pOut?.player;
+                  const pDps = pOut
+                    ? [
+                        pOut.fullDps?.combinedDPS,
+                        pOut.player?.FullDPS,
+                        pActor?.CombinedDPS,
+                        pActor?.TotalDPS,
+                        pOut.player?.CombinedDPS,
+                        pOut.player?.TotalDPS,
+                      ]
+                        .map((v) => Number(v ?? 0))
+                        .find((n) => Number.isFinite(n) && n > 0) ?? 0
+                    : 0;
+                  const pEhp = pOut?.player ? Number(pOut.player.TotalEHP ?? 0) : 0;
+                  if (pOut && (pDps > 0 || pEhp > 0)) {
+                    return (
+                      <span>
+                        {`${pOut.mainSkill?.isMinion ? '소환수 초당 피해(DPS)' : '초당 피해(DPS)'} ${Math.round(pDps).toLocaleString()} · 생존력 ${Math.round(pEhp).toLocaleString()}`}
+                      </span>
+                    );
+                  }
+                  if (!store.pob2Report) return null;
+                  return (
+                    <span>
+                      {store.pob2Report.calculation.completeDpsAvailable
+                        ? `초당 피해 ${completeDpsText(store.pob2Report)} · 생존력 ${store.pob2Report.overallEhp.toLocaleString()}`
+                        : buildDpsSummary(store.pob2Report)}
+                    </span>
+                  );
+                })()}
+              </p>
+              {store.aiSettings.provider === 'local_coach' && (
+                <div className="sub-card" style={{ marginTop: 8, padding: '8px 12px', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span>
+                    현재 <strong>무료 내장 코치</strong>(초보 Q&amp;A · 빠른 질문 · 스타터 비교)를 사용 중입니다. 자유로운 한국어 심층 대화는 ChatGPT 또는 Claude 연결 시 지원됩니다.
+                  </span>
+                  <button type="button" className="btn btn-sm" onClick={() => store.setAiConnectionModalOpen(true)}>
+                    ChatGPT · Claude 연결
+                  </button>
+                </div>
+              )}
             </div>
-
+            <CoachSimulationStart store={store} />
             <div className={`ai-quick-grid ${compact ? 'compact' : ''}`}>
               {QUICK_PROMPTS.map((qp) => (
                 <button
                   key={qp.id}
                   type="button"
                   className="ai-quick-card"
+                  disabled={store.aiStreaming}
                   onClick={() => void store.sendAiMessage(qp.prompt)}
                 >
-                  <span className="ai-quick-title">{qp.titleKo}</span>
-                  <span className="ai-quick-desc">{qp.descKo}</span>
+                  <qp.icon size={19} aria-hidden="true" />
+                  <span>
+                    <span className="ai-quick-title">{qp.titleKo}</span>
+                    <span className="ai-quick-desc">{qp.descKo}</span>
+                  </span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
                 </button>
               ))}
             </div>
           </div>
         ) : (
           <div className="ai-message-list">
-            {messages.map((msg) => {
+            {messages.map((msg, index) => {
               const isUser = msg.role === 'user';
               const tracesOpen = expandedTraces[msg.id] ?? false;
               return (
@@ -374,13 +521,15 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                   className={`ai-msg ${isUser ? 'ai-msg-user' : 'ai-msg-assistant'}`}
                   data-role={msg.role}
                 >
-                  <div className="ai-msg-meta">
+                  <div className={msg.model === simulationModel ? 'ai-msg-meta ai-simulation-start' : 'ai-msg-meta'}>
                     <span className="ai-msg-author">
                       {isUser ? '나' : `AI 코치 · ${PROVIDER_BADGE_KO[msg.provider ?? store.aiSettings.provider]}`}
                     </span>
-                    {!isUser && msg.model && <span className="tag tag-quiet mono">{msg.model}</span>}
+                    {!isUser && msg.model && msg.model !== 'poe2-local-coach' && (
+                      <span className="tag tag-quiet mono">{msg.model}</span>
+                    )}
                     {msg.status === 'streaming' && (
-                      <span className="ai-status-pill">
+                      <span className="ai-status-pill" role="status">
                         <Loader2 size={11} className="spin" />
                         {msg.statusNote ?? '생성 중…'}
                       </span>
@@ -389,7 +538,6 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                     {msg.status === 'cancelled' && <span className="tag tag-quiet">중단됨</span>}
                   </div>
 
-                  {/* Tool Traces */}
                   {!isUser && msg.toolTraces.length > 0 && (
                     <div className="ai-trace-box">
                       <button
@@ -422,29 +570,70 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                     </div>
                   )}
 
-                  {/* Prose */}
                   {msg.content && (
                     <div className="ai-msg-body">
                       {isUser ? <div className="ai-user-text">{msg.content}</div> : <AiMarkdown content={msg.content} />}
                     </div>
                   )}
 
-                  {/* Declarative A2UI v1.0 Surfaces */}
-                  {!isUser && msg.surfaces.length > 0 && (
-                    <div className="ai-surfaces-stack">
-                      {msg.surfaces.map((surface) => (
-                        <A2uiSurfaceRenderer
-                          key={surface.surfaceId}
-                          surface={surface}
-                          proposals={store.aiProposals}
-                          canUndoProposalId={store.canUndoProposalId}
-                          onDispatchAction={(dispatch) => {
-                            void store.dispatchA2uiAction(dispatch, { onJumpToTreeNode });
-                          }}
-                        />
-                      ))}
-                    </div>
+                  {!isUser && (msg.status === 'error' || msg.status === 'cancelled') && messages[index - 1]?.role === 'user' && (
+                    <button type="button" className="btn btn-sm" disabled={store.aiStreaming}
+                      onClick={() => void store.sendAiMessage(messages[index - 1].content)}>
+                      <RefreshCw size={13}/> 이전 질문 다시 보내기
+                    </button>
                   )}
+
+                  {!isUser && msg.starterSimulation && <StarterResults result={msg.starterSimulation} store={store} />}
+
+                  {!isUser && (() => {
+                    const renderableSurfaces = msg.surfaces.filter(isSurfaceRenderable);
+                    const coveredProposalIds = new Set<string>();
+                    for (const surf of renderableSurfaces) {
+                      for (const comp of Object.values(surf.components)) {
+                        if (comp.componentType === 'BuildDiffCard') {
+                          const pid = comp.properties?.proposalId;
+                          if (typeof pid === 'string' && pid.trim()) coveredProposalIds.add(pid.trim());
+                        }
+                      }
+                    }
+                    const orphanProposals = msg.proposalIds
+                      .filter((id) => !coveredProposalIds.has(id))
+                      .map((id) => store.aiProposals.find((p) => p.id === id))
+                      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+                    if (renderableSurfaces.length === 0 && orphanProposals.length === 0) return null;
+                    return (
+                      <div className="ai-surfaces-stack">
+                        {renderableSurfaces.map((surface) => (
+                          <A2uiSurfaceRenderer
+                            key={surface.surfaceId}
+                            surface={surface}
+                            proposals={store.aiProposals}
+                            completeDpsAvailable={
+                              store.pob2Report?.calculation.completeDpsAvailable ?? false
+                            }
+                            currentBuildFingerprint={store.currentBuildFingerprint}
+                            canUndoProposalId={store.canUndoProposalId}
+                            onDispatchAction={(dispatch) => {
+                              void store.dispatchA2uiAction(dispatch, { onJumpToTreeNode });
+                            }}
+                            onUpdateDataModel={(surfaceId, nextDataModel) => {
+                              store.updateA2uiSurfaceDataModel(msg.id, surfaceId, nextDataModel);
+                            }}
+                          />
+                        ))}
+                        {orphanProposals.map((prop) => (
+                          <AiProposalCard
+                            key={prop.id}
+                            proposal={prop}
+                            store={store}
+                            compact={compact}
+                            onJumpToTreeNode={onJumpToTreeNode}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </article>
               );
             })}
@@ -452,17 +641,36 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         )}
       </div>
 
-      {/* Composer */}
       <div className="ai-composer">
+        {messages.length > 0 && readingHistory && (
+          <button type="button" className="btn btn-sm ai-latest" onClick={scrollToLatest}>
+            <ArrowDown size={13} />최신 대화
+          </button>
+        )}
+        {paste && paste.threadId === threadId && (
+          <div role="group" aria-label="작성 중인 질문에 아이템 넣기" className="road-actions">
+            <strong>작성 중인 질문이 있어요.</strong>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+              setDraft(draft + '\n\n' + paste.text);
+              setPaste(null);
+            }}>현재 글에 추가</button>
+            <button type="button" className="btn btn-sm" onClick={() => { setDraft(paste.text); setPaste(null); }}>바꾸기</button>
+            <button type="button" className="btn btn-sm" onClick={() => setPaste(null)}>취소</button>
+          </div>
+        )}
         <textarea
           className="ai-composer-input"
-          rows={compact ? 2 : 3}
+          rows={2}
           aria-label="AI 빌드 코치에게 질문 입력"
-          placeholder="PoE 2 1.0 빌드, 다음 패시브 노드, 장비 업그레이드, 보스 기믹을 물어보세요… (Enter 전송 · Shift+Enter 줄바꿈)"
+          placeholder={
+            store.aiSettings.provider === 'local_coach'
+              ? '예: "생존력 진단해 줘", "다음 패시브 추천", "무기 업그레이드 검색"…'
+              : '빌드, 장비, 스킬에 대해 자유롭게 물어보세요…'
+          }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
               e.preventDefault();
               void handleSubmit();
             }
@@ -472,14 +680,21 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           <button
             type="button"
             className="btn btn-sm btn-ghost"
+            aria-label="복사 아이템 질문"
             title="인게임 Ctrl+C 아이템을 붙여넣어 비교 질문 작성"
             onClick={() => void handlePasteItemQuestion()}
           >
             <ClipboardPaste size={12} />
-            복사 아이템 질문
+            <span className="ai-paste-label">복사 아이템 질문</span>
           </button>
 
-          <div style={{ display: 'inline-flex', gap: 6 }}>
+          {messages.length > 0 && <button type="button" className="btn btn-sm btn-ghost" aria-label="스타터 자동 비교"
+            disabled={store.aiStreaming} onClick={() => void store.sendAiMessage(starterPrompt('easy'))}>
+            <span className="ai-long-label">스타터 자동 비교</span><span className="ai-short-label">스타터</span>
+          </button>}
+          <CurrentBuildSimulation store={store} />
+          <div className="ai-send-actions">
+            <span className="ai-key-hint">Enter 전송 · Shift + Enter 줄바꿈</span>
             {store.aiStreaming ? (
               <button
                 type="button"
@@ -494,6 +709,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                 type="button"
                 className="btn btn-sm btn-primary"
                 disabled={!draft.trim()}
+                title={!draft.trim() ? '질문을 입력해 주세요' : '질문 전송 (Enter)'}
                 onClick={() => void handleSubmit()}
               >
                 <Send size={12} />

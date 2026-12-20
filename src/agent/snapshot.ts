@@ -13,10 +13,7 @@ import { resolveEffectiveGear } from '../engine/pob2Engine';
 import type { AppStore } from '../store/useAppStore';
 import type { CommanderSlot, CommanderStatus } from '../types/poe2';
 
-/**
- * A dispatch whose end time has passed counts as ready even before the app's own timer marks it:
- * a window hidden behind the game runs its timers late, and the caller should not see that delay.
- */
+/** Derive ready status from wall clock because hidden-window timers lag. */
 export function effectiveCommanderStatus(cmd: CommanderSlot, nowMs: number): CommanderStatus {
   const endsAt = commanderEndsAtMs(cmd);
   return endsAt !== null && endsAt <= nowMs ? 'ready_to_claim' : cmd.status;
@@ -47,7 +44,7 @@ function telemetry(store: AppStore, nowMs: number) {
   return {
     zone: store.currentZone,
     inHideout: store.isInHideout,
-    characterLevel: store.characterLevel,
+    characterLevel: store.characterLevel || store.pob2State?.level || 1,
     sessionDeaths: store.sessionDeaths,
     zoneEnteredAt: new Date(store.zoneEnteredAt).toISOString(),
     zoneElapsedSec: Math.max(0, Math.floor((nowMs - store.zoneEnteredAt) / 1000)),
@@ -68,7 +65,7 @@ function commanders(store: AppStore, nowMs: number) {
 function trade(store: AppStore) {
   return {
     selectedPresetId: store.selectedTradePresetId,
-    rateLimit: store.rateLimit,
+    savedListings: store.listingCandidates?.filter(item => item.league === store.selectedLeague).length ?? 0,
     presets: store.tradePresets,
     watchlist: store.watchlist,
   };
@@ -83,7 +80,9 @@ function reforge(store: AppStore) {
     bloodvial: store.selectedBloodvial,
     bloodvials: BLOODVIALS.map((vial) => ({ id: vial.id, name: vial.nameKo, focus: vial.focusKo })),
     markedModId: store.markedModId,
-    item: item ? (({ rawText: _rawText, ...rest }) => rest)(item) : null,
+    item: item ? (({ rawText: _rawText, ...rest }) => ({
+      ...rest, itemLevel: rest.itemLevelKnown === false ? null : rest.itemLevel,
+    }))(item) : null,
     evaluation: evaluation
       ? {
           ...evaluation,
@@ -103,6 +102,8 @@ function reforge(store: AppStore) {
 function market(store: AppStore) {
   return {
     league: store.marketRates.league,
+    isLive: Boolean(store.marketRates.isLive),
+    awaitingQuotes: Boolean(store.marketRates.awaitingQuotes),
     source: store.marketRates.source,
     updatedAt: store.marketRates.updatedAt,
     itemCount: store.marketRates.items.length,
@@ -257,7 +258,7 @@ function summary(store: AppStore, nowMs: number) {
   const described = store.commanders.map((cmd) => describeCommander(cmd, nowMs));
   return {
     character: {
-      level: store.characterLevel,
+      level: store.characterLevel || store.pob2State?.level || 1,
       zone: store.currentZone,
       inHideout: store.isInHideout,
       zoneElapsedSec: Math.max(0, Math.floor((nowMs - store.zoneEnteredAt) / 1000)),
@@ -280,9 +281,9 @@ function summary(store: AppStore, nowMs: number) {
       classId: store.pob2State.classId,
       ascendancyId: store.pob2State.ascendancyId,
       level: store.pob2State.level,
-      dps: report?.effectiveDps ?? null,
-      ehp: report?.overallEhp ?? null,
-      survival: report?.survivalGrade ?? null,
+      dps: report?.calculation.completeDpsAvailable ? report.effectiveDps : null,
+      ehp: report?.calculation.completeDpsAvailable ? report.overallEhp : null,
+      survival: report?.calculation.completeDpsAvailable ? report.survivalGrade : null,
     },
     campaign: { completed: campaignSummary.completed, total: campaignSummary.total, percent: campaignSummary.percent },
     mapping: { totalMaps: mapping.totalMaps, mapsPerHour: mapping.mapsPerHour },

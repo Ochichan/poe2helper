@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_COMMANDS } from '../src/agent/commands';
 import { AI_TOOL_DEFS } from '../src/ai/toolRegistry';
@@ -6,7 +6,9 @@ import { AI_TOOL_DEFS } from '../src/ai/toolRegistry';
 // `command()` wraps `run`, so Function#toString on the registry is only the wrapper.
 // The source of src/agent/commands.ts is what the wrapper calls.
 const SOURCE = readFileSync(new URL('../src/agent/commands.ts', import.meta.url), 'utf8');
-const AI_TOOLS_SOURCE = readFileSync(new URL('../src/ai/toolRegistry.ts', import.meta.url), 'utf8');
+const AI_TOOLS_SOURCE = ['toolRegistry', 'toolDefinitions', 'buildAuthoringTools', 'craftToolDefs']
+  .map((name) => readFileSync(new URL(`../src/ai/${name}.ts`, import.meta.url), 'utf8'))
+  .join('\n');
 const CLIPBOARD_READ = /readClipboard|read_clipboard_text|navigator\.clipboard\.read|\.readText\(/;
 const TRADE_FETCH = /fetchTradeApi|fetch_trade_api|fetchOfficialTradeApi/;
 
@@ -17,6 +19,32 @@ describe('ToS agent command registry', () => {
     for (const cmd of AGENT_COMMANDS) {
       expect(cmd.name, cmd.name).not.toMatch(/clipboard\.read|readClipboard|fetchTrade|trade\.fetch/);
     }
+  });
+
+  it('keeps guide downloads out of agent and AI code', () => {
+    for (const directory of ['agent', 'ai']) {
+      const root = new URL('../src/' + directory + '/', import.meta.url);
+      for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+        if (/\.tsx?$/.test(file)) {
+          expect(readFileSync(new URL(file, root), 'utf8'), file).not.toMatch(/fetchGuidePage|fetch_guide_page/);
+        }
+      }
+    }
+  });
+
+  it('confines .filter downloads to the editor and a create-new Downloads target', () => {
+    const root = new URL('../src/', import.meta.url);
+    const users = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(file =>
+      /\.tsx?$/.test(file) && /downloadFilterFile|write_filter_download/.test(readFileSync(new URL(file, root), 'utf8')),
+    );
+    expect(users.sort()).toEqual(['components/OfficialLaunchFilterPanel.tsx', 'services/nativeBridge.ts']);
+    const shell = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+    const handler = shell.slice(shell.indexOf('fn write_filter_download(')).split('\n}')[0];
+    expect(handler).toContain('.download_dir()');
+    expect(handler).not.toContain('build_planner');
+    const target = readFileSync(new URL('../src-tauri/src/filter_downloads.rs', import.meta.url), 'utf8');
+    expect(target).toContain('.create_new(true)');
+    expect(target).not.toContain('.truncate(true)');
   });
 
   it('clipboard.copy is write-only', () => {
@@ -57,5 +85,19 @@ describe('ToS agent command registry', () => {
     const fnBody = bridge.slice(start, end);
     expect(fnBody.match(/\.readText\s*\(/g) ?? []).toHaveLength(1);
     expect(fnBody.match(/read_clipboard_text/g) ?? []).toHaveLength(1);
+  });
+});
+
+describe('game folder and update confirmation boundaries', () => {
+  it('confines new native commands to the UI bridge and keeps them away from agent and AI commands', () => {
+    const commands = ['choose_build_planner_dir', 'open_build_planner_dir', 'build_planner_dir_exists', 'confirm_windows_update_started'];
+    const root = new URL('../src/', import.meta.url);
+    for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.tsx?$/.test(file) || file.replaceAll('\\', '/') === 'services/nativeBridge.ts') continue;
+      const source = readFileSync(new URL(file.replaceAll('\\', '/'), root), 'utf8');
+      for (const command of commands) expect(source, file).not.toContain(command);
+    }
+    const planner = readFileSync(new URL('../src-tauri/src/planner.rs', import.meta.url), 'utf8');
+    expect(planner).not.toMatch(/clipboard|mouse_event|SendInput|GetAsyncKeyState|ReadProcessMemory|screenshot/i);
   });
 });

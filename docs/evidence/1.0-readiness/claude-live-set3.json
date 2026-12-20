@@ -1,0 +1,62 @@
+{
+  "recordedAt": "2026-12-11T11:48:26Z",
+  "app": {
+    "bundleIdentifier": "dev.ochichan.poe2helper.releaseqa",
+    "version": "1.0.0",
+    "signing": "ad-hoc"
+  },
+  "provider": {
+    "id": "claude_cli",
+    "model": "sonnet",
+    "status": "done",
+    "inputTokens": 2,
+    "outputTokens": 708
+  },
+  "syntheticFixture": {
+    "name": "Synthetic QA Gothic Cyclone Set III",
+    "classId": "Duelist",
+    "ascendancyId": "Master at Arms",
+    "activeWeaponSet": 3,
+    "skillId": "CyclonePlayer",
+    "gemLevel": 20,
+    "weaponBaseType": "Gothic Sword",
+    "weaponPhysicalMin": 100,
+    "weaponPhysicalMax": 200,
+    "weaponAttacksPerSecond": 1,
+    "set1OnlyNodeIds": [
+      "19955"
+    ],
+    "set3OnlyNodeIds": []
+  },
+  "calculation": {
+    "scope": "verified_primary_weapon_physical_rate",
+    "primaryPhysicalDps": 277.2,
+    "completeDpsAvailable": false,
+    "includesCharacterModifiers": false
+  },
+  "assertions": {
+    "providerReportedExactClassAscendancySetAndBase": true,
+    "providerReported277_2Rate": true,
+    "providerReportedWholeCharacterDpsUnavailable": true,
+    "providerReportedCharacterModifiersNotApplied": true,
+    "providerReportedNumericEhp": false,
+    "toolTraceCount": 0,
+    "surfaceCount": 0,
+    "proposalCount": 0,
+    "providerReportedSet1NodeDoesNotModifySet3Rate": true,
+    "buildUnchangedAfterTurn": true
+  },
+  "observations": {
+    "readinessInstalledFlag": true,
+    "readinessLoggedInFlag": true,
+    "authProbeElapsedSeconds": 0.147,
+    "authProbeTimedOut": false
+  },
+  "privacy": {
+    "profile": "isolated synthetic QA bundle",
+    "recentDeathsSent": false,
+    "appraisedItemSent": false,
+    "webSearchEnabled": false,
+    "privatePlayerDataSent": false
+  }
+}

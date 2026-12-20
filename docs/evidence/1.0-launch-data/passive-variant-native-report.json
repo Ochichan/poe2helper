@@ -1,0 +1,858 @@
+{
+  "browserSelection": {
+    "effectId": 18940,
+    "effectName": "Shattering Concoction",
+    "key": "1_0:57141",
+    "parentId": 57141,
+    "schemaVersion": 1
+  },
+  "comparison": {
+    "optionCount": 47,
+    "parentCount": 15,
+    "parents": [
+      {
+        "name": "Lessons in War",
+        "options": [
+          {
+            "effectId": 19007,
+            "grantedSkill": "Forge of the Molten One",
+            "name": "Redblade",
+            "nativeStats": [
+              "Grants Skill: Forge of the Molten One"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Forge of the Molten One"
+            ]
+          },
+          {
+            "effectId": 19993,
+            "grantedSkill": "Tempest of the Snowy Peaks",
+            "name": "Mutewind",
+            "nativeStats": [
+              "Grants Skill: Tempest of the Snowy Peaks"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Tempest of the Snowy Peaks"
+            ]
+          },
+          {
+            "effectId": 20051,
+            "grantedSkill": "Conduit of the Stormy Seas",
+            "name": "Brinerot",
+            "nativeStats": [
+              "Grants Skill: Conduit of the Stormy Seas"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Conduit of the Stormy Seas"
+            ]
+          }
+        ],
+        "parentId": 635
+      },
+      {
+        "name": "Threads of Chaos",
+        "options": [
+          {
+            "effectId": 63530,
+            "grantedSkill": null,
+            "name": "Weaving Fire",
+            "nativeStats": [
+              "Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes"
+            ]
+          },
+          {
+            "effectId": 48096,
+            "grantedSkill": null,
+            "name": "Weaving Cold",
+            "nativeStats": [
+              "Chaos Damage from Hits also Contributes to Freeze Buildup"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Chaos Damage from Hits also Contributes to Freeze Buildup"
+            ]
+          },
+          {
+            "effectId": 53592,
+            "grantedSkill": null,
+            "name": "Weaving Lightning",
+            "nativeStats": [
+              "Chaos Damage from Hits also Contributes to Shock Chance"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Chaos Damage from Hits also Contributes to Shock Chance"
+            ]
+          },
+          {
+            "effectId": 42427,
+            "grantedSkill": null,
+            "name": "Unravelling",
+            "nativeStats": [
+              "Grants Unravelling"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Unravelling"
+            ]
+          }
+        ],
+        "parentId": 3781
+      },
+      {
+        "name": "Into the Shadows",
+        "options": [
+          {
+            "effectId": 176,
+            "grantedSkill": "Into The Shadows",
+            "name": "Veil of Night",
+            "nativeStats": [
+              "Deflected Hits do not break Stealth",
+              "Grants Skill: Into The Shadows"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Deflected Hits do not break Stealth",
+              "Grants Skill: Into The Shadows"
+            ]
+          },
+          {
+            "effectId": 7897,
+            "grantedSkill": "Into The Shadows",
+            "name": "Elusive Shade",
+            "nativeStats": [
+              "Deflect all Hits while in Stealth",
+              "Grants Skill: Into The Shadows"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Deflect all Hits while in Stealth",
+              "Grants Skill: Into The Shadows"
+            ]
+          }
+        ],
+        "parentId": 11312
+      },
+      {
+        "name": "Target: Cadigan's Forge",
+        "options": [
+          {
+            "effectId": 53147,
+            "grantedSkill": "Leylines",
+            "name": "Target: Cadigan's Forge",
+            "nativeStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+              "Grants Skill: Leylines"
+            ],
+            "sharedStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation"
+            ],
+            "stats": [
+              "Grants Skill: Leylines"
+            ]
+          },
+          {
+            "effectId": 51605,
+            "grantedSkill": "Remnants of Kalguur",
+            "name": "Target: Cadigan's Forge",
+            "nativeStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+              "Grants Skill: Remnants of Kalguur"
+            ],
+            "sharedStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation"
+            ],
+            "stats": [
+              "Grants Skill: Remnants of Kalguur"
+            ]
+          },
+          {
+            "effectId": 9043,
+            "grantedSkill": "Conductive Runes",
+            "name": "Target: Cadigan's Forge",
+            "nativeStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+              "Grants Skill: Conductive Runes"
+            ],
+            "sharedStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation"
+            ],
+            "stats": [
+              "Grants Skill: Conductive Runes"
+            ]
+          },
+          {
+            "effectId": 53928,
+            "grantedSkill": "Fragments Of The Past",
+            "name": "Target: Cadigan's Forge",
+            "nativeStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+              "Grants Skill: Fragments Of The Past"
+            ],
+            "sharedStats": [
+              "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+              "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+              "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation"
+            ],
+            "stats": [
+              "Grants Skill: Fragments Of The Past"
+            ]
+          }
+        ],
+        "parentId": 15622
+      },
+      {
+        "name": "Path Seeker",
+        "options": [
+          {
+            "effectId": 12795,
+            "grantedSkill": null,
+            "name": "Path of the Sorceress",
+            "nativeStats": [
+              "Can Allocate Passive Skills from the Sorceress's starting point",
+              "Grants 4 Passive Skill Points"
+            ],
+            "sharedStats": [
+              "Grants 4 Passive Skill Points"
+            ],
+            "stats": [
+              "Can Allocate Passive Skills from the Sorceress's starting point"
+            ]
+          },
+          {
+            "effectId": 57253,
+            "grantedSkill": null,
+            "name": "Path of the Warrior",
+            "nativeStats": [
+              "Can Allocate Passive Skills from the Warrior's starting point",
+              "Grants 4 Passive Skill Points"
+            ],
+            "sharedStats": [
+              "Grants 4 Passive Skill Points"
+            ],
+            "stats": [
+              "Can Allocate Passive Skills from the Warrior's starting point"
+            ]
+          }
+        ],
+        "parentId": 16433
+      },
+      {
+        "name": "Infernal Covenant",
+        "options": [
+          {
+            "effectId": 60556,
+            "grantedSkill": "Covenant of Beidat",
+            "name": "Surrender to Beidat",
+            "nativeStats": [
+              "Grants Skill: Covenant of Beidat"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Covenant of Beidat"
+            ]
+          },
+          {
+            "effectId": 14424,
+            "grantedSkill": "Covenant of Ghorr",
+            "name": "Surrender to Ghorr",
+            "nativeStats": [
+              "Grants Skill: Covenant of Ghorr"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Covenant of Ghorr"
+            ]
+          },
+          {
+            "effectId": 10155,
+            "grantedSkill": "Covenant of K'Tash",
+            "name": "Surrender to K'Tash",
+            "nativeStats": [
+              "Grants Skill: Covenant of K'Tash"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Covenant of K'Tash"
+            ]
+          }
+        ],
+        "parentId": 18158
+      },
+      {
+        "name": "Formative Years",
+        "options": [
+          {
+            "effectId": 19496,
+            "grantedSkill": "Blades of the Blackguard",
+            "name": "Blackguard Training",
+            "nativeStats": [
+              "Grants Skill: Blades of the Blackguard"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Blades of the Blackguard"
+            ]
+          },
+          {
+            "effectId": 49529,
+            "grantedSkill": "Blood of the Arena",
+            "name": "Pit Fighter",
+            "nativeStats": [
+              "Grants Skill: Blood of the Arena"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Blood of the Arena"
+            ]
+          },
+          {
+            "effectId": 52303,
+            "grantedSkill": "Sand of the Dunes",
+            "name": "Slumborn Cunning",
+            "nativeStats": [
+              "Grants Skill: Sand of the Dunes"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Sand of the Dunes"
+            ]
+          }
+        ],
+        "parentId": 30726
+      },
+      {
+        "name": "Bannerlord",
+        "options": [
+          {
+            "effectId": 20710,
+            "grantedSkill": "Maraketh Standard",
+            "name": "Bannerlord of the Maraketh",
+            "nativeStats": [
+              "Grants Skill: Maraketh Standard"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Maraketh Standard"
+            ]
+          },
+          {
+            "effectId": 21650,
+            "grantedSkill": "Karui Standard",
+            "name": "Bannerlord of the Karui",
+            "nativeStats": [
+              "Grants Skill: Karui Standard"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Karui Standard"
+            ]
+          },
+          {
+            "effectId": 44073,
+            "grantedSkill": "Vaal Standard",
+            "name": "Bannerlord of the Vaal",
+            "nativeStats": [
+              "Grants Skill: Vaal Standard"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Vaal Standard"
+            ]
+          },
+          {
+            "effectId": 55212,
+            "grantedSkill": "Ezomyte Standard",
+            "name": "Bannerlord of the Ezomyte",
+            "nativeStats": [
+              "Grants Skill: Ezomyte Standard"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Ezomyte Standard"
+            ]
+          },
+          {
+            "effectId": 4106,
+            "grantedSkill": "Kalguuran Standard",
+            "name": "Bannerlord of the Kalguur",
+            "nativeStats": [
+              "Grants Skill: Kalguuran Standard"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Kalguuran Standard"
+            ]
+          }
+        ],
+        "parentId": 36189
+      },
+      {
+        "name": "The Grand Heist",
+        "options": [
+          {
+            "effectId": 15108,
+            "grantedSkill": null,
+            "name": "Maligaro's Perfection",
+            "nativeStats": [
+              "Grants Item: Maligaro's Perfection"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Item: Maligaro's Perfection"
+            ]
+          },
+          {
+            "effectId": 42117,
+            "grantedSkill": "Izaro's Prototype",
+            "name": "Izaro's Prototype",
+            "nativeStats": [
+              "Grants Skill: Izaro's Prototype"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Izaro's Prototype"
+            ]
+          },
+          {
+            "effectId": 54955,
+            "grantedSkill": "Cadigan's Masterwork",
+            "name": "Cadigan's Masterwork",
+            "nativeStats": [
+              "Grants Skill: Cadigan's Masterwork"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Cadigan's Masterwork"
+            ]
+          }
+        ],
+        "parentId": 42151
+      },
+      {
+        "name": "Projectile Proximity Specialisation",
+        "options": [
+          {
+            "effectId": 59542,
+            "grantedSkill": null,
+            "name": "Far Shot",
+            "nativeStats": [
+              "Projectiles deal 0% more Hit damage to targets in the first 3.5 metres of their movement, scaling up with distance travelled to reach 20% after 7 metres"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Projectiles deal 0% more Hit damage to targets in the first 3.5 metres of their movement, scaling up with distance travelled to reach 20% after 7 metres"
+            ]
+          },
+          {
+            "effectId": 41875,
+            "grantedSkill": null,
+            "name": "Point Blank",
+            "nativeStats": [
+              "Projectiles deal 20% more Hit damage to targets in the first 3.5 metres of their movement, scaling down with distance travelled to reach 0% after 7 metres"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Projectiles deal 20% more Hit damage to targets in the first 3.5 metres of their movement, scaling down with distance travelled to reach 0% after 7 metres"
+            ]
+          }
+        ],
+        "parentId": 42416
+      },
+      {
+        "name": "Lead the Crusade",
+        "options": [
+          {
+            "effectId": 48839,
+            "grantedSkill": null,
+            "name": "Crusade of Justice",
+            "nativeStats": [
+              "Skills which require Glory generate 3 Glory every 2 seconds",
+              "15% more Damage while a single Rare or Unique enemy is in your Presence",
+              "15% less Damage taken while Surrounded"
+            ],
+            "sharedStats": [
+              "Skills which require Glory generate 3 Glory every 2 seconds"
+            ],
+            "stats": [
+              "15% more Damage while a single Rare or Unique enemy is in your Presence",
+              "15% less Damage taken while Surrounded"
+            ]
+          },
+          {
+            "effectId": 996,
+            "grantedSkill": null,
+            "name": "Crusade of Faith",
+            "nativeStats": [
+              "Skills which require Glory generate 3 Glory every 2 seconds",
+              "15% more Damage while Surrounded",
+              "15% less Damage taken while a single Rare or Unique enemy is in your Presence"
+            ],
+            "sharedStats": [
+              "Skills which require Glory generate 3 Glory every 2 seconds"
+            ],
+            "stats": [
+              "15% more Damage while Surrounded",
+              "15% less Damage taken while a single Rare or Unique enemy is in your Presence"
+            ]
+          }
+        ],
+        "parentId": 52121
+      },
+      {
+        "name": "Lucid Dreaming",
+        "options": [
+          {
+            "effectId": 664,
+            "grantedSkill": null,
+            "name": "Choice of Power",
+            "nativeStats": [
+              "Remnants you create have 50% increased effect",
+              "Remnants can be collected from 50% further away",
+              "All Flames of Chayula that you manifest are Purple"
+            ],
+            "sharedStats": [
+              "Remnants you create have 50% increased effect",
+              "Remnants can be collected from 50% further away"
+            ],
+            "stats": [
+              "All Flames of Chayula that you manifest are Purple"
+            ]
+          },
+          {
+            "effectId": 26283,
+            "grantedSkill": null,
+            "name": "Choice of Mana",
+            "nativeStats": [
+              "Remnants you create have 50% increased effect",
+              "Remnants can be collected from 50% further away",
+              "All Flames of Chayula that you manifest are Blue"
+            ],
+            "sharedStats": [
+              "Remnants you create have 50% increased effect",
+              "Remnants can be collected from 50% further away"
+            ],
+            "stats": [
+              "All Flames of Chayula that you manifest are Blue"
+            ]
+          },
+          {
+            "effectId": 56331,
+            "grantedSkill": null,
+            "name": "Choice of Life",
+            "nativeStats": [
+              "Remnants you create have 50% increased effect",
+              "Remnants can be collected from 50% further away",
+              "All Flames of Chayula that you manifest are Red"
+            ],
+            "sharedStats": [
+              "Remnants you create have 50% increased effect",
+              "Remnants can be collected from 50% further away"
+            ],
+            "stats": [
+              "All Flames of Chayula that you manifest are Red"
+            ]
+          }
+        ],
+        "parentId": 52395
+      },
+      {
+        "name": "Defensive Styles",
+        "options": [
+          {
+            "effectId": 60964,
+            "grantedSkill": null,
+            "name": "Restraint",
+            "nativeStats": [
+              "Prevent 0.5% of Life Loss from Hits per Rage, up to a maximum of 50%, then lose",
+              "that much Life over 4 seconds",
+              "30% less effects of Rage"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Prevent 0.5% of Life Loss from Hits per Rage, up to a maximum of 50%, then lose that much Life over 4 seconds",
+              "30% less effects of Rage"
+            ]
+          },
+          {
+            "effectId": 14514,
+            "grantedSkill": null,
+            "name": "Abundance",
+            "nativeStats": [
+              "Life Leech can Overflow maximum Life",
+              "80% less amount of Life Leeched while on Full Life"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Life Leech can Overflow maximum Life",
+              "80% less amount of Life Leeched while on Full Life"
+            ]
+          },
+          {
+            "effectId": 25284,
+            "grantedSkill": null,
+            "name": "Bait and Switch",
+            "nativeStats": [
+              "Deflect Hits you take if you haven't Deflected Recently",
+              "Deflecting grants a Frenzy Charge if you haven't Deflected Recently"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Deflect Hits you take if you haven't Deflected Recently",
+              "Deflecting grants a Frenzy Charge if you haven't Deflected Recently"
+            ]
+          }
+        ],
+        "parentId": 57008
+      },
+      {
+        "name": "Brew Concoction",
+        "options": [
+          {
+            "effectId": 38004,
+            "grantedSkill": "Explosive Concoction",
+            "name": "Explosive Concoction",
+            "nativeStats": [
+              "Grants Skill: Explosive Concoction"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Explosive Concoction"
+            ]
+          },
+          {
+            "effectId": 18940,
+            "grantedSkill": "Shattering Concoction",
+            "name": "Shattering Concoction",
+            "nativeStats": [
+              "Grants Skill: Shattering Concoction"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Shattering Concoction"
+            ]
+          },
+          {
+            "effectId": 56618,
+            "grantedSkill": "Fulminating Concoction",
+            "name": "Fulminating Concoction",
+            "nativeStats": [
+              "Grants Skill: Fulminating Concoction"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Fulminating Concoction"
+            ]
+          },
+          {
+            "effectId": 58379,
+            "grantedSkill": "Acidic Concoction",
+            "name": "Acidic Concoction",
+            "nativeStats": [
+              "Grants Skill: Acidic Concoction"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Acidic Concoction"
+            ]
+          },
+          {
+            "effectId": 9710,
+            "grantedSkill": "Bleeding Concoction",
+            "name": "Bleeding Concoction",
+            "nativeStats": [
+              "Grants Skill: Bleeding Concoction"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "Grants Skill: Bleeding Concoction"
+            ]
+          }
+        ],
+        "parentId": 57141
+      },
+      {
+        "name": "Implanted Gems",
+        "options": [
+          {
+            "effectId": 32952,
+            "grantedSkill": null,
+            "name": "Bolstering Implants",
+            "nativeStats": [
+              "+2 to Level of all Skills with a Strength requirement"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "+2 to Level of all Skills with a Strength requirement"
+            ]
+          },
+          {
+            "effectId": 63259,
+            "grantedSkill": null,
+            "name": "Motoric Implants",
+            "nativeStats": [
+              "+2 to Level of all Skills with a Dexterity requirement"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "+2 to Level of all Skills with a Dexterity requirement"
+            ]
+          },
+          {
+            "effectId": 37397,
+            "grantedSkill": null,
+            "name": "Neurological Implants",
+            "nativeStats": [
+              "+2 to Level of all Skills with an Intelligence requirement"
+            ],
+            "sharedStats": [],
+            "stats": [
+              "+2 to Level of all Skills with an Intelligence requirement"
+            ]
+          }
+        ],
+        "parentId": 60287
+      }
+    ]
+  },
+  "conclusion": {
+    "actualPassiveGrantedSkill": true,
+    "itemFree": true,
+    "nativeVariantSupport": true,
+    "verifiedOptions": 47,
+    "verifiedParents": 15
+  },
+  "nativeSaveReload": {
+    "explosive": {
+      "afterReload": {
+        "availableSkills": [
+          "Fireball",
+          "Explosive Concoction"
+        ],
+        "itemCount": 0,
+        "parentAllocated": true,
+        "parentPresent": true,
+        "selectedEffectId": 38004,
+        "selectedName": "Explosive Concoction",
+        "selectedSkill": {
+          "fromTree": true,
+          "grantedEffectId": "ExplosiveConcoctionPlayer",
+          "name": "Explosive Concoction",
+          "speed": 1.4025,
+          "totalDps": 519.9909
+        },
+        "selectedStats": [
+          "Grants Skill: Explosive Concoction"
+        ],
+        "treeVersion": "1_0"
+      },
+      "beforeSave": {
+        "availableSkills": [
+          "Fireball",
+          "Explosive Concoction"
+        ],
+        "itemCount": 0,
+        "parentAllocated": true,
+        "parentPresent": true,
+        "selectedEffectId": 38004,
+        "selectedName": "Explosive Concoction",
+        "selectedSkill": {
+          "fromTree": true,
+          "grantedEffectId": "ExplosiveConcoctionPlayer",
+          "name": "Explosive Concoction",
+          "speed": 1.4025,
+          "totalDps": 519.9909
+        },
+        "selectedStats": [
+          "Grants Skill: Explosive Concoction"
+        ],
+        "treeVersion": "1_0"
+      },
+      "variantOverrideSaved": true
+    },
+    "shattering": {
+      "afterReload": {
+        "availableSkills": [
+          "Fireball",
+          "Shattering Concoction"
+        ],
+        "itemCount": 0,
+        "parentAllocated": true,
+        "parentPresent": true,
+        "selectedEffectId": 18940,
+        "selectedName": "Shattering Concoction",
+        "selectedSkill": {
+          "fromTree": true,
+          "grantedEffectId": "ShatteringConcoctionPlayer",
+          "name": "Shattering Concoction",
+          "speed": 1.4025,
+          "totalDps": 471.661872
+        },
+        "selectedStats": [
+          "Grants Skill: Shattering Concoction"
+        ],
+        "treeVersion": "1_0"
+      },
+      "beforeSave": {
+        "availableSkills": [
+          "Fireball",
+          "Shattering Concoction"
+        ],
+        "itemCount": 0,
+        "parentAllocated": true,
+        "parentPresent": true,
+        "selectedEffectId": 18940,
+        "selectedName": "Shattering Concoction",
+        "selectedSkill": {
+          "fromTree": true,
+          "grantedEffectId": "ShatteringConcoctionPlayer",
+          "name": "Shattering Concoction",
+          "speed": 1.4025,
+          "totalDps": 471.661872
+        },
+        "selectedStats": [
+          "Grants Skill: Shattering Concoction"
+        ],
+        "treeVersion": "1_0"
+      },
+      "reloadVariantOverrideSaved": true,
+      "variantOverrideSaved": true
+    }
+  },
+  "provenance": {
+    "commit": "8522a8184509b53a9813fe296f57e9b6875925e1",
+    "officialTreeCommit": "73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18",
+    "pullRequest": 2711,
+    "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+    "sourceHashes": {
+      "src/Classes/PassiveSpec.lua": "70dd79a86d09b0ba25080b57c4d3657dbf006a6a2f40a4b5e611b92e2434ad63",
+      "src/Classes/PassiveTree.lua": "b103041ae4d08589b49ff4244c9496561125391a0601ba01a925880bd22214a1",
+      "src/Classes/TreeTab.lua": "59194cacebb35b5dfceeb223a163831f3a09f93655c1b2eccf7ebe694637a10f",
+      "src/Data/Gems.lua": "28649ca509d1356fc44be7c020611c09bd189e385e6908955ae92d8855cf5ff6",
+      "src/Data/Skills/other.lua": "5af3c9dec27fc6bddb7c06b5a82e52c25014238302be5913797df372de0db9d7",
+      "src/HeadlessWrapper.lua": "c23402983ee99e683108f3da7182a67837fd76bf3594ae5cb91906ce691e16ad",
+      "src/TreeData/1_0/tree.lua": "3017489c8093dc6be46ceaf4b7ee2b5140bc638721550c6b2f72e98f4893d6f0"
+    }
+  }
+}

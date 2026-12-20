@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-12-14T10:18:10Z",
+  "phase": "Phase 3 (WP-17 ~ WP-22 + Comprehensive 1.0 Cheatsheet)",
+  "bossCatalog": {
+    "count": 13,
+    "tiers": { "pinnacle": 5, "conqueror": 1, "trial": 2, "campaign": 5 },
+    "unverifiedBaseHitAllNull": true,
+    "syncVerified": true
+  },
+  "cheatsheets": {
+    "totalSheets": 14,
+    "addedSheets": [
+      "app-workflow-shortcuts",
+      "craft-currency-matrix-10",
+      "endgame-waystone-tablet-10"
+    ],
+    "quickModalShortcut": "?"
+  },
+  "bundle": {
+    "entryFile": "index-jnQ4IJ5W.js",
+    "entryKb": 214.5,
+    "entryGzipKb": 68.5,
+    "entryUnder500Kb": true
+  },
+  "tests": {
+    "phase3SuitesPassed": 10,
+    "vitestPassedFiles": 127,
+    "vitestSkippedFiles": 3,
+    "vitestTotalFiles": 130,
+    "vitestPassedTests": 1263,
+    "vitestFailedTests": 0,
+    "tosTestPassed": 6,
+    "rustCliPassed": 6,
+    "rustLibPassed": 78
+  }
+}

@@ -1,3 +1,9 @@
+import { enabledLinkedSockets } from '../engine/pobIntegrity';
+import { calculationEvidence, currentResults, preciseSummary } from '../engine/calculationEvidence';
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
+import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
+import { selectedSpellIntrinsic } from '../engine/spellIntrinsics';
+import { cachedExchangeHour } from '../services/gggExchange';
 import { DISPATCH_PRESETS } from '../data/conquestData';
 import { BLOODVIALS, BUILD_REFORGE_PRESETS } from '../data/reforgeData';
 import { REGEX_OPTIONS } from '../data/regexData';
@@ -7,6 +13,8 @@ import { BUILD_PRESETS } from '../data/buildPresets';
 import {
   ATLAS_TREE_BRANCHES,
   POE2_ATLAS_NODES,
+  migrateAtlasNodeIds,
+  resolveAtlasNodeId,
   summarizeAtlasBonuses,
   tryToggleAtlasNodeWithDeps,
 } from '../data/poe2AtlasTree';
@@ -14,6 +22,7 @@ import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
   applyPob2PatchModeTransition,
+  legacyModeUnavailable,
   craftGearSlotFromBase,
   createDefaultCharms,
   createDefaultFlasks,
@@ -45,16 +54,16 @@ import {
   type TradeWeightObjective,
 } from '../engine/buildTradeEngine';
 import {
-  allocateWeaponSetPassive,
   getAnointRecipeForNode,
   normalizeWeaponSetNodes,
+  planPassiveAllocation,
+  planPassiveUnallocation,
 } from '../engine/buildTreeExtras';
 import { parseClientLogLine } from '../engine/clientLogParser';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import {
   computeTopNodePower,
   decodePob2BuildCode,
-  findShortestPassivePath,
   getSocketableModsForGearSlot,
   isSocketableCompatibleWithSlot,
   resolveEffectiveGear,
@@ -62,7 +71,8 @@ import {
 import { encodePob2XmlCode, exportPob2Xml, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { buildPoe2Regex } from '../engine/regexEngine';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
-import { writeClipboard } from '../services/nativeBridge';
+import { parseAuthoredBuildGuide, prepareBuildDownloads } from '../engine/buildGuideDownloads';
+import { downloadBuildFiles, writeClipboard } from '../services/nativeBridge';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import { BUILD_TAG_LABEL, DAMAGE_KINDS, GENERIC_DEATH_CONTENTS, type BuildTag, type DamageKind, type DeathDamageType } from '../types/cheatsheet';
@@ -79,7 +89,7 @@ import type {
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
 import { ALLOWED_A2UI_ACTIONS } from '../ai/a2ui/processor';
 import type { A2uiActionFunction } from '../ai/a2ui/types';
-import { AI_TOOL_DEFS } from '../ai/toolRegistry';
+import { AI_TOOL_DEFS } from '../ai/toolDefinitions';
 import {
   isValidModelId,
   type AiProviderId,
@@ -91,12 +101,13 @@ import { AgentError, checkPatch, command, type AgentCommand, type AgentContext }
 import { describeCommander, readAllSections, readSection, STATE_SECTIONS, type StateSection } from './snapshot';
 
 const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
+  shop: [],
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
-  build: ['vault', 'tree', 'skills', 'gear', 'config', 'calcs', 'trade', 'guide', 'compare', 'history'],
+  build: ['vault', 'tree', 'simulator', 'skills', 'gear', 'config', 'calcs', 'trade', 'guide', 'compare', 'history'],
   ai: [],
-  reforge: ['appraise', 'market', 'bridge'],
+  reforge: ['appraise', 'market', 'bridge', 'db', 'craft'],
   regex: [],
   squad: [],
 };
@@ -131,10 +142,72 @@ function findById<T extends { id: string }>(list: readonly T[], id: string, what
   throw new AgentError('not_found', `No ${what} "${id}". Valid ids: ${ids.join(', ')}${list.length > ids.length ? ', ...' : ''}`);
 }
 
-/**
- * The item parser accepts any text so that a partial paste still shows something on screen.
- * A command needs a firmer answer, so it asks for the header the game puts on every copied item.
- */
+const POB_ITEM_TEXT_MAX_CHARS = 8000;
+const POB_CONFIG_MAX_KEYS = 200;
+
+const PRECISE_STAT_KEYS = [
+  'TotalDPS',
+  'CombinedDPS',
+  'TotalDot',
+  'AverageDamage',
+  'Speed',
+  'CritChance',
+  'CritMultiplier',
+  'HitChance',
+  'Life',
+  'LifeUnreserved',
+  'EnergyShield',
+  'Mana',
+  'ManaUnreserved',
+  'Spirit',
+  'SpiritUnreserved',
+  'Str',
+  'Dex',
+  'Int',
+  'Armour',
+  'Evasion',
+  'BlockChance',
+  'FireResist',
+  'ColdResist',
+  'LightningResist',
+  'ChaosResist',
+  'TotalEHP',
+  'PhysicalMaximumHitTaken',
+  'FireMaximumHitTaken',
+  'ColdMaximumHitTaken',
+  'LightningMaximumHitTaken',
+  'ChaosMaximumHitTaken',
+] as const;
+
+function parsePobConfigValues(value: unknown): Record<string, number | boolean | string | null> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new AgentError('bad_argument', 'values must be a JSON object of PoB2 option names, for example {"enemyLevel":82}.');
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0 || entries.length > POB_CONFIG_MAX_KEYS) {
+    throw new AgentError('bad_argument', `values needs between 1 and ${POB_CONFIG_MAX_KEYS} options.`);
+  }
+  const out: Record<string, number | boolean | string | null> = {};
+  for (const [key, raw] of entries) {
+    if (
+      !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) ||
+      key === '__proto__' ||
+      key === 'prototype' ||
+      Object.prototype.hasOwnProperty.call(Object.prototype, key)
+    ) {
+      throw new AgentError('bad_argument', `"${key.slice(0, 40)}" is not a PoB2 option name. Names are letters, digits and underscores.`);
+    }
+    const ok =
+      raw === null ||
+      typeof raw === 'boolean' ||
+      (typeof raw === 'number' && Number.isFinite(raw)) ||
+      (typeof raw === 'string' && raw.length <= 200);
+    if (!ok) throw new AgentError('bad_argument', `${key} must be a number, true or false, a string of at most 200 characters, or null.`);
+    out[key] = raw as number | boolean | string | null;
+  }
+  return out;
+}
+
 function requireItemText(text: string, store: AppStore): void {
   const hasHeader = /^\s*(Item Class|아이템 종류|Rarity|아이템 희귀도)\s*:/im.test(text);
   if (!hasHeader || !parsePoe2ItemText(text, store.selectedBuild)) {
@@ -142,7 +215,6 @@ function requireItemText(text: string, store: AppStore): void {
   }
 }
 
-/** The waystone modifier ids a death can carry are the exclude options of the regex builder. */
 function requireDeathMods(value: unknown, store: AppStore): string[] | undefined {
   if (value === undefined) return undefined;
   const valid = Object.keys(store.deathModLabels);
@@ -158,17 +230,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
-/**
- * Checks a leveling guide in the app's own shape, the one build.guide.get returns. Anything
- * else would be stored as a guide with no intervals and the build screen cannot draw that.
- */
-function requireGuide(value: unknown): OfficialBuildGuide {
+function requireGuide(value: unknown, bundle: AppStore['pob2Bundle'] = null): OfficialBuildGuide {
   const fail = () =>
     new AgentError(
       'bad_argument',
-      'A guide is {name, class, ascendancy, version, level_intervals: [{id, min_level, max_level, title, skills_note, weapon_note, armour_note, ring_amulet_note}]} with at least one interval. Start from the output of build.guide.get.',
+      'Supply an official .build guide object (name, ascendancy, skills, inventory_slots, passives) or the editor object from build.guide.get.',
     );
-  if (!isRecord(value) || !Array.isArray(value.level_intervals) || value.level_intervals.length === 0) throw fail();
+  if (!isRecord(value)) throw fail();
+  if (value.level_intervals === undefined) {
+    try { return parseAuthoredBuildGuide(value, bundle); }
+    catch (error) { throw new AgentError('bad_argument', error instanceof Error ? error.message : String(error)); }
+  }
+  if (!Array.isArray(value.level_intervals) || value.level_intervals.length === 0) throw fail();
   const { name, class: className, ascendancy, version } = value;
   if (!isText(name) || !isText(className) || !isText(ascendancy) || !isText(version)) throw fail();
   const intervals = value.level_intervals.map((item: unknown) => {
@@ -180,10 +253,27 @@ function requireGuide(value: unknown): OfficialBuildGuide {
     return { id, min_level, max_level, title, skills_note, weapon_note, armour_note, ring_amulet_note } as OfficialBuildGuide['level_intervals'][number];
   });
   if (new Set(intervals.map((interval) => interval.id)).size !== intervals.length) throw fail();
-  return { name, class: className, ascendancy, version, level_intervals: intervals };
+  const base = { name, class: className, ascendancy, version, level_intervals: intervals,
+    ...(value.sourceFormat === 'ggg-v1' ? { sourceFormat: 'ggg-v1' as const } : {}) };
+  const hasOfficialFields = ['author', 'link', 'description', 'passives', 'skills', 'inventory_slots']
+    .some((field) => Object.hasOwn(value, field));
+  if (!hasOfficialFields) return base;
+  const official = parseOfficialBuildJson(JSON.stringify({
+    name, author: value.author, link: value.link, description: value.description, ascendancy,
+    passives: value.passives, skills: value.skills, inventory_slots: value.inventory_slots,
+  }));
+  if (!official) throw fail();
+  return {
+    ...base,
+    ...(official.author === undefined ? {} : { author: official.author }),
+    ...(official.link === undefined ? {} : { link: official.link }),
+    ...(official.description === undefined ? {} : { description: official.description }),
+    ...(official.passives === undefined ? {} : { passives: official.passives }),
+    ...(official.skills === undefined ? {} : { skills: official.skills }),
+    ...(official.inventory_slots === undefined ? {} : { inventory_slots: official.inventory_slots }),
+  };
 }
 
-/** What each kind of share board item must carry so that importing it cannot store broken data. */
 function requireSharedPayload(kind: SquadSharedItem['kind'], payload: unknown, use: 'publish' | 'import'): Record<string, unknown> {
   if (!isRecord(payload)) throw new AgentError('bad_argument', 'The payload must be a JSON object.');
   if (kind === 'snapshot' && !isCompleteBuildState(payload.pob2State)) {
@@ -215,10 +305,7 @@ function requireSharedPayload(kind: SquadSharedItem['kind'], payload: unknown, u
   return payload;
 }
 
-/**
- * The app sends its saved session token to whatever server address is current. Changing the
- * address while a token is held would hand that token, and the next data save, to the new address.
- */
+/** Refuse changing server URL while a session token is active. */
 function requireNoSession(store: AppStore, what: string): void {
   if (store.hasSquadSession) {
     throw new AgentError('bad_state', `${what} is refused while a squad session is held. Sign out first with squad.logout.`);
@@ -236,12 +323,6 @@ function requireBundle(store: AppStore): LoadedPob2Bundle {
   return store.pob2Bundle;
 }
 
-function buildClass(store: AppStore, bundle: LoadedPob2Bundle) {
-  const cls = bundle.tree.classes.find((c) => c.id === store.pob2State.classId) ?? bundle.tree.classes[0];
-  const asc = cls.ascendancies.find((a) => a.id === store.pob2State.ascendancyId) ?? null;
-  return { cls, asc };
-}
-
 function matches(query: string | undefined, ...fields: (string | undefined)[]): boolean {
   const q = query?.trim().toLowerCase();
   return !q || fields.some((field) => field?.toLowerCase().includes(q));
@@ -251,13 +332,21 @@ function clampLimit(limit: number | undefined, fallback: number, max: number): n
   return Math.max(1, Math.min(max, Math.floor(limit ?? fallback)));
 }
 
+function requireCompleteCalculation(store: AppStore) {
+  if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+    throw new AgentError('bad_state', 'Full DPS is unavailable for the selected calculation version.');
+  }
+}
+
+
 function buildNumbers(store: AppStore) {
   const report = store.pob2Report;
+  const measured = preciseSummary(store.pobPrecise?.view);
   return {
     allocatedNodes: store.pob2State.allocatedNodeIds.length,
-    dps: report?.effectiveDps ?? null,
-    ehp: report?.overallEhp ?? null,
-    survival: report?.survivalGrade ?? null,
+    dps: measured ? measured.combinedDps : report?.calculation.completeDpsAvailable ? report.effectiveDps : null,
+    ehp: measured ? measured.ehp : report?.calculation.completeDpsAvailable ? report.overallEhp : null,
+    survival: report?.calculation.completeDpsAvailable ? report.survivalGrade : null,
   };
 }
 
@@ -365,7 +454,6 @@ function errorText(err: unknown): string {
 }
 
 export const AGENT_COMMANDS: AgentCommand[] = [
-  // ---------------------------------------------------------------- general
   command({
     name: 'commands',
     group: 'general',
@@ -440,14 +528,13 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- screens
   command({
     name: 'view.set',
     group: 'view',
     summary: 'Switch the screen the player sees, and optionally its tab.',
     args: [
       { name: 'view', type: 'string', required: true, choices: VIEWS },
-      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: vault|tree|skills|gear|config|calcs|trade|guide|compare|history, reforge: appraise|market|bridge' },
+      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: vault|tree|simulator|skills|gear|config|calcs|trade|guide|compare|history, reforge: appraise|market|bridge|db|craft' },
     ],
     mutates: true,
     run: async ({ view, tab }, ctx) => {
@@ -464,9 +551,9 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         if (target === 'campaign') store.setCampaignSubTab(tab as 'campaign' | 'atlas' | 'deaths');
         if (target === 'build')
           store.setBuildSubTab(
-            tab as 'vault' | 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history',
+            tab as 'vault' | 'tree' | 'simulator' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history',
           );
-        if (target === 'reforge') store.setReforgeSubTab(tab as 'appraise' | 'market' | 'bridge');
+        if (target === 'reforge') store.setReforgeSubTab(tab as 'appraise' | 'market' | 'bridge' | 'db' | 'craft');
       }
       return { view: target, tab: tab ?? null };
     },
@@ -474,14 +561,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'ui.prefs.get',
     group: 'view',
-    summary: 'Read display preferences (fontScale, density, showStickyBuildSummary, showEnglishNames).',
+    summary: 'Read display preferences (fontScale, density, uiMode, showStickyBuildSummary, showEnglishNames).',
     args: [],
     run: (_args, ctx) => ctx.store().displayPrefs,
   }),
   command({
     name: 'ui.prefs.set',
     group: 'view',
-    summary: 'Update display preferences (fontScale: compact|normal|large, density: comfortable|compact, showStickyBuildSummary, showEnglishNames).',
+    summary: 'Update display preferences (fontScale: compact|normal|large, density: comfortable|compact, uiMode: simple|expert, showStickyBuildSummary, showEnglishNames).',
     args: [{ name: 'patch', type: 'json', required: true }],
     mutates: true,
     run: async ({ patch }, ctx) => {
@@ -490,6 +577,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         {
           fontScale: 'string',
           density: 'string',
+          uiMode: 'string',
           showStickyBuildSummary: 'boolean',
           showEnglishNames: 'boolean',
         },
@@ -500,6 +588,9 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       if (changes.density !== undefined && !['comfortable', 'compact'].includes(changes.density)) {
         throw new AgentError('bad_argument', '--patch.density must be comfortable or compact.');
+      }
+      if (changes.uiMode !== undefined && !['simple', 'expert'].includes(changes.uiMode)) {
+        throw new AgentError('bad_argument', '--patch.uiMode must be simple or expert.');
       }
       ctx.store().updateDisplayPrefs(changes);
       return (await settled(ctx)).displayPrefs;
@@ -517,7 +608,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- game log
   command({
     name: 'log.watch',
     group: 'log',
@@ -571,7 +661,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- commanders
   command({
     name: 'commander.dispatch',
     group: 'commander',
@@ -660,7 +749,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- trade
   command({
     name: 'trade.select',
     group: 'trade',
@@ -729,11 +817,10 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     }),
   }),
 
-  // ---------------------------------------------------------------- reforge and market
   command({
     name: 'item.appraise',
     group: 'reforge',
-    summary: 'Appraise an item from the text the game copies with Ctrl+C. Returns the parsed item and its reforge odds.',
+    summary: 'Appraise copied item text and return its verified Forgemark eligibility and Bloodvial candidates.',
     args: [{ name: 'text', type: 'string', required: true, help: 'item text. Use @file or @- to pass several lines' }],
     mutates: true,
     run: async ({ text }, ctx) => {
@@ -757,7 +844,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'reforge.bloodvial.set',
     group: 'reforge',
-    summary: 'Choose the bloodvial used for the reforge odds.',
+    summary: 'Record a bloodvial name for candidate review; odds are unavailable.',
     args: [{ name: 'bloodvial', type: 'string', required: true, choices: BLOODVIALS.map((v) => v.id) }],
     mutates: true,
     run: ({ bloodvial }, ctx) => {
@@ -817,6 +904,22 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         .map(({ trend: _trend, ...item }) => item),
   }),
   command({
+    name: 'market.craft-prices',
+    group: 'market',
+    summary: 'Choose current prices or a GGG hour already loaded in the market tab for this league.',
+    args: [{ name: 'source', type: 'string', choices: ['current', 'history'], required: true },
+      { name: 'hour', type: 'number', help: 'UTC Unix timestamp in seconds for a previously viewed hour' }],
+    mutates: true,
+    run: ({ source, hour }, ctx) => {
+      const store = ctx.store();
+      const digest = source === 'history' && hour !== undefined ? cachedExchangeHour(store.selectedLeague, hour) : null;
+      if (source === 'history' && !digest) throw new AgentError('bad_argument', 'Open that hourly digest in the market tab first.');
+      if (digest && !Object.keys(digest.quotes).length) throw new AgentError('bad_argument', 'That hour has no crafting currency trades.');
+      store.setCraftExchange(digest);
+      return { source, league: store.selectedLeague, hour: digest?.hour ?? null };
+    },
+  }),
+  command({
     name: 'market.alert.add',
     group: 'market',
     summary: 'Highlight a market item once its price crosses a target.',
@@ -848,7 +951,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- campaign
   command({
     name: 'campaign.step.set',
     group: 'campaign',
@@ -971,7 +1073,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- cheat sheets
   command({
     name: 'cheat.get',
     group: 'cheatsheet',
@@ -1053,7 +1154,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- build planner
   command({
     name: 'build.class.list',
     group: 'build',
@@ -1113,8 +1213,11 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (changes.patchMode !== undefined && changes.patchMode !== '0.5' && changes.patchMode !== '1.0') {
         throw new AgentError('bad_argument', '--patch.patchMode must be "0.5" or "1.0".');
       }
-      if (changes.activeWeaponSet !== undefined && changes.activeWeaponSet !== 1 && changes.activeWeaponSet !== 2) {
-        throw new AgentError('bad_argument', '--patch.activeWeaponSet must be 1 or 2.');
+      if (changes.patchMode === '0.5' && legacyModeUnavailable(store.pob2State)) {
+        throw new AgentError('bad_argument', '이 빌드의 패시브 ID는 1.0 트리에 속합니다. 보관함에서 0.5 빌드를 여세요.');
+      }
+      if (changes.activeWeaponSet !== undefined && changes.activeWeaponSet !== 1 && changes.activeWeaponSet !== 2 && !(changes.activeWeaponSet === 3 && hasThirdWeaponSet(store.pob2State) && changes.patchMode !== '0.5')) {
+        throw new AgentError('bad_argument', '--patch.activeWeaponSet must be an unlocked weapon set (1, 2, or 3).');
       }
       if (changes.activeSkillSetupId !== undefined) findById(store.pob2State.skills, changes.activeSkillSetupId, 'skill setup');
       store.setPob2State((prev) => {
@@ -1123,7 +1226,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
           patchMode !== undefined
             ? applyPob2PatchModeTransition(prev, patchMode as Pob2PatchMode)
             : prev;
-        return { ...transitioned, ...rest };
+        return { ...transitioned, ...rest, ...(rest.activeSkillSetupId ? {activeGrantedSkillId: undefined} : {}) };
       });
       const next = await settled(ctx);
       return { ...changes, ...buildNumbers(next) };
@@ -1163,43 +1266,55 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     name: 'build.node.allocate',
     group: 'build',
     summary: 'Allocate a passive node together with the shortest path that reaches it.',
-    args: [{ name: 'node', type: 'string', required: true }],
+    args: [
+      { name: 'node', type: 'string', required: true },
+      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2', 'set3'], help: 'ownership (default shared)' },
+      { name: 'budget', type: 'number', help: 'explicit ordinary-point budget when progression is unknown' },
+      { name: 'setBudget', type: 'number', help: 'explicit target weapon-set point limit' },
+    ],
     mutates: true,
-    run: async ({ node }, ctx) => {
+    run: async ({ node, scope, budget, setBudget }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
       if (!bundle.tree.nodes[node]) throw new AgentError('not_found', `No passive node "${node}". Find ids with build.node.search.`);
-      const allocated = new Set(store.pob2State.allocatedNodeIds);
-      if (allocated.has(node)) return { added: [], ...buildNumbers(store) };
-      const { cls, asc } = buildClass(store, bundle);
-      const path = findShortestPassivePath(bundle.tree, allocated, node, cls.startNodeId, asc?.startNodeId ?? null);
-      const added = path.filter((id) => !allocated.has(id));
-      if (added.length === 0) {
-        throw new AgentError('bad_state', `Node "${node}" cannot be reached from the allocated tree of this class.`);
-      }
-      store.allocatePob2PassivePath(path);
-      return { added, ...buildNumbers(await settled(ctx)) };
+      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2' | 'set3';
+      const explicitBudget = budget === undefined && setBudget === undefined ? undefined : {
+        ...(budget === undefined ? {} : { ordinaryPoints: Math.max(0, Math.floor(budget)) }),
+        ...(setBudget === undefined || targetScope === 'shared' ? {} : {
+          weaponSetPoints: { [targetScope]: Math.max(0, Math.floor(setBudget)) },
+        }),
+      };
+      const plan = planPassiveAllocation(bundle.tree, store.pob2State, { scope: targetScope, targetNodeId: node, budget: explicitBudget });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? `Node "${node}" cannot be reached.`);
+      store.setPob2State(plan.nextState);
+      return {
+        scope: targetScope,
+        path: plan.path,
+        added: plan.added,
+        promotions: plan.promotions,
+        pointUsage: plan.usageAfter,
+        ...buildNumbers(await settled(ctx)),
+      };
     },
   }),
   command({
     name: 'build.node.unallocate',
     group: 'build',
     summary: 'Remove a passive node. Nodes that lose their connection to the start are removed too.',
-    args: [{ name: 'node', type: 'string', required: true }],
+    args: [
+      { name: 'node', type: 'string', required: true },
+      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2', 'set3'], help: 'ownership (default shared)' },
+    ],
     mutates: true,
-    run: async ({ node }, ctx) => {
+    run: async ({ node, scope }, ctx) => {
       const store = ctx.store();
-      const { cls, asc } = buildClass(store, requireBundle(store));
-      if (!store.pob2State.allocatedNodeIds.includes(node)) {
-        throw new AgentError('bad_state', `Node "${node}" is not allocated.`);
-      }
-      if (node === cls.startNodeId || node === asc?.startNodeId) {
-        throw new AgentError('bad_state', 'A start node cannot be removed. Use build.class.set to change class.');
-      }
-      const before = store.pob2State.allocatedNodeIds.length;
-      store.unallocatePob2PassiveNode(node);
+      const bundle = requireBundle(store);
+      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2' | 'set3';
+      const plan = planPassiveUnallocation(bundle.tree, store.pob2State, { scope: targetScope, targetNodeId: node });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? `Node "${node}" is not allocated in ${targetScope}.`);
+      store.setPob2State(plan.nextState);
       const next = await settled(ctx);
-      return { removed: before - next.pob2State.allocatedNodeIds.length, ...buildNumbers(next) };
+      return { scope: targetScope, removed: plan.removed, pointUsage: plan.usageAfter, ...buildNumbers(next) };
     },
   }),
   command({
@@ -1225,6 +1340,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: ({ limit, metric }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return computeTopNodePower(
         bundle.tree,
         bundle.gems,
@@ -1238,23 +1354,37 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.tree.weaponset.allocate',
     group: 'build',
-    summary: 'Allocate a passive node and its path into Weapon Set I or II (max 24 points per set).',
+    summary: 'Allocate a passive node and its legal path into a selected weapon set.',
     args: [
-      { name: 'set', type: 'number', required: true, help: '1 or 2' },
+      { name: 'set', type: 'number', required: true, help: '1, 2, or 3' },
       { name: 'node', type: 'string', required: true },
+      { name: 'budget', type: 'number', help: 'explicit ordinary-point budget when progression is unknown' },
+      { name: 'setBudget', type: 'number', help: 'explicit limit for this weapon set' },
     ],
     mutates: true,
-    run: async ({ set, node }, ctx) => {
-      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+    run: async ({ set, node, budget, setBudget }, ctx) => {
+      if (set !== 1 && set !== 2 && set !== 3) throw new AgentError('bad_argument', '--set must be 1, 2, or 3.');
       const store = ctx.store();
       const bundle = requireBundle(store);
-      const check = allocateWeaponSetPassive(bundle.tree, store.pob2State, set, node);
-      if (check.errorKo) throw new AgentError('bad_state', check.errorKo);
-      store.allocatePob2WeaponSetNode(set, node);
+      const plan = planPassiveAllocation(bundle.tree, store.pob2State, {
+        scope: set === 3 ? 'set3' : set === 1 ? 'set1' : 'set2',
+        targetNodeId: node,
+        budget: budget === undefined && setBudget === undefined ? undefined : {
+          ...(budget === undefined ? {} : { ordinaryPoints: Math.max(0, Math.floor(budget)) }),
+          ...(setBudget === undefined ? {} : {
+            weaponSetPoints: { [set === 3 ? 'set3' : set === 1 ? 'set1' : 'set2']: Math.max(0, Math.floor(setBudget)) },
+          }),
+        },
+      });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? 'Weapon-set allocation failed.');
+      store.setPob2State(plan.nextState);
       const next = await settled(ctx);
       return {
         set,
-        added: check.added,
+        path: plan.path,
+        added: plan.added,
+        promotions: plan.promotions,
+        pointUsage: plan.usageAfter,
         weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes),
         ...buildNumbers(next),
       };
@@ -1263,23 +1393,30 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.tree.weaponset.unallocate',
     group: 'build',
-    summary: 'Remove a passive node from Weapon Set I or II (and prune disconnected weapon-set nodes).',
+    summary: 'Remove a passive node from a selected weapon set (and prune disconnected weapon-set nodes).',
     args: [
-      { name: 'set', type: 'number', required: true, help: '1 or 2' },
+      { name: 'set', type: 'number', required: true, help: '1, 2, or 3' },
       { name: 'node', type: 'string', required: true },
     ],
     mutates: true,
     run: async ({ set, node }, ctx) => {
-      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      if (set !== 1 && set !== 2 && set !== 3) throw new AgentError('bad_argument', '--set must be 1, 2, or 3.');
       const store = ctx.store();
       requireBundle(store);
       const cur = normalizeWeaponSetNodes(store.pob2State.weaponSetNodes);
-      const list = set === 1 ? cur.set1 : cur.set2;
+      const list = set === 3 ? cur.set3 ?? [] : set === 1 ? cur.set1 : cur.set2;
       if (!list.includes(node)) throw new AgentError('bad_state', `Node "${node}" is not allocated in weapon set ${set}.`);
-      store.unallocatePob2WeaponSetNode(set, node);
+      const plan = planPassiveUnallocation(requireBundle(store).tree, store.pob2State, {
+        scope: set === 3 ? 'set3' : set === 1 ? 'set1' : 'set2',
+        targetNodeId: node,
+      });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? 'Weapon-set unallocation failed.');
+      store.setPob2State(plan.nextState);
       const next = await settled(ctx);
       return {
         set,
+        removed: plan.removed,
+        pointUsage: plan.usageAfter,
         weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes),
         ...buildNumbers(next),
       };
@@ -1288,12 +1425,12 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.tree.weaponset.clear',
     group: 'build',
-    summary: 'Clear Weapon Set I, Weapon Set II, or both weapon-set passive points.',
-    args: [{ name: 'set', type: 'number', help: '1 or 2; omit to clear both' }],
+    summary: 'Clear one or all weapon-set passive allocations.',
+    args: [{ name: 'set', type: 'number', help: '1, 2, or 3; omit to clear all sets' }],
     mutates: true,
     run: async ({ set }, ctx) => {
-      if (set !== undefined && set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
-      ctx.store().clearPob2WeaponSetNodes(set as 1 | 2 | undefined);
+      if (set !== undefined && set !== 1 && set !== 2 && set !== 3) throw new AgentError('bad_argument', '--set must be 1, 2, or 3.');
+      ctx.store().clearPob2WeaponSetNodes(set as 1 | 2 | 3 | undefined);
       const next = await settled(ctx);
       return { weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes), ...buildNumbers(next) };
     },
@@ -1318,10 +1455,13 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       store.setPob2AnointedNode(node);
       const next = await settled(ctx);
+      const recipe = getAnointRecipeForNode(target, bundle.tree);
       return {
         anointedNodeId: node,
         name: localizePoe2NodeNameKo(target),
-        recipe: getAnointRecipeForNode(target),
+        recipe,
+        recipeStatus: recipe ? (bundle.tree.version === '1_0' ? 'verified_ggg_1.0' : 'verified_ggg_0.5.5') : 'unverified',
+        recipeTreeVersion: bundle.tree.version,
         ...buildNumbers(next),
       };
     },
@@ -1383,12 +1523,16 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.atlas.list',
     group: 'build',
-    summary: 'List PoE 2 Atlas passive tree branches, nodes, allocated state and total bonuses.',
+    summary: 'List the sourced PoE 2 0.5.5.10 Atlas passive branches, graph nodes and allocated state.',
     args: [{ name: 'branch', type: 'string', choices: ATLAS_TREE_BRANCHES.map((b) => b.id) }],
     run: ({ branch }, ctx) => {
-      const selected = new Set(ctx.store().pob2State.atlasNodeIds ?? []);
+      const savedIds = ctx.store().pob2State.atlasNodeIds ?? [];
+      const migration = migrateAtlasNodeIds(savedIds);
+      const selected = new Set(migration.canonicalIds);
       return {
-        summary: summarizeAtlasBonuses(ctx.store().pob2State.atlasNodeIds ?? []),
+        summary: summarizeAtlasBonuses(savedIds),
+        migratedIds: migration.migratedIds,
+        unmappedLegacyIds: migration.unmappedLegacyIds,
         nodes: POE2_ATLAS_NODES.filter((n) => !branch || n.branch === branch).map((n) => ({
           ...n,
           allocated: selected.has(n.id),
@@ -1399,14 +1543,16 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.atlas.toggle',
     group: 'build',
-    summary: 'Allocate or unallocate a PoE 2 Atlas passive node (auto-handling prerequisites).',
-    args: [{ name: 'node', type: 'string', required: true }],
+    summary: 'Allocate or unallocate a sourced PoE 2 Atlas node along legal graph edges.',
+    args: [{ name: 'node', type: 'string', required: true, help: 'numeric hash from build.atlas.list' }],
     mutates: true,
     run: async ({ node }, ctx) => {
-      findById(POE2_ATLAS_NODES, node, 'atlas node');
-      const check = tryToggleAtlasNodeWithDeps(ctx.store().pob2State.atlasNodeIds ?? [], node);
+      const resolvedNode = resolveAtlasNodeId(node);
+      if (!resolvedNode) throw new AgentError('not_found', `No sourced Atlas node "${node}".`);
+      findById(POE2_ATLAS_NODES, resolvedNode, 'atlas node');
+      const check = tryToggleAtlasNodeWithDeps(ctx.store().pob2State.atlasNodeIds ?? [], resolvedNode);
       if (check.errorKo) throw new AgentError('bad_state', check.errorKo);
-      ctx.store().togglePob2AtlasNode(node);
+      ctx.store().togglePob2AtlasNode(resolvedNode);
       const next = await settled(ctx);
       return {
         action: check.action,
@@ -1527,7 +1673,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.skill.update',
     group: 'build',
-    summary: 'Change a skill setup: gem level, quality, link count, support gems, enabled, group, Full DPS, weaponSet, disabled supports.',
+    summary: 'Change a skill setup: activeSkillId, gemLevel, quality, corruptLevel, linkSockets, supportIds (including linked spells), activeGemEnabled, mainActiveSkill, supportLevels, supportQualities, supportCorruptLevels, disabledSupportIndices, enabled, groupName, includeInFullDps, count, weaponSet or allowedWeaponSets.',
     args: [
       { name: 'setup', type: 'string', required: true, help: 'setup id from `state build`' },
       { name: 'patch', type: 'json', required: true, help: 'for example {"linkSockets":5,"includeInFullDps":true,"disabledSupportIndices":[1]}' },
@@ -1546,6 +1692,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
           quality: 'number',
           linkSockets: 'number',
           supportIds: 'string[]',
+          activeGemEnabled: 'boolean',
+          mainActiveSkill: 'number',
+          supportLevels: 'json',
+          supportQualities: 'json',
+          supportCorruptLevels: 'json',
+          corruptLevel: 'number',
+          allowedWeaponSets: 'json',
+          weaponSetExcluded: 'boolean',
           enabled: 'boolean',
           groupName: 'string',
           includeInFullDps: 'boolean',
@@ -1566,8 +1720,23 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (changes.quality !== undefined && (changes.quality < 0 || changes.quality > 40)) {
         throw new AgentError('bad_argument', '--patch.quality must be between 0 and 40.');
       }
-      if (changes.weaponSet !== undefined && changes.weaponSet !== 'both' && changes.weaponSet !== 1 && changes.weaponSet !== 2) {
-        throw new AgentError('bad_argument', '--patch.weaponSet must be "both", 1 or 2.');
+      if (changes.weaponSet !== undefined && changes.weaponSet !== 'both' && changes.weaponSet !== 1 && changes.weaponSet !== 2 && !(changes.weaponSet === 3 && hasThirdWeaponSet(store.pob2State))) {
+        throw new AgentError('bad_argument', '--patch.weaponSet must be "both" or an unlocked weapon set.');
+      }
+      if (changes.allowedWeaponSets !== undefined) {
+        const sets = changes.allowedWeaponSets;
+        if (!Array.isArray(sets) || !sets.length || new Set(sets).size !== sets.length ||
+            !sets.every(set => set === 1 || set === 2 || (set === 3 && hasThirdWeaponSet(store.pob2State)))) {
+          throw new AgentError('bad_argument', '--patch.allowedWeaponSets must list distinct unlocked weapon sets.');
+        }
+        changes.weaponSet = sets.length === 1 ? sets[0] : 'both';
+        changes.weaponSetExcluded ??= false;
+      } else if (changes.weaponSet !== undefined) {
+        changes.allowedWeaponSets = undefined;
+        changes.weaponSetExcluded ??= false;
+      }
+      if (changes.corruptLevel !== undefined && !Number.isInteger(changes.corruptLevel)) {
+        throw new AgentError('bad_argument', '--patch.corruptLevel must be an integer.');
       }
       if (changes.disabledSupportIndices !== undefined) {
         const list = changes.disabledSupportIndices;
@@ -1582,12 +1751,67 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         throw new AgentError('bad_argument', '--patch.count must be a whole number from 1 to 50.');
       }
       const supports = changes.supportIds ?? current.supportIds;
-      for (const id of changes.supportIds ?? []) findById(gems.supportGems, id, 'support gem');
+      if (changes.supportIds) {
+        const parent = gems.activeSkills.find(g => g.id === (changes.activeSkillId ?? current.activeSkillId));
+        const linked: number[] = [];
+        changes.supportIds.forEach((id, index) => {
+          if (parent?.tags.includes('meta') && gems.activeSkills.some(g => g.id === id && !g.id.startsWith('Support'))) {
+            linked.push(index);
+          } else if (id) findById(gems.supportGems, id, 'support gem');
+        });
+        changes.linkedActiveIndices = linked.length ? linked : undefined;
+      }
+      const usedSockets = new Set<number>();
+      const previousSockets = changes.supportIds?.map(id => {
+        const index = current.supportIds.findIndex((old, i) => old === id && !usedSockets.has(i));
+        usedSockets.add(index);
+        return index;
+      });
+      for (const key of ['supportLevels', 'supportQualities', 'supportCorruptLevels'] as const) {
+        const values = changes[key];
+        if (values !== undefined && (!Array.isArray(values) || values.length !== supports.length ||
+            !values.every(n => Number.isInteger(n) && (key === 'supportCorruptLevels' || (n >= (key === 'supportLevels' ? 1 : 0) && n <= 40))))) {
+          throw new AgentError('bad_argument', `--patch.${key} must provide one valid integer per support gem.`);
+        }
+        // A positional value belongs to the gem, even if it moves to another socket.
+        if (previousSockets && values === undefined && current[key]) {
+          changes[key] = previousSockets.map(index => current[key]?.[index] ?? (key === 'supportLevels' ? 20 : 0));
+        }
+      }
+      if (previousSockets && changes.disabledSupportIndices === undefined && current.disabledSupportIndices) {
+        changes.disabledSupportIndices = previousSockets.flatMap((previous, i) => current.disabledSupportIndices!.includes(previous) ? [i] : []);
+      }
+      if (previousSockets) {
+        changes.linkedGemSettings = Object.fromEntries(previousSockets.flatMap((previous, i) => {
+          const settings = current.linkedGemSettings?.[previous];
+          return settings ? [[i, settings]] : [];
+        }));
+      }
+      if (changes.mainActiveSkill !== undefined) {
+        const merged = { ...current, ...changes };
+        const max = enabledLinkedSockets(merged).length + Number(merged.activeGemEnabled !== false);
+        if (!Number.isInteger(changes.mainActiveSkill) || changes.mainActiveSkill < 1 || changes.mainActiveSkill > max) {
+          throw new AgentError('bad_argument', 'Choose an enabled active skill in this socket group.');
+        }
+        changes.mainActiveSkillCalcs = changes.mainActiveSkill;
+      } else if (current.linkedActiveIndices?.length) {
+        const next = { ...current, ...changes };
+        const oldSlots = enabledLinkedSockets(current);
+        const newSlots = enabledLinkedSockets(next);
+        const remap = (number = 1) => {
+          const old = oldSlots[number - (current.activeGemEnabled === false ? 1 : 2)];
+          const slot = previousSockets ? previousSockets.indexOf(old) : old;
+          const idx = newSlots.indexOf(slot);
+          return idx < 0 ? 1 : idx + (next.activeGemEnabled === false ? 1 : 2);
+        };
+        changes.mainActiveSkill = remap(current.mainActiveSkill);
+        changes.mainActiveSkillCalcs = remap(current.mainActiveSkillCalcs);
+      }
       const links = changes.linkSockets ?? current.linkSockets;
-      if (supports.length > links - 1) {
+      if (supports.slice(links - 1).some(Boolean) || supports.length > 5) {
         throw new AgentError('bad_argument', `${links} links hold ${links - 1} support gem(s), but ${supports.length} are set.`);
       }
-      store.updatePob2SkillSetup(current.id, changes);
+      store.updatePob2SkillSetup(current.id, changes.weaponSet === undefined ? changes : { ...changes, allowedWeaponSets: undefined });
       const next = await settled(ctx);
       return { setup: findById(next.pob2State.skills, current.id, 'skill setup'), ...buildNumbers(next) };
     },
@@ -1631,6 +1855,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: (_args, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, store.pob2State);
     },
   }),
@@ -1706,6 +1931,28 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.gear.equip-text',
+    group: 'build',
+    summary:
+      'Equip an item given as Path of Building 2 item text (English, starting with "Rarity:"). The text is kept as written and the PoB2 precise engine calculates from it.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'text', type: 'string', required: true, help: 'PoB2 item text. Use @file or @- to pass several lines' },
+    ],
+    mutates: true,
+    run: async ({ slot, text }, ctx) => {
+      if (!/^\s*Rarity\s*:/i.test(text) || text.length > POB_ITEM_TEXT_MAX_CHARS) {
+        throw new AgentError(
+          'bad_argument',
+          `This is not Path of Building 2 item text. It starts with "Rarity:" and is at most ${POB_ITEM_TEXT_MAX_CHARS} characters.`,
+        );
+      }
+      ctx.store().equipPobItemText(slot as GearSlotId, text);
+      const next = await settled(ctx);
+      return { slot: resolveEffectiveGear(next.pob2State)[slot as GearSlotId], ...buildNumbers(next) };
+    },
+  }),
+  command({
     name: 'build.rune.search',
     group: 'build',
     summary: 'Runes and soul cores that fit a gear slot, with the mods they give there.',
@@ -1761,14 +2008,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.gear.weaponset.set',
     group: 'build',
-    summary: 'Switch the active Weapon Set between I (1) and II (2).',
-    args: [{ name: 'set', type: 'number', required: true, help: '1 or 2' }],
+    summary: 'Select a weapon set. Manifold Master unlocks set III.',
+    args: [{ name: 'set', type: 'number', required: true, help: '1, 2, or 3 with Manifold Master' }],
     mutates: true,
     run: async ({ set }, ctx) => {
-      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      if (set !== 1 && set !== 2 && !(set === 3 && hasThirdWeaponSet(ctx.store().pob2State))) throw new AgentError('bad_argument', '--set must be an unlocked weapon set.');
       ctx.store().setPob2ActiveWeaponSet(set);
       const next = await settled(ctx);
-      return { activeWeaponSet: next.pob2State.activeWeaponSet ?? 1, ...buildNumbers(next) };
+      return { activeWeaponSet: activeGearSet(next.pob2State), ...buildNumbers(next) };
     },
   }),
   command({
@@ -2043,6 +2290,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: ({ slot, objective, maxExalt, league }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return computeSlotStatWeights(
         bundle.tree,
         bundle.gems,
@@ -2067,6 +2315,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const store = ctx.store();
       const bundle = requireBundle(store);
       requireItemText(text, store);
+      requireCompleteCalculation(store);
       const res = comparePastedItemAgainstSlot(
         bundle.tree,
         bundle.gems,
@@ -2091,6 +2340,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ lang, save }, ctx) => {
       const store = ctx.store();
       if (!store.pob2Report) throw new AgentError('not_ready', 'Build report is still calculating.');
+      requireCompleteCalculation(store);
       const clientLang = (lang ?? 'ko') as 'ko' | 'en';
       const result = buildVendorRegexFromBuild(store.pob2State, store.pob2Report, clientLang);
       if (save) {
@@ -2130,7 +2380,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       store.setPob2State(imported.state);
       const next = await settled(ctx);
-      return { format: imported.format, name: next.pob2State.buildName, ...buildNumbers(next) };
+      return { format: imported.format, name: next.pob2State.buildName, warnings: imported.warnings ?? [], ...buildNumbers(next) };
     },
   }),
   command({
@@ -2165,6 +2415,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (!name.trim()) throw new AgentError('bad_argument', '--name cannot be empty.');
       const tagList = parseIdList(tags);
       const id = ctx.store().saveCurrentBuildToVault(name.trim(), tagList);
+      if (!id) throw new AgentError('bad_state', 'The build vault is full.');
       const next = await settled(ctx);
       return { id, count: next.savedBuilds.length };
     },
@@ -2190,6 +2441,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     mutates: true,
     run: async ({ name }, ctx) => {
       const id = ctx.store().createBlankBuildInVault(name);
+      if (!id) throw new AgentError('bad_state', 'Could not create a build. Check vault capacity and data availability.');
       const next = await settled(ctx);
       return { id, name: next.pob2State.buildName, ...buildNumbers(next) };
     },
@@ -2216,6 +2468,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ id }, ctx) => {
       findById(ctx.store().savedBuilds, id, 'saved build');
       const copyId = ctx.store().duplicateSavedBuildInVault(id);
+      if (!copyId) throw new AgentError('bad_state', 'Could not duplicate the build. Check vault capacity.');
       const next = await settled(ctx);
       return { id: copyId, count: next.savedBuilds.length };
     },
@@ -2354,7 +2607,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const store = ctx.store();
       const config = resolveBuildConfig(store.pob2State.config);
       const report = store.pob2Report;
-      // Null until the tree data has loaded, because the check needs a calculation.
       const bundle = store.pob2Bundle;
       const customLinesWithoutEffect =
         config.customModLines.length === 0
@@ -2403,6 +2655,120 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.pob.config.set',
+    group: 'build',
+    summary:
+      'Set Path of Building 2 calculation options by their PoB2 variable name, for the precise engine only. A null value removes the override. These win over the values build.config.set maps to PoB2.',
+    args: [
+      {
+        name: 'values',
+        type: 'json',
+        required: true,
+        help: 'for example {"enemyIsBoss":"Pinnacle","conditionEnemyShocked":true,"enemyLevel":82,"usePowerCharges":null}',
+      },
+    ],
+    mutates: true,
+    run: async ({ values }, ctx) => {
+      ctx.store().setPobConfigValues(parsePobConfigValues(values));
+      const next = await settled(ctx);
+      return { pobConfig: next.pob2State.pobConfig ?? {} };
+    },
+  }),
+  command({
+    name: 'build.node.attribute',
+    group: 'build',
+    summary:
+      'Choose which attribute "+5 to any Attribute" passives grant. Path of Building 2 counts only the nodes that have a choice. "all" targets every allocated attribute node without one.',
+    args: [
+      { name: 'nodes', type: 'string', required: true, help: 'node ids separated by commas, or "all"' },
+      { name: 'attr', type: 'string', required: true, choices: ['str', 'dex', 'int', 'none'] },
+    ],
+    mutates: true,
+    run: async ({ nodes, attr }, ctx) => {
+      const store = ctx.store();
+      const tree = requireBundle(store).tree;
+      const isAttributeNode = (id: string) =>
+        Object.prototype.hasOwnProperty.call(tree.nodes, id) &&
+        Array.isArray(tree.nodes[id]?.stats) &&
+        tree.nodes[id].stats.includes('+5 to any Attribute');
+      const choices = store.pob2State.attributeNodeChoices ?? {};
+      const allMode = nodes.trim().toLowerCase() === 'all';
+      const ids = allMode
+        ? store.pob2State.allocatedNodeIds.filter((id) => isAttributeNode(id) && (attr === 'none' || !choices[id]))
+        : nodes
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean);
+      if (!allMode && ids.length === 0) {
+        throw new AgentError('bad_argument', 'Provide at least one node id or "all".');
+      }
+      const wrong = ids.filter((id) => !isAttributeNode(id));
+      if (wrong.length > 0) {
+        throw new AgentError('bad_argument', `Not a "+5 to any Attribute" node: ${wrong.slice(0, 5).join(', ')}. build.node.search finds node ids.`);
+      }
+      store.setPob2AttributeNodeChoice(ids, attr === 'none' ? null : (attr as 'str' | 'dex' | 'int'));
+      const next = await settled(ctx);
+      const after = next.pob2State.attributeNodeChoices ?? {};
+      const count = { str: 0, dex: 0, int: 0 };
+      for (const choice of Object.values(after)) count[choice] += 1;
+      return { changed: ids.length, count, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.precise.get',
+    group: 'build',
+    summary:
+      'Numbers from the embedded Path of Building 2 engine for the build on screen: DPS, pools, resistances, max hits, warnings and the item lines it could not read. Desktop app only; the web build answers available:false.',
+    args: [],
+    mutates: false,
+    run: async (_args, ctx) => {
+      if (!ctx.store().pobPrecise.view.available) {
+        return { available: false, engine: 'pob2', reason: 'The PoB2 engine runs in the desktop app only.' };
+      }
+      // Wait up to 11s (< 15s shell reply timeout) for lazy PoB2 calculation.
+      const initial = ctx.store().pobPrecise.view;
+      if (initial.state === 'idle' || initial.stale || initial.state === 'error') {
+        ctx.store().pobPrecise.refresh();
+        await ctx.settle();
+      }
+      const needsRun = () => {
+        const v = ctx.store().pobPrecise.view;
+        return v.state === 'idle' || v.state === 'calculating' || (v.state === 'ready' && v.stale);
+      };
+      for (let waited = 0; waited < 11_000 && needsRun(); waited += 100) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const view = ctx.store().pobPrecise.view;
+      const outputs = currentResults(view);
+      const player = outputs?.player ?? null;
+      const num = (key: string) => {
+        const value = player?.[key];
+        return typeof value === 'number' && Number.isFinite(value) ? value : null;
+      };
+      return {
+        available: true,
+        engine: 'pob2',
+        evidence: calculationEvidence(ctx.store().pob2State, ctx.store().pob2Bundle?.tree, view),
+        metrics: preciseSummary(view),
+        pobCommit: view.pobCommit,
+        state: view.state,
+        stale: view.stale,
+        calcMs: view.calcMs,
+        error: view.error,
+        mainSkill: outputs?.mainSkill ?? null,
+        fullDps: outputs?.fullDps?.combinedDPS ?? null,
+        stats: player
+          ? Object.fromEntries(PRECISE_STAT_KEYS.map((key) => [key, num(key)]))
+          : null,
+        minion: outputs?.minion
+          ? { CombinedDPS: outputs.minion.CombinedDPS ?? null, Life: outputs.minion.Life ?? null }
+          : null,
+        warnings: [...new Set([...view.loadWarnings, ...(outputs?.warnings ?? [])])],
+        notCounted: outputs?.notCounted ?? [],
+      };
+    },
+  }),
+  command({
     name: 'build.calcs',
     group: 'build',
     summary:
@@ -2411,13 +2777,21 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       {
         name: 'section',
         type: 'string',
-        choices: ['all', 'maxhit', 'ehp', 'pools', 'resistances', 'deflect', 'block', 'spirit', 'attributes', 'offense'],
+        choices: ['all', 'equipment', 'maxhit', 'ehp', 'pools', 'resistances', 'deflect', 'block', 'spirit', 'attributes', 'offense'],
         help: 'return only one part of the breakdown (default all)',
       },
     ],
     run: ({ section }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      if (section === 'equipment') return { displayedEquipmentDefences: displayedEquipmentDefences(store.pob2State) };
+      if (bundle.tree.version === '1_0') {
+        const calc = store.pob2Report?.calculation;
+        if (!calc || calc.dataVersion !== '1_0') throw new AgentError('bad_state', '1.0 계산 데이터가 준비되지 않았습니다.');
+        if (section && section !== 'all' && section !== 'offense') throw new AgentError('bad_state', '이 전체 캐릭터 수치는 1.0에서 검증되지 않았습니다. 장비 방어 소계는 --section equipment로 조회하세요.');
+        return { calculation: calc, scopedDps: calc.scopedDps, spellIntrinsic: selectedSpellIntrinsic(store.pob2State, calc.gameVersion),
+          ...(section === 'offense' ? {} : { displayedEquipmentDefences: displayedEquipmentDefences(store.pob2State) }), fullCharacterMetricsAvailable: false };
+      }
       const breakdown = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, store.pob2State);
       if (!section || section === 'all') return breakdown;
       if (section === 'maxhit') return { assumptions: breakdown.assumptions, maxHits: breakdown.maxHits };
@@ -2434,22 +2808,24 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.compare.set',
     group: 'build',
-    summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset, --vault or --current.',
+    summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset, --vault, --proposal or --current.',
     args: [
       { name: 'code', type: 'string', help: 'a share code (WLP2:...)' },
       { name: 'preset', type: 'string', help: 'a preset id, see build.preset.list' },
       { name: 'vault', type: 'string', help: 'a saved build id, see build.vault.list' },
+      { name: 'proposal', type: 'string', help: 'an AI proposal id, see ai.proposal.list' },
       { name: 'current', type: 'boolean', help: 'pin the current build as it is now' },
     ],
     mutates: true,
-    run: async ({ code, preset, vault, current }, ctx) => {
+    run: async ({ code, preset, vault, proposal, current }, ctx) => {
       const given = [
         code !== undefined,
         preset !== undefined,
         vault !== undefined,
+        proposal !== undefined,
         current !== undefined && current !== false,
       ].filter(Boolean).length;
-      if (given !== 1) throw new AgentError('bad_argument', 'Give exactly one of --code, --preset, --vault or --current.');
+      if (given !== 1) throw new AgentError('bad_argument', 'Give exactly one of --code, --preset, --vault, --proposal or --current.');
       const store = ctx.store();
       if (code !== undefined) {
         if (!isCompleteBuildState(decodePob2BuildCode(code))) {
@@ -2463,6 +2839,10 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       } else if (vault !== undefined) {
         findById(store.savedBuilds, vault, 'saved build');
         if (!store.setPob2CompareFromVault(vault)) throw new AgentError('bad_state', 'The saved build could not be used as a comparison.');
+      } else if (proposal !== undefined) {
+        findById(store.aiProposals, proposal, 'AI proposal');
+        requireBundle(store);
+        if (!store.setPob2CompareFromProposal(proposal)) throw new AgentError('bad_state', 'The AI proposal could not be used as a comparison.');
       } else {
         store.pinPob2CompareFromCurrent();
       }
@@ -2483,7 +2863,10 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (!store.pob2Report || !store.pob2CompareReport) throw new AgentError('bad_state', 'The comparison is not calculated yet. Try again in a second.');
       return {
         reference: reference.labelKo,
-        rows: compareBuildReports(store.pob2Report, store.pob2CompareReport),
+        rows: store.pob2Report.calculation.completeDpsAvailable && store.pob2CompareReport.calculation.completeDpsAvailable
+          ? compareBuildReports(store.pob2Report, store.pob2CompareReport)
+          : null,
+        calculationScope: store.pob2Report.calculation.scope,
         structure: compareBuildStructure(bundle.tree, store.pob2State, reference.state, {
           skill: (id) => bundle.gems.activeSkills.find((gem) => gem.id === id)?.name ?? id,
         }),
@@ -2503,6 +2886,30 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.workspace.get',
+    group: 'build',
+    summary: 'Read the active build, skill setup IDs and equipped items before editing.',
+    args: [],
+    run: (_args, ctx) => readSection(ctx.store(), 'build', Date.now()),
+  }),
+  command({
+    name: 'build.guide.export',
+    group: 'build',
+    summary: 'Export official .build files to the OS Downloads folder. Existing files keep their names and contents. Returns saved paths and any unmapped skills.',
+    args: [
+      { name: 'source', type: 'string', choices: ['editor', 'workstation'], help: 'Choose the guide editor (default) or convert the current build, including skills and equipment.' },
+      { name: 'file', type: 'string', help: 'Optional single file name; defaults to the guide title.' },
+      { name: 'guides', type: 'json', help: 'Instead of source/file, send [{file,guide}] for one or several new official guides (for example Acts 1–6 and final).' },
+    ],
+    mutates: true,
+    run: async (args, ctx) => {
+      const store = ctx.store();
+      const batch = prepareBuildDownloads(args, store.officialBuildGuide, store.pob2State, store.pob2Bundle);
+      const result = await downloadBuildFiles(batch.files);
+      return { ...result, warnings: batch.warnings };
+    },
+  }),
+  command({
     name: 'build.guide.get',
     group: 'build',
     summary: 'Read the leveling guide that is written to the in-game build planner.',
@@ -2512,11 +2919,11 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.guide.set',
     group: 'build',
-    summary: 'Replace the leveling guide. Send the full guide object in the format build.guide.get returns.',
+    summary: 'Replace the leveling guide with an official .build JSON object or the complete guide from build.guide.get.',
     args: [{ name: 'guide', type: 'json', required: true }],
     mutates: true,
     run: ({ guide }, ctx) => {
-      const checked = requireGuide(guide);
+      const checked = requireGuide(guide, ctx.store().pob2Bundle);
       ctx.store().setOfficialBuildGuide(checked);
       return { name: checked.name, intervals: checked.level_intervals.length };
     },
@@ -2533,11 +2940,11 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       const store = ctx.store();
       const name = file.endsWith('.build') ? file : `${file}.build`;
-      await store.saveOfficialBuildToDisk(name);
+      const savedPath = await store.saveOfficialBuildToDisk(name);
+      if (savedPath === null) throw new AgentError('failed', 'Could not save this guide. Check the planner folder.');
       const next = await settled(ctx);
-      // The store reports a failed write only as a notice, so confirm by reading the file back.
-      // Windows and macOS disks ignore case, so an existing file keeps its old spelling in the listing.
-      const written = next.localBuildFiles.find((path) => fileName(path).toLowerCase() === name.toLowerCase());
+      // Verify write via readback; case-insensitive lookup for Windows/macOS.
+      const written = next.localBuildFiles.find((path) => fileName(path).toLowerCase() === fileName(savedPath || name).toLowerCase());
       const content = written ? await next.loadLocalBuildFile(written) : null;
       if (content !== serializeOfficialBuildJson(next.officialBuildGuide)) {
         throw new AgentError('failed', `Could not write ${name} into "${next.buildPlannerDir}". Check the folder with build.guide.dir.set.`);
@@ -2551,9 +2958,20 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Set the game build planner folder used by build.guide.save.',
     args: [{ name: 'path', type: 'string', required: true }],
     mutates: true,
-    run: ({ path }, ctx) => {
-      ctx.store().setBuildPlannerDir(path);
-      return { buildPlannerDir: path };
+    run: async ({ path }, ctx) => {
+      await ctx.store().setBuildPlannerDir(path);
+      return { buildPlannerDir: (await settled(ctx)).buildPlannerDir };
+    },
+  }),
+  command({
+    name: 'build.file.list',
+    group: 'build',
+    summary: 'Scan the selected BuildPlanner folder for official .build files.',
+    args: [],
+    run: async (_args, ctx) => {
+      await ctx.store().refreshLocalBuildFiles();
+      const store = await settled(ctx);
+      return { folder: store.buildPlannerDir, files: store.localBuildFiles };
     },
   }),
   command({
@@ -2573,7 +2991,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- regex
   command({
     name: 'regex.options',
     group: 'regex',
@@ -2657,7 +3074,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- squad server
   command({
     name: 'squad.server.set',
     group: 'squad',
@@ -2766,10 +3182,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ name }, ctx) => {
       const store = ctx.store();
       if (!store.squadUser) throw new AgentError('bad_state', 'Sign in first (squad.auth.open or squad.login).');
+      let created: boolean | undefined;
       try {
-        await store.createNewDataset(name);
+        created = await store.createNewDataset(name);
       } catch (err) {
         throw new AgentError('failed', `Could not create the dataset: ${errorText(err)}`);
+      }
+      if (created === false) {
+        throw new AgentError('failed', 'Could not create the dataset.');
       }
       const next = await settled(ctx);
       return { activeDatasetId: next.activeDatasetId, datasets: next.datasets.map((d) => ({ id: d.id, name: d.name })) };
@@ -2799,10 +3219,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       } else {
         throw new AgentError('missing_argument', `squad.publish --kind ${sharedKind} needs --payload.`);
       }
+      let published = false;
       try {
-        await store.publishSharedItem(sharedKind, title, subtitle ?? '', body);
+        published = (await store.publishSharedItem(sharedKind, title, subtitle ?? '', body)) !== false;
       } catch (err) {
         throw new AgentError('failed', `Could not publish: ${errorText(err)}`);
+      }
+      if (!published) {
+        throw new AgentError('failed', 'Could not publish shared item to the squad server.');
       }
       const { payload: _payload, ...item } = (await settled(ctx)).sharedItems[0];
       return item;
@@ -2840,7 +3264,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       return { id: target.id, title: target.titleKo, completed };
     },
   }),
-  // ── AI Build Coach & A2UI v1.0 Copilot ──
   command({
     name: 'ai.status',
     group: 'ai',
@@ -3157,6 +3580,60 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'ai.proposal.delete',
+    group: 'ai',
+    summary: 'Delete one AI proposal record and its preview/chat references without undoing applied build changes.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      const proposal = findById(ctx.store().aiProposals, id, 'AI proposal');
+      const res = ctx.store().deleteAiProposal(id);
+      if (!res.ok) throw new AgentError('bad_state', res.errorKo ?? '제안을 삭제할 수 없습니다.');
+      const next = await settled(ctx);
+      if (next.aiProposals.some((candidate) => candidate.id === id)) {
+        throw new AgentError('failed', 'The AI proposal was not removed.');
+      }
+      return {
+        deleted: id,
+        status: proposal.status,
+        buildChangesPreserved: true,
+        hadAppliedChanges: proposal.status === 'applied',
+      };
+    },
+  }),
+  command({
+    name: 'ai.proposal.rebase',
+    group: 'ai',
+    summary: 'Re-simulate an AI build proposal against the current build state so stale sibling proposals can be compared or applied cleanly.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().aiProposals, id, 'AI proposal');
+      const res = await ctx.store().rebaseAiProposal(id);
+      if (!res.ok) throw new AgentError('bad_state', res.errorKo ?? '제안을 재계산할 수 없습니다.');
+      const next = await settled(ctx);
+      const updated = next.aiProposals.find((p) => p.id === id);
+      return {
+        rebased: id,
+        deltas: updated?.deltas ?? [],
+        changesKo: updated?.changesKo ?? [],
+      };
+    },
+  }),
+  command({
+    name: 'ai.proposal.preview',
+    group: 'ai',
+    summary: 'Highlight an AI build proposal on the passive tree preview overlay, or clear preview when omitted.',
+    args: [{ name: 'id', type: 'string', help: 'AI proposal id, omit to clear preview' }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      if (id) findById(ctx.store().aiProposals, id, 'AI proposal');
+      ctx.store().setPreviewAiProposalId(id ?? null);
+      const next = await settled(ctx);
+      return { previewProposalId: next.previewAiProposalId };
+    },
+  }),
+  command({
     name: 'ai.tool.list',
     group: 'ai',
     summary: 'List curated read/compute/proposal/A2UI PoE 2 tools exposed over the MCP sandbox bridge.',
@@ -3178,7 +3655,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ name, args }, ctx) => {
       const parsedArgs =
         args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
-      const res = ctx.store().executeAiToolCommand(name, parsedArgs);
+      const res = await ctx.store().executeAiToolCommand(name, parsedArgs);
       if (res.proposalId || (res.a2uiSurfaceCount ?? 0) > 0) {
         await settled(ctx);
       }
@@ -3227,10 +3704,7 @@ type StoreActionName = {
   [K in keyof AppStore]-?: AppStore[K] extends (...args: never[]) => unknown ? K : never;
 }[keyof AppStore];
 
-/**
- * Every action of the app store and the command that reaches it. The type lists all store
- * actions, so adding one to the store without deciding its command here fails `npm run typecheck`.
- */
+/** Exhaustive AppStore action -> CLI command map (checked by tsc). */
 export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExposed: string }> = {
   setActiveView: 'view.set',
   setCommandSubTab: 'view.set',
@@ -3238,17 +3712,26 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   setBuildSubTab: 'view.set',
   setReforgeSubTab: 'view.set',
   toggleCompactHud: 'hud.set',
+  loadDemoData: { notExposed: 'UI demo data toggle for first-time players exploring the app.' },
+  clearDemoData: { notExposed: 'UI demo data reset for first-time players exploring the app.' },
   setServerUrl: 'squad.server.set',
   setAuthModalOpen: 'squad.auth.open',
   loginSquad: 'squad.login',
   registerSquad: 'squad.register',
   logoutSquad: 'squad.logout',
+  createSquadRoom: { notExposed: 'UI party room creation control for multi-room squad hosting.' },
+  joinSquadRoom: { notExposed: 'UI party room join control for multi-room squad hosting.' },
+  syncSquadProgressFromClient: { notExposed: 'User-initiated opt-in button syncing Client.txt act/level to squad profile.' },
+  dismissPublicShare: { notExposed: 'UI banner dismiss control for /b/<id> public share viewer.' },
+  createPublicShortLink: { notExposed: 'User-initiated UI button publishing a public /b/<id> share snapshot.' },
   switchDataset: 'squad.dataset.switch',
   createNewDataset: 'squad.dataset.create',
+  deleteDataset: { notExposed: 'Destructive UI cloud profile deletion requires explicit confirmation in AuthModal.' },
   publishSharedItem: 'squad.publish',
   importSharedItem: 'squad.import',
   setClientLogPath: 'log.path.set',
   setBuildPlannerDir: 'build.guide.dir.set',
+  refreshLocalBuildFiles: 'build.file.list',
   toggleLogWatcher: 'log.watch',
   setHideoutSoundEnabled: 'sound.set',
   dismissToast: 'toast.dismiss',
@@ -3261,19 +3744,30 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   completeCommanderNow: 'commander.complete',
   setSelectedTradePresetId: 'trade.select',
   updateTradePreset: 'trade.preset.update',
-  syncTradePresetNow: {
-    notExposed: 'The official trade site is queried only when the player clicks, which is what the README promises for GGG policy 3.30.0.',
-  },
+  toggleTradeLedgerEntry: { notExposed: 'UI confirm/exclude toggle for local Client.txt trade whisper profit ledger.' },
+  removeTradeLedgerEntry: { notExposed: 'UI row delete control for local Client.txt trade whisper profit ledger.' },
+  clearTradeLedger: { notExposed: 'UI session reset control for local Client.txt trade whisper profit ledger.' },
+  addManualTradeLedgerEntry: { notExposed: 'UI manual trade entry form for local profit ledger.' },
   setSelectedBuildId: 'reforge.build.set',
   setSelectedBloodvial: 'reforge.bloodvial.set',
   setActiveItemText: 'item.appraise',
   setMarkedModId: 'reforge.mod.mark',
   refreshMarketRates: 'market.refresh',
+  setCraftExchange: 'market.craft-prices',
+  addListingCandidate: { notExposed: 'The player records an observed quote in their local listing collection.' },
+  addListingCandidates: { notExposed: 'The player imports a batch of observed quotes in the trade panel.' },
+  removeListingCandidate: { notExposed: 'The player manages their local listing collection in the trade panel.' },
   addPriceAlert: 'market.alert.add',
   deletePriceAlert: 'market.alert.delete',
   toggleCampaignStep: 'campaign.step.set',
   updateCampaignNote: 'campaign.note.set',
   addCustomPoiStep: 'campaign.poi.add',
+  correctCampaignSessionSplit: { notExposed: 'UI-only manual correction for a persisted read-only Client.txt campaign split.' },
+  setMapRunPlan: { notExposed: 'UI-only next-run cost and strategy preset editor.' },
+  setMapRunPlanPresets: { notExposed: 'UI-only persistent named next-run strategy presets.' },
+  updateMapRun: { notExposed: 'UI-only editor for per-run costs, loot and session notes.' },
+  addManualMapRun: { notExposed: 'UI-only explicit creation of a manual map ledger run.' },
+  deleteMapRun: { notExposed: 'UI-only explicit deletion of a manual map ledger run.' },
   addDeathLog: 'death.add',
   updateDeathLog: 'death.update',
   deleteDeathLog: 'death.delete',
@@ -3284,6 +3778,9 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   toggleBuildTag: 'build.profile.set',
   togglePassiveNode: { notExposed: 'Belongs to the earlier small tree, which no screen shows.' },
   setBuildCalc: { notExposed: 'Belongs to the earlier calculator, which no screen shows.' },
+  getCurrentPob2State: 'state',
+  pob2BundleForState: { notExposed: 'Internal version-aware runtime selection for saved-build previews.' },
+  setPob2PassiveVariantChoice: { notExposed: 'UI selection for versioned passive choice effects.' },
   setPob2State: 'build.set',
   setPob2ClassAndAscendancy: 'build.class.set',
   allocatePob2PassivePath: 'build.node.allocate',
@@ -3321,6 +3818,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   applyBuildPreset: 'build.preset.apply',
   saveCurrentBuildToVault: 'build.vault.save',
   overwriteSavedBuild: 'build.vault.overwrite',
+  canCreateBuildInVault: { notExposed: 'UI preflight helper checking vault capacity before exiting demo mode' },
   createBlankBuildInVault: 'build.vault.new',
   loadSavedBuildFromVault: 'build.vault.load',
   duplicateSavedBuildInVault: 'build.vault.duplicate',
@@ -3332,17 +3830,20 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   restorePob2History: 'build.history.restore',
   setPob2CompareFromCode: 'build.compare.set',
   setPob2CompareFromPreset: 'build.compare.set',
+  setPob2CompareFromProposal: 'build.compare.set',
   pinPob2CompareFromCurrent: 'build.compare.set',
   clearPob2Compare: 'build.compare.clear',
   setPob2Notes: 'build.notes.set',
   updatePob2Config: 'build.config.set',
+  setPobConfigValues: 'build.pob.config.set',
+  setPob2AttributeNodeChoice: 'build.node.attribute',
+  equipPobItemText: 'build.gear.equip-text',
   setOfficialBuildGuide: 'build.guide.set',
   saveOfficialBuildToDisk: 'build.guide.save',
   loadLocalBuildFile: 'build.file.read',
   saveRegexQuickslot: 'regex.save',
   deleteRegexQuickslot: 'regex.delete',
   toggleLaunchCheck: 'checklist.set',
-  // AI Build Coach & A2UI v1.0 actions
   setAiDrawerOpen: 'ai.drawer.toggle',
   setAiConnectionModalOpen: 'ai.connection.open',
   updateAiSettings: 'ai.provider.select',
@@ -3362,6 +3863,12 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   cancelAiMessage: 'ai.cancel',
   applyAiProposal: 'ai.proposal.apply',
   rejectAiProposal: 'ai.proposal.reject',
+  deleteAiProposal: 'ai.proposal.delete',
+  rebaseAiProposal: 'ai.proposal.rebase',
+  setPreviewAiProposalId: 'ai.proposal.preview',
+  updateA2uiSurfaceDataModel: {
+    notExposed: 'UI-only local draft sync for interactive A2UI form controls before dispatching an action.',
+  },
   executeAiToolCommand: 'ai.tool.exec',
   dispatchA2uiAction: 'ai.a2ui.dispatch',
 };

@@ -1,0 +1,30 @@
+{
+  "weapons": 508,
+  "skills": 26,
+  "levels": 40,
+  "configurations": 2,
+  "checks": 1056640,
+  "calculated": 72880,
+  "rejected": 983760,
+  "familyChecks": {
+    "FishingRod": 2080,
+    "Dagger": 49920,
+    "One Hand Sword": 54080,
+    "Two Hand Sword": 74880,
+    "One Hand Axe": 43680,
+    "Two Hand Axe": 43680,
+    "One Hand Mace": 91520,
+    "Two Hand Mace": 89440,
+    "Spear": 76960,
+    "Claw": 27040,
+    "Warstaff": 81120,
+    "Flail": 43680,
+    "Wand": 39520,
+    "Staff": 39520,
+    "Bow": 76960,
+    "Crossbow": 79040,
+    "Sceptre": 33280,
+    "TrapTool": 45760,
+    "Talisman": 64480
+  }
+}

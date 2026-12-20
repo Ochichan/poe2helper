@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/roadmap.css';
 import { App } from './App';
 import { isTauriRuntime } from './services/nativeBridge';
 
@@ -22,8 +23,7 @@ if (fontLink && fontLink.media !== 'all') {
   }
 }
 
-// The desktop window is an app, not a web page: keep the webview's Back / Reload / Print menu
-// out of it. Text fields keep their native cut, copy and paste menu.
+// Suppress default webview context menu outside editable fields.
 if (isTauriRuntime()) {
   document.addEventListener('contextmenu', (event) => {
     const target = event.target instanceof Element ? event.target : null;

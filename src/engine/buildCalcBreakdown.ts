@@ -18,14 +18,12 @@ export interface CalcCategorySubtotal {
 
 export type StatPoolKey = 'life' | 'es' | 'armour' | 'evasion' | 'runicWard' | 'spirit' | 'str' | 'dex' | 'int';
 
-/** Standard PoE Base/Flat -> Increased % -> More Multiplier -> Post/Override breakdown. */
 export interface StatPoolBreakdown {
   key: StatPoolKey;
   labelKo: string;
   flatTotal: number;
   incPctTotal: number;
   moreMult: number;
-  /** Value after Math.round(flatTotal * (1 + incPctTotal / 100) * moreMult). */
   computed: number;
   /** Added after % increased and more multipliers (e.g. Sacred Rituals ES-to-Armour). */
   postAdd: number;
@@ -46,17 +44,14 @@ export type ResistId = ElementResId | 'chaos';
 export interface ResistanceBreakdown {
   id: ResistId;
   labelKo: string;
-  /** Sum of all additive sources including campaign penalty (before doubling/clamping). */
   additivePct: number;
   /** Multiplier applied to additive sum (2 for "Chaos Resistance is doubled", else 1). */
   multiplier: number;
   multiplierNoteKo: string | null;
-  /** Rounded resistance before clamping to [-60, capPct]. */
   rawPct: number;
   /** Effective resistance cap (75 + maxResBonus, clamped to [-60, 90], or 100 if immune). */
   capPct: number;
   maxResBonusPct: number;
-  /** Effective resistance after [-60, capPct] clamp (100 if Chaos Inoculation). */
   effectivePct: number;
   /** rawPct - capPct (positive = overcap margin, negative = deficit below cap, null if immune). */
   overcapPct: number | null;
@@ -228,7 +223,6 @@ export interface Pob2CalcBreakdown {
     averageEleCapPct: number;
     lowestEleType: ElementResId;
     lowestElePct: number;
-    /** True when the lowest single elemental resistance is below the 3-element averaged summary. */
     hasSingleElementGap: boolean;
   };
   spirit: SpiritBreakdown;
@@ -277,7 +271,6 @@ export const CALC_CATEGORY_LABEL_KO: Record<CalcSourceCategory, string> = {
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
-/** Groups source entries into canonical categories with per-category subtotals. */
 export function groupCalcSources(
   entries: readonly CalcSourceEntry[],
   mode: 'sum' | 'product' = 'sum',
@@ -414,12 +407,6 @@ function buildResistance(params: {
   };
 }
 
-/**
- * Full transparent breakdown of the PoB2 build calculation:
- * Base/Flat -> Increased % -> More Multiplier -> Post/Override for Life, ES, Armour, Evasion,
- * Runic Ward, Spirit, Attributes, per-element & Chaos Resistances, per-damage-type Max Hits,
- * EHP formula steps, and active skill DPS stages.
- */
 export function calculatePob2Breakdown(
   tree: Pob2TreeData,
   gemsData: Pob2GemsData,
@@ -586,7 +573,6 @@ export function calculatePob2Breakdown(
     }
   }
 
-  // Survival grade explanation matching calculatePob2Build thresholds
   const survivalReasonsKo: string[] = [];
   if (report.eleResPct < 70) survivalReasonsKo.push(`평균 원소 저항 ${report.eleResPct}% (위험 기준 70% 미만)`);
   else if (report.eleResPct < 75) survivalReasonsKo.push(`평균 원소 저항 ${report.eleResPct}% (주의 기준 75% 미만)`);

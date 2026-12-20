@@ -1,28 +1,41 @@
 import type { BuildPreset } from '../data/buildPresets';
+import { createAppStartupPob2State } from '../data/pob2Defaults';
 import type { Pob2BuildState, Pob2TreeData } from '../types/pob2';
 import { findShortestPassivePath } from './pob2Engine';
+import { emptyGearSlot } from './pobItemText';
 
 export interface ResolvedBuildPreset {
-  /** False when the tree has no such class. The state then holds no passives and should not be applied. */
   classFound: boolean;
   state: Pob2BuildState;
-  /** Main tree notables and keystones the preset names that the loaded tree data does not have. */
   missingPassives: string[];
-  /** Ascendancy notables the preset names that the loaded tree data does not have. */
   missingAscendancy: string[];
   mainPointCount: number;
   ascendancyPointCount: number;
 }
 
-/** A jewel socket further than this many points from the allocated tree is left alone. */
 const MAX_JEWEL_DETOUR = 10;
 
-/**
- * Turns a preset into a full simulator state against the loaded tree.
- * Passives are named, not hard-coded by id, so the same preset resolves against a newer tree export.
- * Targets are connected nearest first, which keeps the travel cost close to the shortest tree that links them.
- */
-export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): ResolvedBuildPreset {
+/** An editable first skill group keeps a new build valid before the player picks a gem. */
+export function createBlankWorkstationBuild(tree: Pob2TreeData, classId: string): Pob2BuildState {
+  const base = createAppStartupPob2State();
+  const cls = tree.classes.find(entry => entry.id === classId) ?? tree.classes[0];
+  const release = tree.version === '1_0';
+  for (const { slotId, runeSlotKeys } of Object.values(base.gear)) base.gear[slotId] = emptyGearSlot(slotId, runeSlotKeys);
+  return {
+    ...base, buildName: '새 빌드', classId: cls.id, ascendancyId: '', level: 1, enemyLevel: 1, enemyResPct: 0,
+    treeVersion: tree.version, patchMode: release ? '1.0' : '0.5',
+    rule10ZeroTreeCrit: release, rule10AllowDupSupports: !release,
+    allocatedNodeIds: [cls.startNodeId], activeSkillSetupId: 'skill-1',
+    skills: [{ id: 'skill-1', nameKo: '스킬 선택', activeSkillId: '', enabled: true, gemLevel: 1, quality: 0, linkSockets: 2, supportIds: [] }],
+  };
+}
+
+export type PresetRoute = 'nearest' | 'listed' | 'reverse';
+
+/** The coach can try different target orders without changing normal preset imports. */
+export function resolveBuildPreset(
+  tree: Pob2TreeData, preset: BuildPreset, route: PresetRoute = 'nearest',
+): ResolvedBuildPreset {
   const cls = tree.classes.find((c) => c.id === preset.classId);
   const asc = cls?.ascendancies.find((a) => a.id === preset.ascendancyId);
   const allocated = new Set<string>();
@@ -48,6 +61,8 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
       else missingPassives.push(name);
     }
 
+    if (route === 'reverse') remaining.reverse();
+
     const shortestTo = (targetIds: string[]): string[] | null => {
       let best: string[] | null = null;
       for (const id of targetIds) {
@@ -65,6 +80,7 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
         if (path && (!bestPath || path.length < bestPath.length)) {
           bestName = name;
           bestPath = path;
+          if (route !== 'nearest') break;
         }
       }
       if (!bestName || !bestPath) {
@@ -77,7 +93,7 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
     }
 
     for (const jewelId of preset.jewelIds) {
-      // A socket the paths above already crossed costs nothing, so it is filled before buying another.
+      // Fill already-allocated empty sockets before detouring.
       const crossed = tree.jewelSocketIds.find((id) => allocated.has(id) && !socketedJewels[id]);
       if (crossed) {
         socketedJewels[crossed] = jewelId;
@@ -124,11 +140,12 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
     classFound: allocated.size > 0,
     state: {
       buildName: preset.nameKo,
+      ...(tree.version === '1_0' ? { treeVersion: '1_0', patchMode: '1.0' as const } : {}),
       classId: preset.classId,
       ascendancyId: preset.ascendancyId,
       level: preset.level,
       rule10ZeroTreeCrit: true,
-      rule10AllowDupSupports: true,
+      rule10AllowDupSupports: false,
       allocatedNodeIds: [...allocated],
       socketedJewels,
       gear: structuredClone(preset.gear),

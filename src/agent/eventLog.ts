@@ -6,23 +6,19 @@ export interface AgentEvent {
 }
 
 export interface AgentEventPage {
-  /** Changes when the app restarts. */
   sessionId: string;
-  /** Pass this as `since` on the next call. When `more` is true it is the last event of this page. */
+  /** Cursor for next `since` query. */
   lastSeq: number;
-  /** True when events after `lastSeq` already exist; call again to read them. */
   more: boolean;
   events: AgentEvent[];
 }
 
 const CAPACITY = 300;
 
-/** In-memory record of what happened in the app, numbered so a caller can ask for "everything after N". */
 export class AgentEventLog {
   readonly sessionId = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   private events: AgentEvent[] = [];
-  // Numbering starts at the clock, so a number kept from an earlier app session is always lower
-  // than every number of this one and a caller that passes it misses nothing.
+  // Seed seq from epoch ms so cursors from prior sessions stay strictly lower.
   private seq: number;
 
   constructor(nowMs: number = Date.now()) {
@@ -37,7 +33,6 @@ export class AgentEventLog {
     return event;
   }
 
-  /** Up to `limit` events after `since`, oldest first. Without `since`, the most recent `limit` events. */
   page(since: number | undefined, limit: number): AgentEventPage {
     const max = Math.max(1, Math.min(CAPACITY, Math.floor(limit)));
     if (since === undefined) {

@@ -1,0 +1,96 @@
+{
+  "branch": "fix/top5-roi-audit-improvements",
+  "baseCommit": "08a1a9c",
+  "date": "2026-12-15",
+  "pob2Commit": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "improvements": [
+    {
+      "id": 1,
+      "title": "Unwired/Dead Code Integration",
+      "status": "PASS",
+      "proofTest": "tests/top5RoiImprovements.test.tsx",
+      "verifiedItems": [
+        "paretoGearOptimizer wired into TradeLiveRanker & ShopCart",
+        "StashDiffPanel wired to IndexedDB Vault (hardcoded 2026-12-13/14 demo & fake spreads removed)",
+        "mapRuns hydrated from IndexedDB Vault on boot via usePlayLedgerSlice",
+        "uniqueMarketSnapshot wired to filter tiering, dump loot parser & stash diff + singular HoWA alias",
+        "/api/market/history periodic server archiver + frontend fetch/merge in ExchangeHistoryPanel"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Critical Bug Hotfixes",
+      "status": "PASS",
+      "proofTest": "tests/top5RoiImprovements.test.tsx",
+      "verifiedItems": [
+        "CraftProgramBuilder fractional Bayesian scale + seeded 4-mod Rare start + omen: 'whittling' + trials>=100 + ReforgeView getCraftPrices",
+        "pob2TradeWeightQuery verified allProjLvl (explicit.stat_1202301673) + poe.kakaogames.com host",
+        "PartySynergySimPanel all 18 buffs visible (removed .slice(0, 12)) + 1-6 member editor + per-owner auraEffectPct + Spirit overflow check",
+        "campaignSplitPace removed /은신처/i false Act 6 finish + Act 4 Heart of the Tribe + pbByAct/gold_pb + Act 5 placeholder removed",
+        "bossSurvivalCheck applies boss penetrationPct to resistance & MaxHit checks + 1.0 non-precise notice",
+        "Minor fixes: Alt+Shift+A reforge/appraise route, 250-char truncated flag, AiConnectionModal 27 tools, SquadView lastSeenAt online status, CalculationCoverageNotice runtime badge"
+      ]
+    },
+    {
+      "id": 3,
+      "title": "1.0 Data Integrity Restoration",
+      "status": "PASS",
+      "proofTest": "tests/top5RoiImprovements.test.tsx",
+      "verifiedItems": [
+        "public/data/pob2/1_0/poe2-socketables.json jewels populated (0 -> 9) + runtime-manifest.json hash synced",
+        "PassiveTreeCanvas & passiveTreeRender inferRawJewelRadius for raw pasted/imported jewels",
+        "TOP_CRAFT_BASES_10 18/18 verified against public/data/poe2-release-craft-db.json (0 obsolete Expert bases)",
+        "officialCharacterImport10 preserves flasks, charms, jewelItems, Corrupted rawText, and Ring3/extended slots in itemStash"
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Filter Studio Unification & Lossless NeverSink Parser",
+      "status": "PASS",
+      "proofTest": "tests/top5RoiImprovements.test.tsx",
+      "verifiedItems": [
+        "Unified OfficialLaunchFilterPanel into single AST v2 Filter Studio with full per-rule GUI editor",
+        "Lossless roundtrip of headerComments, rule.comments, HasExplicitMod >=2, UnidentifiedItemTier, GemLevel, CorruptedMods, DisableDropSoundIfAlertSound, MinimapIcon -1, PlayEffect None",
+        "Core-base protection strips build core bases from Hide rules in uber-strict and build-aware injection"
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Architecture & Multi-User Hardening",
+      "status": "PASS",
+      "proofTest": "tests/top5RoiImprovements.test.tsx",
+      "verifiedItems": [
+        "server/pob2Compute.mjs atomic { xml, method } & { xml, calls[] } transaction lock + SHA-256 XML cache + watchdog timeout",
+        "Zero cross-contamination verified under live concurrent Sorceress vs Warrior HTTP PoB2 WASM requests",
+        "pob2WebWorker.ts JS-side 36-method allowlist enforced",
+        "src/store/useAppStore.ts decomposed from 4,495 LOC to 1,273 LOC (-71.7%) across 6 domain slices under src/store/slices/"
+      ]
+    }
+  ],
+  "gates": {
+    "typecheck": { "ok": true, "errors": 0 },
+    "vitest": { "ok": true, "filesPassed": 129, "filesSkipped": 3, "filesFailed": 0, "testsPassed": 1286, "testsSkipped": 52, "testsFailed": 0 },
+    "top5ProofSuite": { "ok": true, "testsPassed": 17, "testsFailed": 0 },
+    "viteBuild": { "ok": true, "entryFile": "index-pP9XC-bw.js", "entryKb": 227.9, "entryGzipKb": 72.2, "entryUnder500Kb": true, "chunkCount": 37 },
+    "cargoFmt": { "ok": true },
+    "cargoClippy": { "ok": true, "warnings": 0 },
+    "cargoTestCli": { "ok": true, "passed": 6, "failed": 0 },
+    "cargoTestLib": { "ok": true, "passed": 78, "failed": 0, "ignored": 2 },
+    "tosGuardSemgrepDeny": { "ok": true, "semgrepFindings": 0, "tosTestsPassed": 6 },
+    "vendorPob2Verify": { "ok": true, "files": 1278 },
+    "pob2SyncReady": { "ok": true },
+    "pob2WebParity": { "ok": true, "goldenFixtures": 7, "extraFixtures": 4, "fieldsChecked": 162, "worstRelErr": 0 },
+    "aiCoachEval": { "ok": true, "scenarios": 40, "goalAttainmentPct": 100, "illegalNodeRatePct": 0, "koreanTermAccuracyPct": 100 }
+  },
+  "metrics": {
+    "useAppStoreLocBefore": 4495,
+    "useAppStoreLocAfter": 1273,
+    "useAppStoreLocReductionPct": 71.7,
+    "topCraftBases10ValidBefore": 4,
+    "topCraftBases10ValidAfter": 18,
+    "socketables10JewelsBefore": 0,
+    "socketables10JewelsAfter": 9,
+    "partySynergyBuffsExposedBefore": 12,
+    "partySynergyBuffsExposedAfter": 18
+  }
+}

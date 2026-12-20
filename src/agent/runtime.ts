@@ -5,10 +5,7 @@ import { AgentEventLog } from './eventLog';
 import { AgentError, resolveArgs, type AgentContext, type AgentReply, type AgentRequest } from './protocol';
 import { effectiveCommanderStatus } from './snapshot';
 
-/**
- * Resolves after React has rendered pending state changes. A message task is used because,
- * unlike a timer, the webview does not delay it while the window is hidden behind the game.
- */
+/** Uses MessageChannel instead of setTimeout; hidden webviews throttle timers. */
 export function settle(): Promise<void> {
   const tick = () =>
     new Promise<void>((resolve) => {
@@ -22,7 +19,7 @@ export function settle(): Promise<void> {
   return tick().then(tick);
 }
 
-/** Longest a caller waits for a state-changing command, counted from its arrival. Shorter than the desktop shell's reply timeout. */
+/** Must stay below the desktop shell's 15s reply timeout. */
 const COMMAND_TIMEOUT_MS = 12_000;
 
 function suggest(name: string): string {
@@ -33,7 +30,6 @@ function suggest(name: string): string {
 
 export interface AgentRuntime {
   events: AgentEventLog;
-  /** Runs one request and always resolves with a reply; failures become `{ ok: false }`. */
   handle(request: unknown): Promise<AgentReply>;
   observeLogEvents(recent: readonly ClientLogEvent[]): void;
   observeNotice(notice: { id: string; tone: string; title: string; detail: string } | null): void;
@@ -48,17 +44,10 @@ export function createAgentRuntime(getStore: () => AppStore): AgentRuntime {
   const reportedReady = new Map<string, number>();
   const ctx: AgentContext = { store: getStore, settle, events };
 
-  // State-changing commands run strictly one at a time, in arrival order. Two callers that both
-  // read "not done" and both toggle would otherwise undo each other while each is told it succeeded.
+  // Serialize mutating commands FIFO to prevent toggle races.
   let queue: Promise<unknown> = Promise.resolve();
 
-  /**
-   * Runs `task` after every earlier one has finished or timed out. The caller gets `timeout` once
-   * COMMAND_TIMEOUT_MS has passed since arrival. A task whose turn comes that late is skipped,
-   * so a caller told "timeout" while still waiting never has the command applied behind its back.
-   * A task that never settles, such as a request to a server that stopped answering, gives up
-   * its turn at its own timeout, so the commands after it still run.
-   */
+  /** FIFO queue with arrival timeout; skips late tasks and releases hung ones. */
   const inTurn = <T>(task: () => Promise<T>): Promise<T> => {
     const deadline = Date.now() + COMMAND_TIMEOUT_MS;
     const run = queue.then(() => {

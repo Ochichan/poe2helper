@@ -1,0 +1,10 @@
+uiclimb review | opencode | openrouter/google/gemini-4-neon
+1440x900 and 1024x768 | dark | no external reference images
+Local target 8.5 per category
+round        hierarchy typography layout color components polish floor mean
+1  neon            6.50*      7.00*      6.00*      8.00*      7.00*      6.50*  6.00  6.83
+2  neon            7.00*      7.50*      6.50*      8.00*      7.50*      7.50*  6.50  7.33
+3  neon            7.50*      7.50*      6.50*      8.00*      7.50*      7.00*  6.50  7.33
+4  neon            6.50*      7.00*      5.50*      7.50*      6.50*      6.00*  5.50  6.50
+5  neon            7.50*      7.50*      6.50*      8.00*      7.50*      7.50*  6.50  7.42
+6  neon            7.50*      7.50*      7.00*      8.50       7.50*      7.50*  7.00  7.58

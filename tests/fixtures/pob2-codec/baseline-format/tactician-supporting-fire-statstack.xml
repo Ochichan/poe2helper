@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Mercenary" ascendClassName="Tactician" mainSocketGroup="1" buildName="지원 사격(Supporting Fire) 택티션 (Crouching_Tuna)"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="50986,59915,97,52442,34061,56910,14926,50609,14254,13081,44605,57039,11037,28510,45969,25374,16168,54232,7721,24880,38501,47796,27108,45916,27501,17294,34340,44659,36629,26532,46023,26324,27950,41657,45992,17029,60620,25482,51702,22975,26725,58838,53921,27439,8600,61490,10305,45586,14761,11916,28370,63526,48635,21755,19223,53166,26194,37872,54127,54282,11066,26663,44765,52125,2847,45272,10273,49696,24511,16618,55802,58814,51048,10671,5740,40687,16725,27373,53405,17468,22616,14654,52807,61836,65243,38876,31903,37612,13279,61657,17750,658,1861,65324,9863,17702,46882,36252,762,1988,29162,15044,54892,44371,30151,32637"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="1버튼 주력: 지원 사격 (힘=피해 · 민첩=범위 · 소집 곱연산)" includeInFullDPS="false">
+      <Gem nameSpec="Supporting Fire" skillId="SupportingFirePlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Muster" skillId="SupportMusterPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Bidding III" skillId="SupportBiddingPlayerThree" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Cooldown Recovery II" skillId="SupportCooldownRecoveryPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Magnified Area II" skillId="SupportMagnifiedAreaPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Minion Mastery" skillId="SupportMinionMasteryPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="소집 셔틀 1: 해골 전사 (셉터 무료 소환)" includeInFullDPS="false">
+      <Gem nameSpec="Skeletal Warrior" skillId="SummonSkeletalWarriorsPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="소집 셔틀 2: 해골 성직자 (아군 치유·부활)" includeInFullDPS="false">
+      <Gem nameSpec="Skeletal Cleric" skillId="SummonSkeletalClericsPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="소집 셔틀 3: 해골 저격수" includeInFullDPS="false">
+      <Gem nameSpec="Skeletal Sniper" skillId="SummonSkeletalSnipersPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="소집 셔틀 4: 해골 야수" includeInFullDPS="false">
+      <Gem nameSpec="Skeletal Brute" skillId="SummonSkeletalBrutesPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="소집 셔틀 5: 해골 폭풍 마법사 (감전 부여)" includeInFullDPS="false">
+      <Gem nameSpec="Skeletal Storm Mage" skillId="SummonSkeletalStormMagesPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력(50% 감면): 전쟁 깃발 (보스전 광역 버프)" includeInFullDPS="false">
+      <Gem nameSpec="War Banner" skillId="WarBannerReservationPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력(50% 감면): 긁어모은 판금 (방어도 증폭)" includeInFullDPS="false">
+      <Gem nameSpec="Scavenged Plating" skillId="ScavengedPlatingPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+참호목(Trenchtimbre) / 소환수 레벨 한손 철퇴 (지도력 룬)
+한손 철퇴 (Mace)
+Item Level: 80
+Physical Damage: 110-195
+Attacks per Second: 1.3
+Critical Hit Chance: 5%
+모든 소환수 스킬 레벨 +3
+소환수 피해 55% 증가
+힘 +42
+민첩 +28
+    </Item>
+    <Item id="2">
+Rarity: RARE
+소집(Muster) 전용 고-정신력 셉터 (영장류·곰 우상)
+셉터 (Sceptre)
+Item Level: 80
+존재 범위 내 아군 피해 45% 증가
+힘 +34
+민첩 +28
+모든 원소 저항 +14%
+    </Item>
+    <Item id="3">
+Rarity: RARE
+검은 태양의 관(Black Sun Crest) · 아만나무의 시선(명령 시 상태이상 해제)
+방어/회피 투구
+Item Level: 80
+Armour: 420
+Evasion: 360
+힘 14% 증가
+민첩 14% 증가
+지능 12% 증가
+최대 생명력 +110
+화염 저항 +36%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+타이탄 부패 갑주(Titanrot Cataphract) · 힘 스태킹 갑옷
+방어/회피 갑옷
+Item Level: 80
+Armour: 1450
+Evasion: 720
+힘 18% 증가
+힘 +48
+최대 생명력 +185
+정신력 +45
+냉기 저항 +42%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+메기노르드 / 초고힘·민첩 장갑
+방어/회피 장갑
+Item Level: 80
+Armour: 360
+Evasion: 320
+힘 +45
+민첩 +30
+최대 생명력 +115
+번개 저항 +42%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+파룰의 추격 쿨감 장화 (지원 사격 회전율 핵심)
+방어/회피 장화
+Item Level: 80
+Armour: 340
+Evasion: 340
+이동 속도 30% 증가
+힘 +34
+최대 생명력 +120
+화염 저항 +38%
+카오스 저항 +24%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+아스트라멘티스(Astramentis) · 전능력치 스태킹 목걸이
+목걸이
+Item Level: 80
+모든 능력치 +95
+모든 소환수 스킬 레벨 +2
+모든 원소 저항 +16%
+카오스 저항 +22%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+힘·민첩·저항 반지
+루비 반지
+Item Level: 80
+힘 +38
+민첩 +32
+최대 생명력 +95
+화염 저항 +38%
+번개 저항 +36%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+힘·민첩·카오스 저항 반지
+자수정 반지
+Item Level: 80
+힘 +38
+민첩 +30
+최대 생명력 +95
+냉기 저항 +42%
+카오스 저항 +24%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+힘·생명력·저항 허리띠
+허리띠
+Item Level: 80
+힘 +42
+최대 생명력 +155
+화염 저항 +36%
+냉기 저항 +36%
+번개 저항 +36%
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

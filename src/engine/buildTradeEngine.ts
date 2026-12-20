@@ -1,3 +1,4 @@
+import { activeGearSet, equipActiveSlot, gearInWeaponSet } from './activeGear';
 import {
   GEAR_SLOT_LABELS_KO,
   createGearSlotFromPastedItem,
@@ -13,6 +14,7 @@ import type {
   Pob2TreeData,
 } from '../types/pob2';
 import type { TradePreset } from '../types/poe2';
+import type { PobOutputs } from '../types/pobPrecise';
 import { parsePoe2ItemText } from './itemParser';
 import { calculatePob2Build, resolveEffectiveGear } from './pob2Engine';
 import { buildOfficialTradeUrl } from './tradeEngine';
@@ -27,6 +29,7 @@ export interface StatWeightProbe {
   sampleLine: string;
   unitDivisor: number;
   slots: GearSlotId[] | 'all';
+  archetype?: 'spell' | 'attack' | 'attack_proj' | 'attack_melee' | 'minion';
 }
 
 export interface StatWeightResult {
@@ -79,7 +82,7 @@ export interface PastedItemComparisonResult {
   rows: ItemComparisonDelta[];
 }
 
-const SLOT_TO_TRADE_CATEGORY: Record<GearSlotId, string> = {
+export const SLOT_TO_TRADE_CATEGORY: Record<GearSlotId, string> = {
   weapon: 'weapon',
   offhand: 'armour.shield',
   helmet: 'armour.helmet',
@@ -105,20 +108,38 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   {
     id: 'w-es',
     statId: 'explicit.stat_4052037485',
-    labelKo: '최대 에너지 보호막 (+120 기준)',
-    labelEn: '+maximum Energy Shield',
+    labelKo: '최대 에너지 보호막 (+120 기준 · 방어구)',
+    labelEn: '+maximum Energy Shield (Local)',
     sampleLine: '+120 to maximum Energy Shield',
     unitDivisor: 120,
-    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand', 'amulet', 'ring_1', 'ring_2'],
+    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand'],
+  },
+  {
+    id: 'w-es-global',
+    statId: 'explicit.stat_3489782002',
+    labelKo: '최대 에너지 보호막 (+60 기준 · 장신구)',
+    labelEn: '+maximum Energy Shield',
+    sampleLine: '+60 to maximum Energy Shield',
+    unitDivisor: 60,
+    slots: ['amulet', 'ring_1', 'ring_2'],
   },
   {
     id: 'w-armour',
     statId: 'explicit.stat_3484657501',
-    labelKo: '방어도 (+400 기준)',
-    labelEn: '+Armour',
+    labelKo: '방어도 (+400 기준 · 방어구)',
+    labelEn: '+Armour (Local)',
     sampleLine: '+400 to Armour',
     unitDivisor: 400,
-    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand', 'belt'],
+    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand'],
+  },
+  {
+    id: 'w-armour-global',
+    statId: 'explicit.stat_809229260',
+    labelKo: '방어도 (+300 기준 · 허리띠)',
+    labelEn: '+Armour',
+    sampleLine: '+300 to Armour',
+    unitDivisor: 300,
+    slots: ['belt'],
   },
   {
     id: 'w-evasion',
@@ -131,16 +152,16 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   },
   {
     id: 'w-deflect',
-    statId: 'explicit.stat_2482852589',
-    labelKo: '굴절 확률 (+15% 기준)',
-    labelEn: '+chance to Deflect',
-    sampleLine: '+15% chance to Deflect',
-    unitDivisor: 15,
+    statId: 'explicit.stat_3033371881',
+    labelKo: '회피 기반 굴절 평점 (+20% 기준)',
+    labelEn: 'Gain Deflection Rating equal to % of Evasion Rating',
+    sampleLine: 'Gain Deflection Rating equal to 20% of Evasion Rating',
+    unitDivisor: 20,
     slots: ['body_armour', 'gloves', 'boots', 'offhand'],
   },
   {
     id: 'w-ward',
-    statId: 'explicit.stat_210067635',
+    statId: 'explicit.stat_3336230913',
     labelKo: '룬 수호 (+180 기준)',
     labelEn: '+Runic Ward',
     sampleLine: '+180 to Runic Ward',
@@ -167,7 +188,7 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   },
   {
     id: 'w-max-res',
-    statId: 'explicit.stat_3372524247',
+    statId: 'explicit.stat_1978899297',
     labelKo: '최대 원소 저항 (+2% 기준)',
     labelEn: '+maximum Elemental Resistances',
     sampleLine: '+2% to maximum Elemental Resistances',
@@ -177,38 +198,131 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   {
     id: 'w-skill-lvl',
     statId: 'explicit.stat_124131830',
-    labelKo: '스킬 레벨 (+2 기준)',
-    labelEn: '+Level of Skills',
-    sampleLine: '+2 to Level of all Skills',
+    labelKo: '모든 주문 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Spell Skills',
+    sampleLine: '+2 to Level of all Spell Skills',
     unitDivisor: 2,
-    slots: ['weapon', 'offhand', 'amulet', 'gloves'],
+    slots: ['weapon', 'offhand', 'amulet'],
+    archetype: 'spell',
+  },
+  {
+    id: 'w-proj-lvl',
+    statId: 'explicit.stat_1202301673',
+    labelKo: '모든 투사체 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Projectile Skills',
+    sampleLine: '+2 to Level of all Projectile Skills',
+    unitDivisor: 2,
+    slots: ['weapon', 'offhand', 'amulet'],
+    archetype: 'attack_proj',
+  },
+  {
+    id: 'w-melee-lvl',
+    statId: 'explicit.stat_9187492',
+    labelKo: '모든 근접 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Melee Skills',
+    sampleLine: '+2 to Level of all Melee Skills',
+    unitDivisor: 2,
+    slots: ['weapon', 'gloves', 'amulet'],
+    archetype: 'attack_melee',
+  },
+  {
+    id: 'w-minion-lvl',
+    statId: 'explicit.stat_2162097452',
+    labelKo: '모든 소환수 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Minion Skills',
+    sampleLine: '+2 to Level of all Minion Skills',
+    unitDivisor: 2,
+    slots: ['weapon', 'offhand', 'helmet', 'amulet'],
+    archetype: 'minion',
   },
   {
     id: 'w-inc-dmg',
     statId: 'explicit.stat_2974417149',
-    labelKo: '피해 증가 (+60% 기준)',
-    labelEn: '% increased Damage',
-    sampleLine: '60% increased Damage',
+    labelKo: '주문 피해 증가 (+60% 기준)',
+    labelEn: '% increased Spell Damage',
+    sampleLine: '60% increased Spell Damage',
     unitDivisor: 60,
     slots: ['weapon', 'offhand', 'amulet', 'ring_1', 'ring_2', 'gloves'],
+    archetype: 'spell',
+  },
+  {
+    id: 'w-phys-dmg',
+    statId: 'explicit.stat_1509134228',
+    labelKo: '무기 물리 피해 증가 (+60% 기준)',
+    labelEn: '% increased Physical Damage',
+    sampleLine: '60% increased Physical Damage',
+    unitDivisor: 60,
+    slots: ['weapon'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-attack-dmg',
+    statId: 'explicit.stat_2843214518',
+    labelKo: '공격 피해 증가 (+40% 기준)',
+    labelEn: '% increased Attack Damage',
+    sampleLine: '40% increased Attack Damage',
+    unitDivisor: 40,
+    slots: ['offhand', 'amulet', 'ring_1', 'ring_2', 'gloves'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-minion-dmg',
+    statId: 'explicit.stat_1589917703',
+    labelKo: '소환수 피해 증가 (+60% 기준)',
+    labelEn: 'Minions deal % increased Damage',
+    sampleLine: 'Minions deal 60% increased Damage',
+    unitDivisor: 60,
+    slots: ['weapon', 'offhand', 'amulet', 'ring_1', 'ring_2', 'helmet'],
+    archetype: 'minion',
   },
   {
     id: 'w-extra-ele',
-    statId: 'explicit.stat_1509134228',
-    labelKo: '추가 원소 피해 (+20% 기준)',
-    labelEn: 'Gain % as Extra Elemental',
-    sampleLine: 'Gain 20% of Damage as Extra Elemental Damage',
+    statId: 'explicit.stat_3015669065',
+    labelKo: '추가 화염 피해 (+20% 기준)',
+    labelEn: 'Gain % as Extra Fire Damage',
+    sampleLine: 'Gain 20% of Damage as Extra Fire Damage',
     unitDivisor: 20,
     slots: ['weapon', 'offhand', 'amulet'],
   },
   {
     id: 'w-speed',
     statId: 'explicit.stat_2891184298',
-    labelKo: '공격/시전 속도 (+16% 기준)',
-    labelEn: '% increased Attack/Cast Speed',
-    sampleLine: '16% increased Attack and Cast Speed',
+    labelKo: '시전 속도 (+16% 기준)',
+    labelEn: '% increased Cast Speed',
+    sampleLine: '16% increased Cast Speed',
     unitDivisor: 16,
     slots: ['weapon', 'offhand', 'gloves', 'ring_1', 'ring_2', 'amulet'],
+    archetype: 'spell',
+  },
+  {
+    id: 'w-attack-speed-local',
+    statId: 'explicit.stat_210067635',
+    labelKo: '무기 공격 속도 (+16% 기준)',
+    labelEn: '% increased Attack Speed (Local)',
+    sampleLine: '16% increased Attack Speed',
+    unitDivisor: 16,
+    slots: ['weapon'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-attack-speed',
+    statId: 'explicit.stat_681332047',
+    labelKo: '공격 속도 (+12% 기준)',
+    labelEn: '% increased Attack Speed',
+    sampleLine: '12% increased Attack Speed',
+    unitDivisor: 12,
+    slots: ['offhand', 'gloves', 'ring_1', 'ring_2', 'amulet'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-minion-speed',
+    statId: 'explicit.stat_3091578504',
+    labelKo: '소환수 공격/시전 속도 (+16% 기준)',
+    labelEn: 'Minions have % increased Attack and Cast Speed',
+    sampleLine: 'Minions have 16% increased Attack and Cast Speed',
+    unitDivisor: 16,
+    slots: ['weapon', 'offhand', 'gloves', 'ring_1', 'ring_2', 'amulet'],
+    archetype: 'minion',
   },
   {
     id: 'w-crit-chance',
@@ -249,53 +363,14 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
 ];
 
 function withAddedModOnSlot(state: Pob2BuildState, slotId: GearSlotId, modLine: string): Pob2BuildState {
-  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand')) {
-    return {
-      ...state,
-      weaponSet2: {
-        ...state.weaponSet2,
-        [slotId]: {
-          ...state.weaponSet2[slotId],
-          modLines: [...state.weaponSet2[slotId].modLines, modLine],
-        },
-      },
-    };
-  }
-  return {
-    ...state,
-    gear: {
-      ...state.gear,
-      [slotId]: {
-        ...state.gear[slotId],
-        modLines: [...state.gear[slotId].modLines, modLine],
-      },
-    },
-  };
+  const item = gearInWeaponSet(state, activeGearSet(state))[slotId];
+  return equipActiveSlot(state, slotId, { ...item, modLines: [...item.modLines, modLine] });
 }
 
 function withReplacedSlot(state: Pob2BuildState, slotId: GearSlotId, candidate: EquippedGearSlot): Pob2BuildState {
-  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand')) {
-    return {
-      ...state,
-      weaponSet2: {
-        ...state.weaponSet2,
-        [slotId]: candidate,
-      },
-    };
-  }
-  return {
-    ...state,
-    gear: {
-      ...state.gear,
-      [slotId]: candidate,
-    },
-  };
+  return equipActiveSlot(state, slotId, candidate);
 }
 
-/**
- * Evaluates marginal DPS% and EHP% contribution of each candidate affix on the chosen gear slot
- * and builds ToS-compliant official PoE 2 Trade weighted-sum search URLs.
- */
 export function computeSlotStatWeights(
   tree: Pob2TreeData,
   gemsData: Pob2GemsData,
@@ -307,7 +382,24 @@ export function computeSlotStatWeights(
   league = 'Conquerors of Wraeclast',
 ): SlotTradeWeightsReport {
   const base = calculatePob2Build(tree, gemsData, socketablesData, state);
-  const applicable = STAT_WEIGHT_PROBES.filter((p) => p.slots === 'all' || p.slots.includes(slotId));
+  const skillTagText = `${base.activeSkill?.name ?? ''} ${base.activeSkill?.nameKo ?? ''} ${base.activeSkill?.tagString ?? ''} ${(base.activeSkill?.tags ?? []).join(' ')}`.toLowerCase();
+  const isMinion =
+    Boolean(base.activeSkill?.tags?.some((t) => t.toLowerCase() === 'minion')) ||
+    /\bminion\b|소환수|스켈레톤|좀비|레이징|해골/.test(skillTagText);
+  const isAttack = !isMinion && Boolean(base.activeSkill?.isAttack);
+  const isProj = isAttack && /\bprojectile\b|\bbow\b|\bcrossbow\b|\bspear\b|\bgrenade\b|투사체|활|화살|석궁|창|수류탄/.test(skillTagText);
+  const applicable = STAT_WEIGHT_PROBES.filter((p) => {
+    if (p.slots !== 'all' && !p.slots.includes(slotId)) return false;
+    if (!p.archetype) return true;
+    if (isMinion) return p.archetype === 'minion';
+    if (isAttack) {
+      if (p.archetype === 'attack') return true;
+      if (p.archetype === 'attack_proj') return isProj;
+      if (p.archetype === 'attack_melee') return !isProj;
+      return false;
+    }
+    return p.archetype === 'spell';
+  });
 
   const raw: Array<Omit<StatWeightResult, 'tradeWeight'>> = [];
   for (const probe of applicable) {
@@ -316,7 +408,6 @@ export function computeSlotStatWeights(
       base.effectiveDps > 0 ? Math.round(((next.effectiveDps - base.effectiveDps) / base.effectiveDps) * 1000) / 10 : 0;
     const ehpGainPct =
       base.overallEhp > 0 ? Math.round(((next.overallEhp - base.overallEhp) / base.overallEhp) * 1000) / 10 : 0;
-    // Also give small credit when spirit is in deficit and the probe adds spirit
     const spiritNeedBoost = probe.id === 'w-spirit' && base.freeSpirit < 0 ? 6 : 0;
     const score =
       objective === 'dps'
@@ -388,9 +479,6 @@ export function computeSlotStatWeights(
   };
 }
 
-/**
- * Compares pasted PoE 2 Ctrl+C item text against the currently equipped item in the target slot.
- */
 export function comparePastedItemAgainstSlot(
   tree: Pob2TreeData,
   gemsData: Pob2GemsData,
@@ -405,7 +493,12 @@ export function comparePastedItemAgainstSlot(
   const slotId = slotOverride ?? guessGearSlotFromItemText(rawText);
   const effectiveGear = resolveEffectiveGear(state);
   const current = effectiveGear[slotId];
-  const candidate = createGearSlotFromPastedItem(slotId, rawText, parsed);
+  const candidate = createGearSlotFromPastedItem(
+    slotId,
+    rawText,
+    parsed,
+    gemsData.version === '1_0' ? gemsData.releaseWeaponClasses : undefined,
+  );
 
   const before = calculatePob2Build(tree, gemsData, socketablesData, state);
   const after = calculatePob2Build(tree, gemsData, socketablesData, withReplacedSlot(state, slotId, candidate));
@@ -470,17 +563,40 @@ export function comparePastedItemAgainstSlot(
   };
 }
 
-/**
- * Generates a vendor/stash search regex tailored to the build's current needs (capped at 250 chars).
- */
 export function buildVendorRegexFromBuild(
   state: Pob2BuildState,
   report: Pob2CalcReport,
   clientLang: 'ko' | 'en' = 'ko',
+  preciseOutputs?: PobOutputs | null,
 ): { regex: string; charCount: number; reasonsKo: string[] } {
   const tokens: string[] = [];
   const reasonsKo: string[] = [];
   const isKo = clientLang === 'ko';
+
+  const p = preciseOutputs?.player;
+  const readN = (key: string): number | null => {
+    const v = p?.[key];
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  };
+  const fireRes = readN('FireResist');
+  const coldRes = readN('ColdResist');
+  const lightRes = readN('LightningResist');
+  const hasNativeEleRes = fireRes !== null && coldRes !== null && lightRes !== null;
+  const eleResPct = hasNativeEleRes ? Math.round(Math.min(fireRes, coldRes, lightRes)) : report.eleResPct;
+  const maxEleResPct = hasNativeEleRes
+    ? Math.round(
+        Math.min(
+          readN('FireResistMax') ?? 75,
+          readN('ColdResistMax') ?? 75,
+          readN('LightningResistMax') ?? 75,
+        ),
+      )
+    : report.maxEleResPct;
+  const chaosResPct = Math.round(readN('ChaosResist') ?? report.chaosResPct);
+  const totalLife = readN('Life') ?? report.totalLife;
+  const totalEs = readN('EnergyShield') ?? report.totalEs;
+  const freeSpirit = Math.round(readN('SpiritUnreserved') ?? report.freeSpirit);
+  const isCI = totalLife <= 1 && chaosResPct >= 100;
 
   if (report.activeSkill?.isAttack) {
     tokens.push(isKo ? '물리 피해|공격 속도|공격 스킬' : 'physical dam|attack spe|level of.*attack');
@@ -490,24 +606,24 @@ export function buildVendorRegexFromBuild(
     reasonsKo.push('주문 스킬 주력');
   }
 
-  if (report.eleResPct < report.maxEleResPct) {
+  if (eleResPct < maxEleResPct) {
     tokens.push(isKo ? '원소 저항|화염 저항|냉기 저항|번개 저항' : 'elemental res|fire res|cold res|lightning res');
-    reasonsKo.push(`원소 저항 부족 (${report.eleResPct}%/${report.maxEleResPct}%)`);
+    reasonsKo.push(`원소 저항 부족 (${eleResPct}%/${maxEleResPct}%)`);
   }
-  if (report.chaosResPct < 40) {
+  if (!isCI && chaosResPct < 40) {
     tokens.push(isKo ? '카오스 저항' : 'chaos res');
-    reasonsKo.push(`카오스 저항 보강 (${report.chaosResPct}%)`);
+    reasonsKo.push(`카오스 저항 보강 (${chaosResPct}%)`);
   }
-  if (report.totalEs > report.totalLife * 0.7) {
+  if (isCI || totalEs > totalLife * 0.7) {
     tokens.push(isKo ? '에너지 보호막' : 'energy shield');
     reasonsKo.push('에너지 보호막 기반');
   } else {
     tokens.push(isKo ? '최대 생명력' : 'maximum life');
     reasonsKo.push('생명력 기반');
   }
-  if (report.freeSpirit < 20) {
+  if (freeSpirit < 20) {
     tokens.push(isKo ? '정신력' : 'spirit');
-    reasonsKo.push(`정신력 여유 부족 (${report.freeSpirit})`);
+    reasonsKo.push(`정신력 여유 부족 (${freeSpirit})`);
   }
   const hasHighMsBoots = state.gear.boots.modLines.some((m) => /(?:3[0-9]|4\d)%\s+increased\s+movement|이동\s*속도\s*(?:3[0-9]|4\d)%/i.test(m));
   if (!hasHighMsBoots) {

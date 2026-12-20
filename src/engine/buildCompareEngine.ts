@@ -1,11 +1,12 @@
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport, Pob2TreeData, Pob2TreeNode } from '../types/pob2';
+import type { PobOutputs } from '../types/pobPrecise';
 import { resolveBuildConfig, sameBuildConfig } from './buildConfigEngine';
 import { BUILD_NOTES_MAX_CHARS } from './buildStateGuard';
+import { offenceOutput } from '../views/build/pobFormat';
 
 export const BUILD_HISTORY_LIMIT = 50;
 export const BUILD_NOTES_LIMIT = BUILD_NOTES_MAX_CHARS;
 
-/** Edits of one typed field inside this window (ms) become one history entry. */
 const MERGE_WINDOW_MS = 1000;
 
 export interface BuildHistoryEntry {
@@ -13,7 +14,6 @@ export interface BuildHistoryEntry {
   at: number;
   labelKo: string;
   mergeKey: string | null;
-  /** The build before the change. */
   state: Pob2BuildState;
 }
 
@@ -43,14 +43,11 @@ export interface BuildStructureDiff {
   passivesOnlyReference: string[];
   passiveCountOnlyCurrent: number;
   passiveCountOnlyReference: number;
-  /** `noteKo` says what differs when both sides show the same item name. */
   gear: { slotId: GearSlotId; slotKo: string; current: string; reference: string; noteKo: string }[];
   skillsOnlyCurrent: string[];
   skillsOnlyReference: string[];
   configDiffers: boolean;
 }
-
-// ---------------------------------------------------------------- change description
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -58,10 +55,7 @@ function gearSlotIds(a: Pob2BuildState, b: Pob2BuildState): GearSlotId[] {
   return [...new Set([...Object.keys(a.gear), ...Object.keys(b.gear)])] as GearSlotId[];
 }
 
-/**
- * Names what changed between two builds. Returns null when only the notes differ or nothing
- * differs, because the history does not track notes.
- */
+/** Returns null when nothing or only notes changed. */
 export function describeBuildChange(
   prev: Pob2BuildState,
   next: Pob2BuildState,
@@ -92,8 +86,7 @@ export function describeBuildChange(
   if (changedSlots.length > 0) {
     const slot = changedSlots[0];
     labels.push(changedSlots.length === 1 ? `장비 변경 · ${next.gear[slot]?.slotKo ?? slot}` : `장비 변경 · ${changedSlots.length}부위`);
-    // Only the typed fields of one item merge: its numbers and its mod lines. Equipping another
-    // item or socketing a rune is a discrete action.
+    // Merge numeric/mod edits only when item identity and sockets match.
     const identity = (g: EquippedGearSlot | undefined) =>
       g ? [g.nameKo, g.baseType, g.maxSockets, g.runeSlotKeys, g.socketedIds] : null;
     if (changedSlots.length === 1 && same(identity(prev.gear[slot]), identity(next.gear[slot]))) mergeKey = `gear:${slot}`;
@@ -101,24 +94,33 @@ export function describeBuildChange(
 
   if (!same(prev.skills, next.skills)) {
     labels.push('스킬 변경');
-    // Gem level and quality are typed number fields. Every other skill edit is a discrete action.
     if (prev.skills.length === next.skills.length) {
-      const typed = (['gemLevel', 'quality'] as const).flatMap((field) =>
-        next.skills.flatMap((setup, i) => {
-          const before = prev.skills[i];
-          return before.id === setup.id && before[field] !== setup[field] ? [`skill:${setup.id}:${field}`] : [];
-        }),
-      );
+      const typed: string[] = [];
+      for (let i = 0; i < next.skills.length; i++) {
+        const before = prev.skills[i];
+        const setup = next.skills[i];
+        if (before.id !== setup.id) continue;
+        if (before.gemLevel !== setup.gemLevel) typed.push(`skill:${setup.id}:gemLevel`);
+        if (before.quality !== setup.quality) typed.push(`skill:${setup.id}:quality`);
+        if (before.dpsCount !== setup.dpsCount || before.count !== setup.count) {
+          typed.push(`skill:${setup.id}:dpsCount`);
+        }
+      }
       const restSame = next.skills.every((setup, i) =>
-        same({ ...prev.skills[i], gemLevel: 0, quality: 0 }, { ...setup, gemLevel: 0, quality: 0 }),
+        same(
+          { ...prev.skills[i], gemLevel: 0, quality: 0, dpsCount: 0, count: 0 },
+          { ...setup, gemLevel: 0, quality: 0, dpsCount: 0, count: 0 },
+        ),
       );
       if (restSame && typed.length === 1) mergeKey = typed[0];
     }
   }
   if (prev.activeSkillSetupId !== next.activeSkillSetupId) labels.push('주력 스킬 변경');
 
-  // Level, build name and enemy level have no typed field in the app, so they never merge.
-  if (prev.level !== next.level) labels.push(`레벨 ${next.level}`);
+  if (prev.level !== next.level) {
+    labels.push(`레벨 ${next.level}`);
+    mergeKey = 'level';
+  }
   if (prev.enemyResPct !== next.enemyResPct || prev.enemyLevel !== next.enemyLevel) {
     labels.push('적 설정 변경');
     if (prev.enemyLevel === next.enemyLevel) mergeKey = 'enemyResPct';
@@ -160,9 +162,19 @@ export function describeBuildChange(
   if (!same(prev.atlasNodeIds, next.atlasNodeIds)) {
     labels.push('아틀라스 트리 변경');
   }
+  if (!same(prev.attributeNodeChoices ?? {}, next.attributeNodeChoices ?? {})) {
+    labels.push('능력치 노드 변경');
+  }
+  if (!same(prev.pobConfig ?? {}, next.pobConfig ?? {})) {
+    labels.push('PoB2 설정 변경');
+    const beforePob = prev.pobConfig ?? {};
+    const afterPob = next.pobConfig ?? {};
+    const keys = [...new Set([...Object.keys(beforePob), ...Object.keys(afterPob)])];
+    const differing = keys.filter((key) => !same(beforePob[key], afterPob[key]));
+    if (differing.length === 1) mergeKey = `pobConfig:${differing[0]}`;
+  }
   if (!sameBuildConfig(prev.config, next.config)) {
     labels.push('설정 변경');
-    // Only the typed fields merge. Toggling a condition or picking an act count is a discrete action.
     const before = resolveBuildConfig(prev.config);
     const after = resolveBuildConfig(next.config);
     const differing = (Object.keys(before) as (keyof typeof before)[]).filter((field) => !same(before[field], after[field]));
@@ -175,12 +187,9 @@ export function describeBuildChange(
   return { labelKo: labels.join(', '), mergeKey: labels.length === 1 ? mergeKey : null };
 }
 
-// ---------------------------------------------------------------- history
-
 let entrySeq = 0;
 const nextEntryId = (now: number): string => `h${now.toString(36)}-${(entrySeq++).toString(36)}`;
 
-/** The state to restore, keeping the notes the player has now. */
 function withNotesOf(state: Pob2BuildState, source: Pob2BuildState): Pob2BuildState {
   const copy = { ...state };
   if (source.notes === undefined) delete copy.notes;
@@ -238,7 +247,6 @@ export function redoBuildChange(
   };
 }
 
-/** Returns the build to the state before the entry's change. Redo then replays the undone entries oldest first. */
 export function restoreBuildHistory(
   history: BuildHistory,
   current: Pob2BuildState,
@@ -255,8 +263,6 @@ export function restoreBuildHistory(
   }
   return result;
 }
-
-// ---------------------------------------------------------------- compare
 
 interface StatSpec {
   key: keyof Pob2CalcReport;
@@ -294,29 +300,109 @@ const STAT_SPECS: StatSpec[] = [
   { key: 'int', labelKo: '지능', group: '자원' },
 ];
 
+function makeStatRow(
+  key: string,
+  labelKo: string,
+  group: BuildStatRow['group'],
+  cur: number,
+  ref: number,
+  unit: BuildStatRow['unit'] = '',
+  higherIsBetter = true,
+): BuildStatRow {
+  const delta = cur - ref;
+  return {
+    key,
+    labelKo,
+    group,
+    current: cur,
+    reference: ref,
+    delta,
+    deltaPct: ref === 0 ? null : (delta / Math.abs(ref)) * 100,
+    higherIsBetter,
+    unit,
+  };
+}
+
 export function compareBuildReports(current: Pob2CalcReport, reference: Pob2CalcReport): BuildStatRow[] {
-  return STAT_SPECS.map((spec) => {
-    const cur = Number(current[spec.key]);
-    const ref = Number(reference[spec.key]);
-    const delta = cur - ref;
-    return {
-      key: spec.key,
-      labelKo: spec.labelKo,
-      group: spec.group,
-      current: cur,
-      reference: ref,
-      delta,
-      deltaPct: ref === 0 ? null : (delta / Math.abs(ref)) * 100,
-      higherIsBetter: spec.higherIsBetter ?? true,
-      unit: spec.unit ?? '',
-    };
-  });
+  const includeOffense = current.calculation.completeDpsAvailable && reference.calculation.completeDpsAvailable;
+  return STAT_SPECS.filter(spec => includeOffense || spec.group !== '공격').map((spec) =>
+    makeStatRow(
+      spec.key,
+      spec.labelKo,
+      spec.group,
+      Number(current[spec.key]),
+      Number(reference[spec.key]),
+      spec.unit ?? '',
+      spec.higherIsBetter ?? true,
+    ),
+  );
+}
+
+interface PobStatSpec {
+  stat: string;
+  fallbackStat?: string;
+  labelKo: string;
+  group: BuildStatRow['group'];
+  unit?: BuildStatRow['unit'];
+  scale?: number;
+  offence?: boolean;
+}
+
+const POB_COMPARE_SPECS: PobStatSpec[] = [
+  { stat: 'CombinedDPS', fallbackStat: 'TotalDPS', labelKo: '주력 유효 DPS', group: '공격', offence: true },
+  { stat: 'FullDPS', labelKo: '합산 Full DPS', group: '공격' },
+  { stat: 'TotalEHP', labelKo: '유효 생명력 (EHP)', group: '방어' },
+  { stat: 'Armour', labelKo: '방어도', group: '방어' },
+  { stat: 'Evasion', labelKo: '회피', group: '방어' },
+  { stat: 'FireResist', labelKo: '화염 저항', group: '방어', unit: '%' },
+  { stat: 'ColdResist', labelKo: '냉기 저항', group: '방어', unit: '%' },
+  { stat: 'LightningResist', labelKo: '번개 저항', group: '방어', unit: '%' },
+  { stat: 'ChaosResist', labelKo: '카오스 저항', group: '방어', unit: '%' },
+  { stat: 'PhysicalMaximumHitTaken', labelKo: '물리 최대 피격', group: '방어' },
+  { stat: 'FireMaximumHitTaken', labelKo: '화염 최대 피격', group: '방어' },
+  { stat: 'ColdMaximumHitTaken', labelKo: '냉기 최대 피격', group: '방어' },
+  { stat: 'LightningMaximumHitTaken', labelKo: '번개 최대 피격', group: '방어' },
+  { stat: 'ChaosMaximumHitTaken', labelKo: '카오스 최대 피격', group: '방어' },
+  { stat: 'Life', labelKo: '생명력', group: '자원' },
+  { stat: 'EnergyShield', labelKo: '에너지 보호막', group: '자원' },
+  { stat: 'Spirit', labelKo: '총 정신력', group: '자원' },
+  { stat: 'SpiritUnreserved', labelKo: '남은 정신력', group: '자원' },
+  { stat: 'Mana', labelKo: '마나', group: '자원' },
+  { stat: 'EffectiveMovementSpeedMod', labelKo: '이동 속도', group: '자원', unit: '%', scale: 100 },
+];
+
+function readPobStat(outputs: PobOutputs, spec: PobStatSpec): number {
+  const map = spec.offence ? (offenceOutput(outputs) ?? outputs.player) : outputs.player;
+  const scale = spec.scale ?? 1;
+  const raw = map[spec.stat];
+  if (typeof raw === 'number' && Number.isFinite(raw) && (raw !== 0 || !spec.fallbackStat)) {
+    return raw * scale;
+  }
+  if (spec.fallbackStat) {
+    const fallback = map[spec.fallbackStat];
+    if (typeof fallback === 'number' && Number.isFinite(fallback)) return fallback * scale;
+  }
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw * scale : 0;
+}
+
+/** Builds a 20-metric PoB2-native precise comparison table between two evaluated PobOutputs. */
+export function comparePobPreciseOutputs(current: PobOutputs, reference: PobOutputs): BuildStatRow[] {
+  return POB_COMPARE_SPECS.map((spec) =>
+    makeStatRow(
+      spec.stat,
+      spec.labelKo,
+      spec.group,
+      readPobStat(current, spec),
+      readPobStat(reference, spec),
+      spec.unit ?? '',
+      true,
+    ),
+  );
 }
 
 const isNotable = (node: Pob2TreeNode | undefined): node is Pob2TreeNode =>
   node !== undefined && (node.kind === 'notable' || node.kind === 'keystone' || node.kind === 'ascNotable');
 
-/** How the caller wants passives and skills named. Without it the diff uses the data's own English names and ids. */
 export interface BuildCompareNames {
   node?: (node: Pob2TreeNode) => string;
   skill?: (activeSkillId: string) => string;
@@ -390,6 +476,6 @@ export function compareBuildStructure(
     gear,
     skillsOnlyCurrent: [...curSkills].filter((id) => !refSkills.has(id)).map(skillName),
     skillsOnlyReference: [...refSkills].filter((id) => !curSkills.has(id)).map(skillName),
-    configDiffers: !sameBuildConfig(current.config, reference.config),
+    configDiffers: !sameBuildConfig(current.config, reference.config) || !same(current.pobConfig ?? {}, reference.pobConfig ?? {}),
   };
 }

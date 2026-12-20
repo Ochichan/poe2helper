@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-14T06:15:32.318Z",
+  "fixture": "tests/fixtures/pob2/sorceress-stormweaver-spark-es.xml",
+  "runner": "scripts/roadmap-gear-pob-30.mjs",
+  "engine": "scripts/pob2-run.mjs single VM / itemSwapPower",
+  "syntheticOnly": true,
+  "setCount": 30,
+  "setsByObjective": { "dps": 10, "ehp": 10, "balanced": 10 },
+  "candidatesPerSet": 3,
+  "callCount": 92,
+  "matched": 30,
+  "beatBaseline": 30,
+  "matchRate": 1,
+  "maxLossPct": 0,
+  "medianLossPct": 0,
+  "elapsedMs": 29349.7,
+  "baseline": { "dps": 2354.66, "ehp": 4809.561702316 },
+  "hostLogTail": [
+    "call 89 itemSwapPower 13 ms",
+    "call 90 itemSwapPower 10 ms",
+    "call 91 itemSwapPower 11 ms",
+    "call 92 itemSwapPower 10 ms",
+    "host: boot 3566 ms, log lines 200"
+  ],
+  "matches": [
+    "attack-1:a1-3", "survival-1:s1-3", "balanced-1:b1-3",
+    "attack-2:a2-3", "survival-2:s2-3", "balanced-2:b2-3",
+    "attack-3:a3-3", "survival-3:s3-3", "balanced-3:b3-3",
+    "attack-4:a4-3", "survival-4:s4-3", "balanced-4:b4-3",
+    "attack-5:a5-3", "survival-5:s5-3", "balanced-5:b5-3",
+    "attack-6:a6-3", "survival-6:s6-3", "balanced-6:b6-3",
+    "attack-7:a7-3", "survival-7:s7-3", "balanced-7:b7-3",
+    "attack-8:a8-3", "survival-8:s8-3", "balanced-8:b8-3",
+    "attack-9:a9-3", "survival-9:s9-3", "balanced-9:b9-3",
+    "attack-10:a10-3", "survival-10:s10-3", "balanced-10:b10-3"
+  ]
+}

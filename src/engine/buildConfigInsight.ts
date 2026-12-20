@@ -2,11 +2,7 @@ import type { Pob2BuildState, Pob2GemsData, Pob2SocketablesData, Pob2TreeData } 
 import { resolveBuildConfig } from './buildConfigEngine';
 import { calculatePob2Build } from './pob2Engine';
 
-/**
- * The custom lines that change no number of this build: a line the calculator cannot read, a line
- * for another kind of skill, or a line whose condition is off. Each line costs one full
- * calculation, so call this only where the result is shown.
- */
+/** Returns custom mod lines that have no effect on calc output (O(N) calcs). */
 export function findCustomLinesWithoutEffect(
   tree: Pob2TreeData,
   gems: Pob2GemsData,

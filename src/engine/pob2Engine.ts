@@ -1,3 +1,7 @@
+import { isEmptyGearSlot } from './pobItemText';
+import { isPassiveNodeAvailableForVariants } from './passiveVariantBranches';
+import { gemLevelWithCorruption } from './gemLevel';
+import { activeGearSet, gearInWeaponSet, type ActiveGearSet } from './activeGear';
 import type {
   EquippedGearSlot,
   GearSlotId,
@@ -32,7 +36,9 @@ import {
   resolveBuildConfig,
   type CompiledConditionMask,
 } from './buildConfigEngine';
+import { skillAvailableInSet, skillWeaponCompatible } from './weaponSetScenario';
 import { isCompleteBuildState } from './buildStateGuard';
+export { getSocketableModsForGearSlot, isSocketableCompatibleWithSlot, isSocketableLimitCompatible } from './pob2Socketables';
 
 const MAX_SAFE = 1_000_000;
 const safeFinite = (v: number, fb = 0) => (Number.isFinite(v) ? v : fb);
@@ -47,18 +53,15 @@ export type CalcSourceCategory =
   | 'base' | 'quest' | 'tree' | 'ascendancy' | 'anoint' | 'jewel'
   | 'gearBase' | 'gearMod' | 'rune' | 'flask' | 'charm' | 'support' | 'custom' | 'derived';
 
-/** Resolves the effective gear map for the currently active weapon set (I or II). */
 export function resolveEffectiveGear(state: Pob2BuildState): Record<GearSlotId, EquippedGearSlot> {
-  return state.activeWeaponSet === 2 && state.weaponSet2
-    ? { ...state.gear, weapon: state.weaponSet2.weapon, offhand: state.weaponSet2.offhand }
-    : state.gear;
+  return gearInWeaponSet(state, activeGearSet(state));
 }
 
-/** Resolves the effective allocated passive node IDs including the active weapon set passives. */
 export function resolveEffectiveAllocatedNodeIds(state: Pob2BuildState): string[] {
   const ws = state.weaponSetNodes;
   if (!ws) return state.allocatedNodeIds;
-  const a = state.activeWeaponSet === 2 ? ws.set2 : ws.set1;
+  const set = activeGearSet(state);
+  const a = set === 3 ? ws.set3 : set === 2 ? ws.set2 : ws.set1;
   return !a || a.length === 0 ? state.allocatedNodeIds : [...new Set([...state.allocatedNodeIds, ...a])];
 }
 
@@ -125,13 +128,14 @@ export interface StatAccumulator {
   penPct: number; extraDmgPct: number; flatAddMin: number; flatAddMax: number; skillLevelBonus: number;
 }
 
-// ─── Flat Float64Array Stat Buffer (stride = 40) ──────────────────────────────
 // 0:str 1:dex 2:int 3:incStr 4:incDex 5:incInt 6:flatLife 7:incLife 8:moreLife 9:flatEs 10:incEs
 // 11:flatArm 12:incArm 13:flatEva 14:incEva 15:deflect 16:ward 17:eleRes 18:fireRes 19:maxEle
 // 20:chaosRes 21:maxChaos 22:spirit 23:incSpirit 24:incDmg 25:moreDmg 26:incSpd 27:moreSpd
 // 28:critInc 29:critMore 30:flatCrit 31:critMulti 32:pen 33:extra 34:addMin 35:addMax 36:skillLvl
-// 37:incBlk 38:maxBlk 39:armEle | ops: 40:spdAtk 41:spdCast 42:dmgAtk 43:dmgSpell 44:moreLife 45:moreDmg
-const STRIDE = 40;
+// 37:incBlk 38:maxBlk 39:armEle 40:flatMana 41:incMana 42:incManaRegen 43:flatManaRegen 44:moveSpd
+// 45:coldRes 46:lightningRes 47:allEleRes
+// ops: 50:moreLife 51:moreDmg 52:spdAtk 53:spdCast 54:dmgAtk 55:dmgSpell
+const STRIDE = 48;
 const ACC_KEYS = 'str,dex,int,incStrPct,incDexPct,incIntPct,flatLife,incLifePct,moreLifeMult,flatEs,incEsPct,flatArmour,incArmourPct,flatEvasion,incEvasionPct,deflectPct,runicWard,eleResPct,fireResPct,maxEleResBonus,chaosResPct,maxChaosResBonus,spirit,incSpiritPct,incDmgPct,moreDmgMult,incSpeedPct,moreSpeedMult,critChanceIncPct,critChanceMoreMult,flatCritBonusPct,critMultiPct,penPct,extraDmgPct,flatAddMin,flatAddMax,skillLevelBonus'.split(',') as Array<keyof StatAccumulator>;
 
 export function createEmptyAccumulator(): StatAccumulator {
@@ -195,13 +199,18 @@ const ATTR_RX: ReadonlyArray<[RegExp, RegExp, number]> = [
 const PLAYER_SIMPLE_RX: ReadonlyArray<[RegExp, number, number, number]> = [
   [/([+-]?\d+)\s+to\s+maximum\s+life|최대\s*생명력\s*([+-]?\d+)/i, 6, 1, 100_000],
   [/(-?\d+)%\s+increased\s+maximum\s+life|최대\s*생명력\s*(-?\d+)%\s*증가/i, 7, 0, 10_000],
-  [/(\d+)%\s+more\s+maximum\s+life|최대\s*생명력\s*(\d+)%\s*증폭/i, 44, 2, 500],
+  [/(\d+)%\s+more\s+maximum\s+life|최대\s*생명력\s*(\d+)%\s*증폭/i, 50, 2, 500],
   [/([+-]?\d+)\s+to\s+maximum\s+energy\s+shield|최대\s*에너지\s*보호막\s*([+-]?\d+)/i, 9, 1, 100_000],
   [/([+-]?\d+)\s+to\s+evasion\s+rating/i, 13, 1, 200_000],
   [/\+?(\d+)%\s+(?:chance\s+to\s+deflect|to\s+deflect)|굴절(?:\s*확률)?\s*\+?(\d+)%/i, 15, 0, 1000],
   [/([+-]?\d+)\s+to\s+runic\s+ward|룬\s*수호\s*([+-]?\d+)/i, 16, 0, 100_000],
   [/\+?(\d+)\s+to\s+(?:maximum\s+)?spirit|정신력\s*\+(\d+)/i, 22, 0, 10_000],
   [/(-?\d+)%\s+increased\s+(?:maximum\s+)?spirit|정신력\s*(-?\d+)%\s*증가/i, 23, 1, 10_000],
+  [/([+-]?\d+)\s+to\s+maximum\s+mana|최대\s*마나\s*([+-]?\d+)/i, 40, 1, 100_000],
+  [/(-?\d+)%\s+increased\s+maximum\s+mana|최대\s*마나\s*(-?\d+)%\s*증가/i, 41, 0, 10_000],
+  [/(-?\d+)%\s+increased\s+mana\s+regeneration\s+rate|마나\s*재생\s*속도\s*(-?\d+)%\s*증가/i, 42, 0, 10_000],
+  [/regenerate\s+(\d+(?:\.\d+)?)\s+mana\s+per\s+second|초당\s*마나\s*(\d+(?:\.\d+)?)\s*재생/i, 43, 0, 10_000],
+  [/(-?\d+)%\s+increased\s+movement\s+speed|이동\s*속도\s*(-?\d+)%\s*증가/i, 44, 0, 500],
 ];
 const OFFENSE_SIMPLE_RX: ReadonlyArray<[RegExp, number, number]> = [
   [/\+(\d+)\s+to\s+level\s+of\s+(?:all\s+)?(?:[\w\s]+\s+)?(?:skills|skill\s+gems|main\s+skill)|(?:모든\s*)?(?:주문|공격|근접|투사체|소환수|주력)?\s*스킬\s*(?:젬\s*)?레벨\s*\+(\d+)/i, 36, 50],
@@ -259,6 +268,8 @@ function compileStatLine(rawLine: string): CompiledLine {
       if ((fl & 1) && isPer) continue;
       if ((m = line.match(rx))) { const v = mNum(m, cap); ops.push(op, (fl & 2) ? 1 + v / 100 : v); }
     }
+    if ((m = line.match(/(\d+)%\s+reduced\s+movement\s+speed|이동\s*속도\s*(\d+)%\s*감소/i))) ops.push(44, -mNum(m, 500));
+    if ((m = line.match(/(\d+)%\s+reduced\s+mana\s+regeneration\s+rate|마나\s*재생\s*속도\s*(\d+)%\s*감소/i))) ops.push(42, -mNum(m, 1000));
     if (!isPer && !lower.includes('applies') && (m = line.match(/([+-]?\d+)\s+to\s+armour/i))) ops.push(11, safeModNum(m[1], 200_000));
     if (!/\bfrom\s+equipped\b/i.test(line)) {
       if ((m = line.match(/(-?\d+)%\s+increased\s+((?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield)(?:(?:\s*,\s*|\s+and\s+)(?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield))*)/i))) {
@@ -275,11 +286,16 @@ function compileStatLine(rawLine: string): CompiledLine {
     if (lower.includes('resistan') || line.includes('저항')) {
       const noMax = !lower.includes('maximum') && !line.includes('최대');
       if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+(?:all\s+)?elemental\s+resistances?/i))) ops.push(19, safeModNum(m[1], 100));
-      else if ((m = line.match(RX_ALL_ELE))) ops.push(17, mNum(m, 1000));
-      else if (noMax && (m = line.match(RX_ONE_ELE))) {
+      else if ((m = line.match(RX_ALL_ELE))) {
+        const val = mNum(m, 1000);
+        ops.push(17, val, 47, val);
+      } else if (noMax && (m = line.match(RX_ONE_ELE))) {
         const val = safeModNum(m[1] ?? m[4], 1000);
         ops.push(17, val / 3);
-        if (m[2]?.toLowerCase() === 'fire' || m[3] === '화염') ops.push(18, val);
+        const el = m[2]?.toLowerCase() ?? m[3];
+        if (el === 'fire' || el === '화염') ops.push(18, val);
+        else if (el === 'cold' || el === '냉기') ops.push(45, val);
+        else if (el === 'lightning' || el === '번개') ops.push(46, val);
       }
       if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+chaos\s+resistance/i))) ops.push(21, safeModNum(m[1], 100));
       else if (noMax && (m = line.match(/([+-]?\d+)%\s+to\s+chaos\s+resistance|카오스\s*저항\s*([+-]?\d+)%/i))) ops.push(20, mNum(m, 1000));
@@ -318,18 +334,18 @@ function compileStatLine(rawLine: string): CompiledLine {
   if (!lower.includes('movement') && !line.includes('이동') && (m = line.match(/(-?\d+)%\s+increased\s+(?:attack\s+and\s+cast|attack|cast|skill)\s+speed|(?:공격\s*및\s*시전|공격|시전)\s*속도\s*(-?\d+)%\s*증가/i))) {
     const isAtk = (lower.includes('attack') && !lower.includes('cast')) || (line.includes('공격') && !line.includes('시전'));
     const isCast = (lower.includes('cast') && !lower.includes('attack')) || (line.includes('시전') && !line.includes('공격'));
-    ops.push(isAtk ? 40 : isCast ? 41 : 26, mNum(m, 10_000));
+    ops.push(isAtk ? 52 : isCast ? 53 : 26, mNum(m, 10_000));
   }
   if (!isPer && !lower.includes('taken') && !lower.includes('critical damage') && !line.includes('치명타 피해') && !lower.includes('ailment')) {
     if ((m = line.match(/(-?\d+)%\s+increased\s+(?:(?:spell|attack|elemental|physical|lightning|cold|fire|chaos|minion|area|projectile|melee|bow|crossbow|quarterstaff|spear|dagger|trap|critical)\s+)*damage|(?:물리|원소|주문|공격|소환수|카오스|화염|냉기|번개|범위|투사체|모든)?\s*피해\s*(-?\d+)%\s*증가/i))) {
       const isSp = (lower.includes('spell damage') && !lower.includes('attack')) || (line.includes('주문 피해') && !line.includes('공격'));
       const isAt = (lower.includes('attack damage') && !lower.includes('spell')) || (line.includes('공격 피해') && !line.includes('주문'));
-      ops.push(isAt ? 42 : isSp ? 43 : 24, mNum(m, 50_000));
+      ops.push(isAt ? 54 : isSp ? 55 : 24, mNum(m, 50_000));
     }
   }
   if (!lower.includes('taken') && !lower.includes('stun') && !lower.includes('ailment')) {
-    if ((m = line.match(/(\d+)%\s+more\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(45, 1 + v / 100); }
-    if ((m = line.match(/(\d+)%\s+less\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(45, Math.max(0.25, 1 - v / 100)); }
+    if ((m = line.match(/(\d+)%\s+more\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(51, 1 + v / 100); }
+    if ((m = line.match(/(\d+)%\s+less\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(51, Math.max(0.25, 1 - v / 100)); }
   }
 
   const res: CompiledLine = { raw: rawLine, subj, cond, ops, pEnd, dOps, dTier };
@@ -353,7 +369,7 @@ function applyLineToBuf(
   const ops = cl.ops, pEnd = cl.pEnd;
   for (let i = 0; i < pEnd; i += 2) {
     const op = ops[i], v = ops[i + 1];
-    if (op === 44) { if (multOut) multOut[0] = clampMult(multOut[0] * v); else buf[off + 8] = clampMult(buf[off + 8] * v); }
+    if (op === 50) { if (multOut) multOut[0] = clampMult(multOut[0] * v); else buf[off + 8] = clampMult(buf[off + 8] * v); }
     else buf[off + op] += v * scale;
   }
   if (pEnd < ops.length && allowOff(cl.subj, isMin, isTot)) {
@@ -361,11 +377,11 @@ function applyLineToBuf(
       const op = ops[i], v = ops[i + 1];
       if (op < 36) { if (op !== 28 || !skipCrit) buf[off + op] += v * scale; }
       else if (op === 36) buf[off + 36] += v;
-      else if (op === 40) { if (isAtk !== false) buf[off + 26] += v * scale; }
-      else if (op === 41) { if (isAtk !== true) buf[off + 26] += v * scale; }
-      else if (op === 42) { if (isAtk !== false) buf[off + 24] += v * scale; }
-      else if (op === 43) { if (isAtk !== true) buf[off + 24] += v * scale; }
-      else if (op === 45) { if (multOut) multOut[1] = clampMult(multOut[1] * v); else buf[off + 25] = clampMult(buf[off + 25] * v); }
+      else if (op === 52) { if (isAtk !== false) buf[off + 26] += v * scale; }
+      else if (op === 53) { if (isAtk !== true) buf[off + 26] += v * scale; }
+      else if (op === 54) { if (isAtk !== false) buf[off + 24] += v * scale; }
+      else if (op === 55) { if (isAtk !== true) buf[off + 24] += v * scale; }
+      else if (op === 51) { if (multOut) multOut[1] = clampMult(multOut[1] * v); else buf[off + 25] = clampMult(buf[off + 25] * v); }
     }
   }
 }
@@ -405,7 +421,6 @@ export function applyStatLine(
   }
 }
 
-// ─── Cold Trace Helpers (kept outside executePob2Build for small hot bytecode) ─
 const TRACE_SLOTS: ReadonlyArray<[number, keyof Pob2CalcTrace['sources']]> = [
   [0, 'str'], [3, 'incStr'], [1, 'dex'], [4, 'incDex'], [2, 'int'], [5, 'incInt'], [6, 'flatLife'], [7, 'incLife'],
   [9, 'flatEs'], [10, 'incEs'], [11, 'flatArmour'], [12, 'incArmour'], [13, 'flatEvasion'], [14, 'incEvasion'],
@@ -534,9 +549,11 @@ function emitOffenseTrace(
     if (g.incSpeedPct) sIS.push({ ...meta, value: g.incSpeedPct });
     if (g.moreSpeedPct) sMS.push({ ...meta, value: cs.mSpd });
   }
+  const corruptionBonus = gemLevelWithCorruption(setup) - setup.gemLevel;
+  addSrc(trace, 'skillLevel', 'base', setup.nameKo, '타락으로 인한 젬 레벨', corruptionBonus);
   trace.offense = {
     skillId: sk.id, skillNameKo: sk.nameKo, isAttack: sk.isAttack, unarmedQuarterstaff: unarmed,
-    baseGemLevel: setup.gemLevel, skillLevelBonus: buf[36], effectiveGemLevel: SB_OUT[0],
+    baseGemLevel: setup.gemLevel, skillLevelBonus: buf[36] + corruptionBonus, effectiveGemLevel: SB_OUT[0],
     quality: setup.quality, qualityIncPct: SB_OUT[1], rawBaseAvg: SB_OUT[2],
     flatAddMin: buf[34], flatAddMax: buf[35], rawIncDmgPct: rawInc,
     totalIncDmgPct: totInc, totalMoreMult: totMore, totalExtraDmgPct: totExt,
@@ -567,7 +584,6 @@ function finalizeTrace(trace: Pob2CalcTrace, buf: Float64Array, shield: boolean)
   });
 }
 
-// ─── WeakMap Compiled Dataset Indexes ─────────────────────────────────────────
 interface TreeIdx {
   n: number; id2i: Map<string, number>; i2id: string[]; nodes: Pob2TreeNode[];
   kind: Uint8Array; asc: Uint8Array; ascN: (string | undefined)[];
@@ -631,22 +647,21 @@ function nodeLines(ti: TreeIdx, u: number): CompiledLine[] {
 
 interface CSup { g: Pob2SupportGem; idx: number; mDmg: number; mSpd: number; cMore: number; mana: number; fl: number; }
 interface CAct { sk: Pob2ActiveSkill; min: boolean; tot: boolean; totTag: boolean; wcTag: boolean; }
-interface GemsIdx { actMap: Map<string, CAct>; firstAct: CAct | null; supMap: Map<string, CSup>; topNext: CSup[]; anyPos: CSup[]; topBySk: Map<string, CSup[]>; }
+interface GemsIdx { actMap: Map<string, CAct>; supMap: Map<string, CSup>; topNext: CSup[]; anyPos: CSup[]; topBySk: Map<string, CSup[]>; }
 const gemsIdxCache = new WeakMap<Pob2GemsData, GemsIdx>();
 function getGemsIdx(data: Pob2GemsData): GemsIdx {
   const hit = gemsIdxCache.get(data);
   if (hit) return hit;
   const actMap = new Map<string, CAct>();
-  let firstAct: CAct | null = null;
   for (let i = 0; i < data.activeSkills.length; i++) {
     const sk = data.activeSkills[i], low = sk.tags.map((t) => t.toLowerCase());
     const ca: CAct = { sk, min: sk.tags.includes('minion'), tot: sk.tags.includes('totem'), totTag: low.includes('totem'), wcTag: low.includes('warcry') };
-    actMap.set(sk.id, ca);
-    if (i === 0) firstAct = ca;
+    if (sk.calculationAvailable !== false) actMap.set(sk.id, ca);
   }
   const supMap = new Map<string, CSup>(), topNext: CSup[] = [], anyPos: CSup[] = [];
   for (let i = 0; i < data.supportGems.length; i++) {
     const g = data.supportGems[i];
+    if (g.calculationAvailable === false) continue;
     const hasTop = g.moreDmgPct > 0 || g.moreSpeedPct > 0 || g.incSpeedPct > 0 || g.critMultiPct > 0 || g.penPct > 0 || g.extraDmgPct > 0;
     const hasPos = hasTop || g.incDmgPct > 0 || g.critChancePct > 0 || g.critChanceMorePct > 0;
     const tags = new Set(g.tags.map((t) => t.toLowerCase())), ts = g.tagString.toLowerCase(), nl = g.name.toLowerCase();
@@ -662,7 +677,7 @@ function getGemsIdx(data: Pob2GemsData): GemsIdx {
     if (hasTop) topNext.push(cs);
     if (hasPos) anyPos.push(cs);
   }
-  const gi: GemsIdx = { actMap, firstAct, supMap, topNext, anyPos, topBySk: new Map() };
+  const gi: GemsIdx = { actMap, supMap, topNext, anyPos, topBySk: new Map() };
   gemsIdxCache.set(data, gi);
   return gi;
 }
@@ -688,7 +703,9 @@ function getSockIdx(data: Pob2SocketablesData): SockIdx {
   }
   for (const item of data.socketables) {
     const slots: Record<string, CompiledLine[]> = {};
-    for (const k in item.slots) slots[k] = item.slots[k].map(compileStatLine);
+    if (item.calculationAvailable !== false) {
+      for (const k in item.slots) slots[k] = item.slots[k].map(compileStatLine);
+    }
     rMap.set(item.id, { item, slots });
   }
   const si: SockIdx = { jMap, rMap };
@@ -696,7 +713,6 @@ function getSockIdx(data: Pob2SocketablesData): SockIdx {
   return si;
 }
 
-// ─── Graph Algorithms (CSR Typed-Array Fast Path) ─────────────────────────────
 export function findShortestPassivePath(
   tree: Pob2TreeData, allocatedIds: Set<string>, targetId: string, classStartId: string, ascStartId: string | null,
 ): string[] {
@@ -784,22 +800,21 @@ export function findAllocatedNodesInRadius(
   return { smallCount, notableCount, nodeIds };
 }
 
-export function getSocketableModsForGearSlot(item: Pob2SocketableItem, slot: EquippedGearSlot): string[] {
-  for (const k of slot.runeSlotKeys) if (item.slots[k]?.length) return item.slots[k];
-  return [];
+function clampedSkillLevel(skill: Pob2ActiveSkill, requestedLevel: number): number {
+  const level = Math.max(1, requestedLevel);
+  const rows = skill.damageMultiplierByLevel;
+  if (rows?.[level] !== undefined) return level;
+  const knownLevels = rows ? Object.keys(rows).map(Number).filter(Number.isFinite) : [];
+  return Math.min(level, knownLevels.length ? Math.max(...knownLevels) : 35);
 }
 
-export function isSocketableCompatibleWithSlot(item: Pob2SocketableItem, slot: EquippedGearSlot): boolean {
-  return slot.runeSlotKeys.some((k) => Boolean(item.slots[k]?.length));
-}
-
-// ─── Unified Offense + Defense Scalar Evaluators (Zero-Alloc Scratch Buffers) ─
 const SB_OUT = new Float64Array(7);
 function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillLinkSetup, lvlB: number, mn: number, mx: number, wpn: EquippedGearSlot, unarmed: boolean, eTakenPct: number): void {
-  const lvl = Math.min(35, Math.max(1, setup.gemLevel + lvlB)), diff = lvl - 20;
+  const lvl = clampedSkillLevel(sk, gemLevelWithCorruption(setup) + lvlB), diff = lvl - 20;
   let rawAvg = 0, spd = 1 / Math.max(0.2, sk.castTime), crit = sk.baseCrit;
   if (sk.isAttack) {
-    const sM = (sk.dmgMultLv20 || 210) * Math.pow(1.06, diff);
+    const verifiedMultiplier = sk.damageMultiplierByLevel?.[String(lvl)];
+    const sM = verifiedMultiplier ?? (sk.dmgMultLv20 || 210) * Math.pow(1.06, diff);
     if (unarmed) { const u = Math.pow(1.08, diff); rawAvg = ((155 * u + mn + 235 * u + mx) / 2) * (sM / 100); spd = 1.4; crit = 5; }
     else { rawAvg = (((wpn.physMin ?? 110) + (wpn.eleMin ?? 45) + mn + (wpn.physMax ?? 210) + (wpn.eleMax ?? 95) + mx) / 2) * (sM / 100); spd = wpn.attacksPerSec ?? 1.45; crit = wpn.weaponCritPct ?? sk.baseCrit; }
   } else {
@@ -808,6 +823,251 @@ function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillL
   }
   out[0] = lvl; out[1] = Math.round(setup.quality); out[2] = rawAvg; out[3] = spd; out[4] = crit;
   out[5] = sk.manaCost * Math.pow(1.05, diff); out[6] = Math.max(0.1, 1 + safeFinite(eTakenPct) / 100);
+}
+
+export function calculationRuntimeInfo(
+  tree: Pob2TreeData,
+  gemsData: Pob2GemsData,
+  socketablesData: Pob2SocketablesData,
+  state: Pob2BuildState,
+): Pob2CalcReport['calculation'] {
+  const setup = state.skills.find((skill) => skill.id === state.activeSkillSetupId) ?? state.skills[0];
+  const skill = setup ? gemsData.activeSkills.find((entry) => entry.id === setup.activeSkillId) : undefined;
+  const provenance = gemsData.calculation;
+  const losses = state.formatDiagnostics?.inputLosses ?? [];
+  if (!provenance) {
+    return {
+      dataVersion: gemsData.version,
+      gameVersion: null,
+      engine: 'ts_fast',
+      confidence: 'estimate',
+      scope: 'whole_character_estimate',
+      context: {
+        classId: state.classId, ascendancyId: state.ascendancyId,
+        activeWeaponSet: activeGearSet(state), variantOverrides: { ...state.variantOverrides },
+      },
+      includesCharacterModifiers: true,
+      verifiedBaseMultiplier: false,
+      verifiedBaseMultiplierPct: null,
+      primaryWeaponBaseHit: null,
+      verifiedAttackSpeedModifierPct: null,
+      verifiedWeaponPhysicalRate: false,
+      weaponPhysicalRateModel: null,
+      weaponPhysicalAverage: null,
+      weaponAttacksPerSecond: null,
+      rawWeaponPhysicalDps: null,
+      verifiedUnlinkedPrimaryPhysicalRate: false,
+      primaryWeaponOriginHit: null,
+      primaryWeaponOriginDps: null,
+      primaryWeaponOriginDpsWithSupports: null,
+      primaryPhysicalHit: null,
+      primaryPhysicalDps: null,
+      primaryPhysicalDpsWithSupports: null,
+      primaryConvertedHit: null,
+      primaryConvertedDps: null,
+      primaryConvertedDamageType: null,
+      appliedVerifiedSupportIds: [],
+      scopedDps: { value: null, scope: 'whole_character_estimate', includesSupports: true, wholeCharacter: true, reason: null },
+      completeDpsAvailable: !losses.length && !state.skills.some(s => s.linkedActiveIndices?.length),
+      limitations: [...losses.map(loss => loss.reason), 'compact PoB2 data estimate; use the embedded PoB2 engine for precise 0.5 verification'],
+    };
+  }
+
+  const limitations = [...provenance.limitations, ...losses.map(loss => loss.reason)];
+  // The verified base hit uses the gem's intrinsic level, including corruption.
+  const gemMultiplier = setup && skill?.damageMultiplierByLevel?.[clampedSkillLevel(skill, gemLevelWithCorruption(setup))];
+  const verifiedBaseMultiplier = skill?.calculationAvailable !== false && Boolean(gemMultiplier) && skill?.isAttack === true;
+  if (!verifiedBaseMultiplier) limitations.push(`active skill ${setup?.activeSkillId ?? '<none>'} is outside verified 1.0 coverage`);
+  const enabledSupportIds = (setup?.supportIds ?? []).slice(0, Math.max(0, (setup?.linkSockets ?? 1) - 1))
+    .filter((_, index) => !(setup?.disabledSupportIndices ?? []).includes(index));
+  if (enabledSupportIds.some((id) => gemsData.supportGems.find((support) => support.id === id)?.calculationAvailable !== true)) {
+    limitations.push('one or more enabled supports are outside verified 1.0 coverage');
+  }
+  if (state.allocatedNodeIds.some((id) => tree.nodes[id] && !['start', 'ascStart'].includes(tree.nodes[id].kind))) limitations.push('allocated passive effects use the partial compact parser');
+  if (Object.values(state.gear).some((item) => item.modLines.length > 0)) limitations.push('item modifier effects use the compact parser');
+  if (Object.values(state.socketedJewels).some(Boolean) || Object.values(state.gear).some((item) => item.socketedIds.length > 0)) limitations.push('jewels and socketables are outside verified 1.0 coverage');
+  if (Object.keys(state.variantOverrides ?? {}).length > 0) limitations.push('selected ascendancy style effects are recorded but not applied to the verified weapon rate');
+  if (tree.version !== provenance.dataVersion || socketablesData.version !== provenance.dataVersion) limitations.push('runtime dataset versions do not match');
+  return {
+    dataVersion: provenance.dataVersion,
+    gameVersion: provenance.gameVersion,
+    engine: 'ts_fast',
+    confidence: verifiedBaseMultiplier && limitations.length === provenance.limitations.length ? 'verified_base' : 'partial',
+    scope: 'verified_base_hit',
+    context: {
+      classId: state.classId, ascendancyId: state.ascendancyId,
+      activeWeaponSet: activeGearSet(state), variantOverrides: { ...state.variantOverrides },
+    },
+    includesCharacterModifiers: false,
+    verifiedBaseMultiplier,
+    verifiedBaseMultiplierPct: verifiedBaseMultiplier ? (gemMultiplier ?? null) : null,
+    primaryWeaponBaseHit: null,
+    verifiedAttackSpeedModifierPct: verifiedBaseMultiplier ? (skill?.attackSpeedModifierPct ?? null) : null,
+    verifiedWeaponPhysicalRate: false,
+    weaponPhysicalRateModel: skill?.weaponPhysicalRateModel ?? null,
+    weaponPhysicalAverage: null,
+    weaponAttacksPerSecond: null,
+    rawWeaponPhysicalDps: null,
+    verifiedUnlinkedPrimaryPhysicalRate: false,
+    primaryWeaponOriginHit: null,
+    primaryWeaponOriginDps: null,
+    primaryWeaponOriginDpsWithSupports: null,
+    primaryPhysicalHit: null,
+    primaryPhysicalDps: null,
+    primaryPhysicalDpsWithSupports: null,
+    primaryConvertedHit: null,
+    primaryConvertedDps: null,
+    primaryConvertedDamageType: null,
+    appliedVerifiedSupportIds: [],
+    scopedDps: { value: null, scope: 'unavailable', includesSupports: false, wholeCharacter: false, reason: 'no safe DPS scope is available' },
+    completeDpsAvailable: false,
+    limitations: [...new Set(limitations)],
+  };
+}
+
+export interface VerifiedWeaponPhysicalRateResult {
+  available: boolean;
+  reason: string | null;
+  model: 'ordinary_primary' | 'cyclone_primary' | 'projectile_primary' | null;
+  weaponPhysicalAverage: number | null;
+  attacksPerSecond: number | null;
+  physicalHit: number | null;
+  physicalDps: number | null;
+  physicalDpsWithSupports: number | null;
+  weaponOriginHit: number | null;
+  weaponOriginDps: number | null;
+  weaponOriginDpsWithSupports: number | null;
+  convertedHit: number | null;
+  convertedDps: number | null;
+  convertedDamageType: 'fire' | 'cold' | 'lightning' | 'chaos' | 'generic' | null;
+  appliedSupportIds: string[];
+}
+
+const rateRound = (value: number): number => Math.round(value * 10_000) / 10_000;
+
+export function calculateVerifiedWeaponPhysicalRate(
+  skill: Pob2ActiveSkill | null | undefined,
+  setup: SkillLinkSetup | null | undefined,
+  weapon: EquippedGearSlot,
+  offhand: EquippedGearSlot,
+  supports: Pob2SupportGem[],
+  coefficientPct: number | null,
+  releaseClasses: Record<string, string> = {},
+): VerifiedWeaponPhysicalRateResult {
+  const unavailable = (reason: string): VerifiedWeaponPhysicalRateResult => ({
+    available: false, reason, model: skill?.weaponPhysicalRateModel ?? null,
+    weaponPhysicalAverage: null, attacksPerSecond: null, physicalHit: null, physicalDps: null,
+    physicalDpsWithSupports: null, weaponOriginHit: null, weaponOriginDps: null,
+    weaponOriginDpsWithSupports: null, convertedHit: null, convertedDps: null,
+    convertedDamageType: null, appliedSupportIds: [],
+  });
+  if (!skill?.weaponPhysicalRateModel || coefficientPct === null) return unavailable('active skill has no independently verified primary weapon-rate model');
+  if (!setup) return unavailable('active skill setup is missing');
+  if (!Number.isFinite(weapon.physMin) || !Number.isFinite(weapon.physMax) || !Number.isFinite(weapon.attacksPerSec)) {
+    return unavailable('complete displayed main-hand physical damage and attacks per second are required');
+  }
+  const physicalAverage = (weapon.physMin! + weapon.physMax!) / 2;
+  const weaponAps = weapon.attacksPerSec!;
+  if (weapon.physMin! < 0 || weapon.physMax! < weapon.physMin! || !(physicalAverage > 0) || !(weaponAps > 0)) {
+    return unavailable('valid displayed main-hand physical damage and attacks per second are required');
+  }
+  const classOf = (item: EquippedGearSlot) => {
+    const key = item.baseType.trim().toLowerCase();
+    return Object.hasOwn(releaseClasses, key) ? releaseClasses[key] : null;
+  };
+  const weaponClass = classOf(weapon);
+  if (!weaponClass) return unavailable('main-hand base is absent from the verified 1.0 weapon catalogue');
+  if (!skill.rateWeaponClasses?.includes(weaponClass)) {
+    return unavailable(`main-hand weapon is not in the skill's verified weapon restrictions (${skill.weaponTypes?.join(', ')})`);
+  }
+  if (skill.rateRequiresBothHands && !weaponClass.startsWith('Two Hand ')) {
+    return unavailable('skill requires both hands; a one-handed main hand needs a supported dual-wield calculation');
+  }
+  if (!isEmptyGearSlot(offhand)) {
+    const offhandClass = classOf(offhand);
+    if (!offhandClass) return unavailable('offhand base is absent from the verified 1.0 equipment catalogue');
+    if (!['TowerShield', 'CrestShield', 'Targe', 'Buckler', 'Shield', 'Focus', 'Quiver'].includes(offhandClass)) {
+      return unavailable('dual-wield hit ordering is outside the verified primary weapon-rate model');
+    }
+    if (weaponClass === 'Bow' && offhandClass !== 'Quiver') {
+      return unavailable('a bow may only be paired with a quiver in the verified primary weapon-rate model');
+    }
+    if (weaponClass !== 'Bow' && offhandClass === 'Quiver') {
+      return unavailable('a quiver requires a bow in the verified primary weapon-rate model');
+    }
+    if (weaponClass.startsWith('Two Hand ') || ['Warstaff', 'Talisman'].includes(weaponClass)) {
+      return unavailable('this offhand combination is outside the verified primary weapon-rate model');
+    }
+  }
+  const enabledIds = setup.supportIds.slice(0, Math.max(0, setup.linkSockets - 1))
+    .filter((_, index) => !(setup.disabledSupportIndices ?? []).includes(index));
+  const linked = enabledIds.map((id) => supports.find((support) => support.id === id));
+  if (linked.some((support) => !support || support.calculationAvailable !== true)) {
+    return unavailable('one or more enabled supports are outside verified 1.0 coverage');
+  }
+  if (linked.some((support) => support!.id !== 'SupportBrutalityPlayer')) {
+    return unavailable('only Brutality I is supported by the verified primary weapon-rate model');
+  }
+  if (enabledIds.filter((id) => id === 'SupportBrutalityPlayer').length > 1) {
+    return unavailable('duplicate Brutality I links are not a supported game configuration');
+  }
+  const brutality = linked.find((support) => support?.id === 'SupportBrutalityPlayer');
+  if (brutality && ((weapon.eleMin ?? 0) > 0 || (weapon.eleMax ?? 0) > 0)) {
+    return unavailable('Brutality I with mixed physical and elemental weapon damage is outside the verified operation-order scope');
+  }
+  if (skill.rateAddedAttackTimeByDistanceMs !== undefined &&
+      (!Number.isFinite(skill.rateAddedAttackTimeByDistanceMs) || skill.rateAddedAttackTimeByDistanceMs < 0)) {
+    return unavailable('verified distance-dependent attack-time field is invalid');
+  }
+  if (skill.rateAddedAttackTimeByDistanceMs !== undefined && skill.rateAddedAttackTimeByDistanceMs > 0) {
+    return unavailable('skill action time varies by travel distance; a verified primary weapon rate requires that distance');
+  }
+  const speedFactor = 1 + (skill.attackSpeedModifierPct ?? 0) / 100;
+  if (!(speedFactor > 0)) return unavailable('verified attack-speed field does not produce a positive action rate');
+  const uncappedAttacksPerSecond = weaponAps * speedFactor;
+  if (skill.rateMinimumUseTimeMs !== undefined &&
+      (!Number.isFinite(skill.rateMinimumUseTimeMs) || !(skill.rateMinimumUseTimeMs > 0))) {
+    return unavailable('verified minimum use time does not produce a positive action rate');
+  }
+  const attacksPerSecond = skill.rateMinimumUseTimeMs !== undefined
+    ? Math.min(uncappedAttacksPerSecond, 1000 / skill.rateMinimumUseTimeMs)
+    : uncappedAttacksPerSecond;
+  const convertedPct = skill.convertedPhysicalPct;
+  if (convertedPct === undefined || !Number.isFinite(convertedPct) || convertedPct < 0 || convertedPct > 100) {
+    return unavailable('skill conversion has no verified release value');
+  }
+  if (brutality && convertedPct > 0) return unavailable('Brutality I with intrinsic skill conversion requires a verified damage-order model');
+  const weaponOriginHit = physicalAverage * coefficientPct / 100;
+  const physicalHit = weaponOriginHit * (1 - convertedPct / 100);
+  const convertedHit = weaponOriginHit - physicalHit;
+  const physicalDps = physicalHit * attacksPerSecond;
+  const weaponOriginDps = weaponOriginHit * attacksPerSecond;
+  const convertedDps = convertedHit * attacksPerSecond;
+  const gainPct = brutality?.verifiedEffects?.gainAllAsPhysicalPct ?? 0;
+  if (brutality && (gainPct !== 25 || brutality.verifiedEffects?.elementalDamageFinalPct !== -50)) {
+    return unavailable('Brutality I source constants do not match the pinned verified effect');
+  }
+  const convertedDamageType = skill.convertedPhysicalDamageType;
+  const verifiedConvertedDamageType = convertedDamageType === 'fire' || convertedDamageType === 'cold' ||
+    convertedDamageType === 'lightning' || convertedDamageType === 'chaos' || convertedDamageType === 'generic'
+    ? convertedDamageType : 'generic';
+  return {
+    available: true,
+    reason: null,
+    model: skill.weaponPhysicalRateModel,
+    weaponPhysicalAverage: rateRound(physicalAverage),
+    attacksPerSecond: rateRound(attacksPerSecond),
+    physicalHit: rateRound(physicalHit),
+    physicalDps: rateRound(physicalDps),
+    physicalDpsWithSupports: rateRound(physicalDps * (1 + gainPct / 100)),
+    weaponOriginHit: rateRound(weaponOriginHit),
+    weaponOriginDps: rateRound(weaponOriginDps),
+    weaponOriginDpsWithSupports: rateRound(weaponOriginDps * (1 + gainPct / 100)),
+    convertedHit: rateRound(convertedHit),
+    convertedDps: rateRound(convertedDps),
+    convertedDamageType: convertedPct > 0 ? verifiedConvertedDamageType : null,
+    appliedSupportIds: brutality ? [brutality.id] : [],
+  };
 }
 
 function evalDps(sb: Float64Array, rawAvg: number, incD: number, mD: number, incS: number, mS: number, cInc: number, fC: number, cM: number, cMu: number, pen: number, ext: number, eRes: number, noC: boolean): number {
@@ -837,7 +1097,7 @@ function resetDer(): void {
   DR.dblEvaLbl = '투구·장갑·장화 회피 2배'; DR.halfEvaLbl = '갑옷 회피 절반'; DR.focusLbl = '집중구 보너스 감소';
 }
 
-const DEF_OUT = new Float64Array(25);
+const DEF_OUT = new Float64Array(26);
 function evalDefense(buf: Float64Array, off: number, fLife: number, fArm: number, eResRaw: number, d: Float64Array, shield: boolean, inPhys: number): void {
   const hasCI = d[0] !== 0;
   const life = hasCI ? 1 : Math.max(1, Math.round(safeFinite(Math.max(1, fLife) * Math.max(0, 1 + buf[off + 7] / 100) * clampMult(buf[off + 8]), 1)));
@@ -872,6 +1132,8 @@ function evalDefense(buf: Float64Array, off: number, fLife: number, fArm: number
   DEF_OUT[15] = eMit; DEF_OUT[16] = Math.max(1, Math.round(hitP / Math.max(0.05, 1 - eMit))); DEF_OUT[17] = avgM;
   DEF_OUT[18] = rEva; DEF_OUT[19] = avM; DEF_OUT[20] = dM; DEF_OUT[21] = mxBlk; DEF_OUT[22] = efBlk; DEF_OUT[23] = bM;
   DEF_OUT[24] = Math.max(1, Math.round((hitP / Math.max(0.12, 1 - avgM)) * avM * dM * bM));
+  const chaosMit = hasCI ? 1 : Math.max(-0.6, chaos / 100);
+  DEF_OUT[25] = hasCI ? MAX_SAFE : Math.max(1, Math.round(hitP / Math.max(0.05, 1 - chaosMit)));
 }
 
 const FIN_OUT = new Float64Array(7);
@@ -1006,6 +1268,49 @@ interface CoreSnap {
 
 const EXEC_BUF = new Float64Array(STRIDE);
 
+const REQ_RAW_STR_RX = /(?:^|\n)\s*Str:\s*(\d+)/i;
+const REQ_RAW_DEX_RX = /(?:^|\n)\s*Dex:\s*(\d+)/i;
+const REQ_RAW_INT_RX = /(?:^|\n)\s*Int:\s*(\d+)/i;
+const REQ_INLINE_STR_RX = /Requires\b[^\n]*?(\d+)\s+Str\b/i;
+const REQ_INLINE_DEX_RX = /Requires\b[^\n]*?(\d+)\s+Dex\b/i;
+const REQ_INLINE_INT_RX = /Requires\b[^\n]*?(\d+)\s+Int\b/i;
+
+function estimateAttrRequirements(
+  gear: Record<GearSlotId, EquippedGearSlot>,
+  skills: readonly SkillLinkSetup[],
+  gi: GemsIdx,
+  actWs: ActiveGearSet,
+  state: Pob2BuildState,
+): [number, number, number] {
+  let reqStr = 0;
+  let reqDex = 0;
+  let reqInt = 0;
+  for (const skey in gear) {
+    const slot = gear[skey as GearSlotId];
+    if (!slot) continue;
+    if (slot.rawText) {
+      const mS = slot.rawText.match(REQ_RAW_STR_RX) ?? slot.rawText.match(REQ_INLINE_STR_RX);
+      const mD = slot.rawText.match(REQ_RAW_DEX_RX) ?? slot.rawText.match(REQ_INLINE_DEX_RX);
+      const mI = slot.rawText.match(REQ_RAW_INT_RX) ?? slot.rawText.match(REQ_INLINE_INT_RX);
+      if (mS) reqStr = Math.max(reqStr, safeModNum(mS[1], 1000));
+      if (mD) reqDex = Math.max(reqDex, safeModNum(mD[1], 1000));
+      if (mI) reqInt = Math.max(reqInt, safeModNum(mI[1], 1000));
+    }
+  }
+  for (let i = 0; i < skills.length; i++) {
+    const s = skills[i];
+    if (!skillAvailableInSet(s, actWs, state)) continue;
+    const act = gi.actMap.get(s.activeSkillId)?.sk;
+    if (act) {
+      const gReq = Math.max(0, Math.round(8 + Math.max(0, s.gemLevel - 1) * 7.5));
+      if (act.attr === 'str') reqStr = Math.max(reqStr, gReq);
+      else if (act.attr === 'dex') reqDex = Math.max(reqDex, gReq);
+      else if (act.attr === 'int') reqInt = Math.max(reqInt, gReq);
+    }
+  }
+  return [reqStr, reqDex, reqInt];
+}
+
 export function calculatePob2Build(tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData, state: Pob2BuildState): Pob2CalcReport {
   return executePob2Build(tree, gemsData, socketablesData, state, false, false).report;
 }
@@ -1024,7 +1329,14 @@ function executePob2Build(
   let setup: SkillLinkSetup | null = null;
   for (let i = 0; i < state.skills.length; i++) if (state.skills[i].id === state.activeSkillSetupId) { setup = state.skills[i]; break; }
   if (!setup && state.skills.length > 0) setup = state.skills[0];
-  const cAct = (setup ? gi.actMap.get(setup.activeSkillId) : undefined) ?? gi.firstAct;
+  const actWs = activeGearSet(state);
+  if (setup && !skillAvailableInSet(setup, actWs, state)) setup = null;
+  let cAct = setup ? (gi.actMap.get(setup.activeSkillId) ?? null) : null;
+  if (setup && (state.activeWeaponSet || state.weaponSet2 || setup.weaponSet) &&
+      !skillWeaponCompatible(state, actWs, cAct?.sk.weaponTypes, gemsData.weaponTypesByBase)) {
+    setup = null;
+    cAct = null;
+  }
   const sk = cAct?.sk ?? null, isAtk = sk ? sk.isAttack : false, isMin = cAct ? cAct.min : false, isTot = cAct ? cAct.tot : false;
 
   const cfg = state.config === undefined ? (collectTrace ? resolveBuildConfig(undefined) : DEFAULT_BUILD_CONFIG) : resolveBuildConfig(state.config);
@@ -1042,20 +1354,27 @@ function executePob2Build(
   buf[6] = lvlLife + cfg.quest.life; buf[22] = cfg.quest.spirit;
   buf[17] = penPct + cfg.quest.fireResPct / 3 + cfg.quest.coldResPct / 3 + cfg.quest.lightningResPct / 3;
   buf[18] = cfg.quest.fireResPct;
+  buf[45] = cfg.quest.coldResPct;
+  buf[46] = cfg.quest.lightningResPct;
+  buf[47] = penPct;
   if (trace) emitInitTrace(trace, cls, state, cfg, bStr, bDex, bInt, lvlLife, penPct);
 
-  const gear = resolveEffectiveGear(state), actWs: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
+  const gear = resolveEffectiveGear(state);
+  const scopedNodes = actWs === 3
+    ? state.weaponSetNodes?.set3
+    : actWs === 2
+      ? state.weaponSetNodes?.set2
+      : state.weaponSetNodes?.set1;
   const aEp = ++ti.aEp, aSeen = ti.aSeen;
-  const nArr = capture ? new Int32Array(state.allocatedNodeIds.length + (state.weaponSetNodes ? 48 : 0) + (extraPath?.length ?? 0)) : ti.tmpNodes;
+  const nArr = capture ? new Int32Array(state.allocatedNodeIds.length + (scopedNodes?.length ?? 0) + (extraPath?.length ?? 0)) : ti.tmpNodes;
   let nLen = 0;
   for (let i = 0; i < state.allocatedNodeIds.length; i++) {
     const u = ti.id2i.get(state.allocatedNodeIds[i]);
     if (u !== undefined && aSeen[u] !== aEp) { aSeen[u] = aEp; nArr[nLen++] = u; }
   }
-  if (state.weaponSetNodes) {
-    const ws = actWs === 2 ? state.weaponSetNodes.set2 : state.weaponSetNodes.set1;
-    if (ws) for (let i = 0; i < ws.length; i++) {
-      const u = ti.id2i.get(ws[i]);
+  if (scopedNodes) {
+    for (let i = 0; i < scopedNodes.length; i++) {
+      const u = ti.id2i.get(scopedNodes[i]);
       if (u !== undefined && aSeen[u] !== aEp) { aSeen[u] = aEp; nArr[nLen++] = u; }
     }
   }
@@ -1063,7 +1382,6 @@ function executePob2Build(
   let anointIdx = -1;
   if (state.anointedNodeId) { const idx = ti.id2i.get(state.anointedNodeId); if (idx !== undefined && aSeen[idx] !== aEp) anointIdx = idx; }
 
-  // 1a. Derived rules pre-pass
   for (let i = 0; i < nLen; i++) {
     const u = nArr[i], lines = nodeLines(ti, u);
     if (ti.dTier[u] === 0 && !trace) continue;
@@ -1091,13 +1409,15 @@ function executePob2Build(
     }
   }
 
-  // 1b. Passive node stats + anoint
   const smMult = 1 + D[16] / 100, skipC = state.rule10ZeroTreeCrit;
   let allocPas = 0, allocAsc = 0;
   for (let i = 0; i < nLen; i++) {
     const u = nArr[i], kc = ti.kind[u], isA = ti.asc[u];
+    // Counts describe allocated nodes in the report. Paid points are calculated by the allocation planner.
     if (kc !== 0 && kc !== 5) { if (isA) allocAsc++; else allocPas++; }
-    const lines = nodeLines(ti, u);
+    const choice = state.attributeNodeChoices?.[ti.nodes[u].id];
+    const attr = choice && ti.nodes[u].stats.includes('+5 to any Attribute') ? choice : undefined;
+    const lines = attr ? [compileStatLine('+5 to ' + ({ str: 'Strength', dex: 'Dexterity', int: 'Intelligence' }[attr]))] : nodeLines(ti, u);
     if (lines.length === 0) continue;
     if (kc === 1 && isA === 0 && smMult !== 1) {
       condSkipped += applyScaledNodeLines(lines, buf, 0, smMult, skipC, isAtk, isMin, isTot, cMask);
@@ -1127,7 +1447,6 @@ function executePob2Build(
     }
   }
 
-  // 2. Socketed Jewels & Time-Lost Radius
   let sockJewels = 0, radAmp = 0;
   let radJewels: CoreSnap['radJewels'] = null;
   for (const sockId in state.socketedJewels) {
@@ -1169,7 +1488,6 @@ function executePob2Build(
     }
   }
 
-  // 3. Gear + Runes + Flasks + Charms + Custom
   let sockRunes = 0;
   for (const skey in gear) {
     const slot = gear[skey as GearSlotId], det = trace ? (slot.nameKo ? `${slot.slotKo} · ${slot.nameKo}` : slot.slotKo) : '';
@@ -1195,7 +1513,6 @@ function executePob2Build(
   if (state.charms) for (let i = 0, lim = Math.min(state.charms.length, state.patchMode === '1.0' ? 6 : 3); i < lim; i++) if (state.charms[i].enabled) for (const l of state.charms[i].modLines) condSkipped += applyNonTree(compileStatLine(l), true, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'charm', '호신부', state.charms[i].nameKo);
   if (cCustom) for (let i = 0; i < cCustom.length; i++) condSkipped += applyNonTree(cCustom[i], false, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'custom', '사용자 지정', cCustom[i].raw);
 
-  // Gear-fixed derived math
   const dDblEva = D[3] ? (gear.helmet?.evasion ?? 0) + (gear.gloves?.evasion ?? 0) + (gear.boots?.evasion ?? 0) : 0;
   const dHalfEva = D[4] && gear.body_armour?.evasion ? -Math.round(gear.body_armour.evasion * 0.5) : 0;
   const dFocus = D[12] < 1 && gear.offhand?.energyShield && gear.offhand.runeSlotKeys.includes('focus') ? -Math.round(gear.offhand.energyShield * (1 - D[12])) : 0;
@@ -1210,9 +1527,15 @@ function executePob2Build(
     if (D[5] > 0 && D[6] > 0) { hpCritB = Math.floor(hpEs / D[6]) * D[5]; buf[30] += hpCritB; }
     if (D[7] > 0 && D[8] > 0) { hpSpdM = 1 + (Math.floor(hpEva / D[8]) * D[7]) / 100; buf[27] *= hpSpdM; }
   }
-  const shield = (offh.runeSlotKeys.includes('shield') || offh.runeSlotKeys.includes('buckler')) && Boolean((offh.armour ?? 0) > 0 || (offh.evasion ?? 0) > 0 || (offh.energyShield ?? 0) > 0);
+  const defensiveOffhand = Boolean((offh.armour ?? 0) > 0 || (offh.evasion ?? 0) > 0 || (offh.energyShield ?? 0) > 0);
+  // The 0.5 calculator historically received the broad default offhand keys when creating or
+  // importing a Focus, which enabled its estimated block multiplier. Keep that frozen model
+  // stable even though release socket matching now uses precise item classes.
+  const shield = defensiveOffhand && ((tree.version === '0_5' && (offh.itemClass === 'Focus' || state.treeVersion === '0_1'))
+    || offh.runeSlotKeys.includes('shield')
+    || offh.runeSlotKeys.includes('buckler')
+    || ['Shield', 'TowerShield', 'CrestShield', 'Targe', 'Buckler'].includes(offh.itemClass ?? ''));
 
-  // Active supports
   const actSups: CSup[] = [];
   resetSupV(SUP_V);
   let sNoCrit = false;
@@ -1242,14 +1565,14 @@ function executePob2Build(
   buf[6] = FIN_OUT[0]; buf[11] = FIN_OUT[1]; buf[17] = FIN_OUT[2]; buf[24] = FIN_OUT[3];
   buf[0] = FIN_OUT[4]; buf[1] = FIN_OUT[5]; buf[2] = FIN_OUT[6];
 
-  // 4. Offense, Link Progression & Top 5 Next Supports
-  let effGemLvl = 20, effDps = 0, avgHit = 0, aps = 1, effCritCh = 0, effCritM = 200;
+  let effGemLvl = 20, effDps = 0, avgHit = 0, aps = 1, baseSkillSpeed = 1, effCritCh = 0, effCritM = 200;
   let totMore = 1, totInc = buf[24], totPen = buf[32], totExt = buf[33], manaCast = 0;
   const linkProgression: LinkExpansionStep[] = [], topNextSupports: SupportRecommendation[] = [];
 
   if (sk && setup) {
     calcSkillBaseInto(SB_OUT, sk, setup, buf[36], buf[34], buf[35], wpn, unarmed, cfg.enemyDamageTakenIncPct);
     effGemLvl = SB_OUT[0];
+    baseSkillSpeed = Math.round(Math.max(0.2, safeFinite(SB_OUT[3], 1)) * 100) / 100;
     const rawInc = safeFinite(buf[24] + SUP_V[1] + SB_OUT[1]), rTotInc = Math.max(0, rawInc), rTotMore = clampMult(buf[25] * SUP_V[0]);
     const rTotExt = Math.max(0, safeFinite(buf[33] + SUP_V[8])), rTotPen = safeFinite(buf[32] + SUP_V[7]);
     const effERes = Math.max(-50, Math.min(75, safeFinite(state.enemyResPct) - rTotPen)), resMult = Math.max(0.25, 1 - effERes / 100);
@@ -1262,10 +1585,18 @@ function executePob2Build(
     effCritCh = Math.round(rCritCh * 10) / 10; effCritM = Math.round(rCritM);
     totMore = Math.round(rTotMore * 100) / 100; totInc = Math.round(rTotInc); totPen = Math.round(rTotPen); totExt = Math.round(rTotExt);
     manaCast = Math.max(0, Math.round(safeFinite(SB_OUT[5] * SUP_V[9])));
+    if (gemsData.calculation) {
+      // Versioned 1.0 outputs live only in report.calculation. Never leak the legacy compact
+      // character estimate into fields consumers historically treat as whole-skill DPS.
+      effDps = 0;
+      avgHit = 0;
+      aps = 0;
+      manaCast = 0;
+    }
 
     if (trace) emitOffenseTrace(trace, sk, setup, actSups, buf, unarmed, sNoCrit, state.enemyResPct, cfg.enemyDamageTakenIncPct, rawInc, totInc, totMore, totExt, totPen, effERes, resMult, effCritCh, effCritM, critAvg, aps, avgHit, effDps, manaCast);
 
-    if (!collectTrace && !skipExtras) {
+    if (!collectTrace && !skipExtras && !gemsData.calculation) {
       resetSupV(PROG_V);
       let pNC = false, pCnt = 0, prevD = 0;
       const dis = setup.disabledSupportIndices, seenIds: string[] = [];
@@ -1311,12 +1642,11 @@ function executePob2Build(
     }
   }
 
-  // 5. Spirit Reservation
   let resSpirit = 0;
   if (!skipExtras) {
     for (let i = 0; i < state.skills.length; i++) {
       const s = state.skills[i];
-      if (!s.enabled || (s.weaponSet && s.weaponSet !== 'both' && s.weaponSet !== actWs)) continue;
+      if (!skillAvailableInSet(s, actWs, state)) continue;
       const act = gi.actMap.get(s.activeSkillId)?.sk;
       if (!act || act.spiritCost <= 0) continue;
       const bSp = Math.max(0, act.isBuff ? Math.round(act.spiritCost * D[17]) : act.spiritCost);
@@ -1335,24 +1665,135 @@ function executePob2Build(
     }
   }
 
-  // 6. Defenses & EHP
   evalDefense(buf, 0, buf[6], buf[11], buf[17], D, shield, cfg.enemyHitDamage);
   const d = DEF_OUT;
   const survivalGrade: '안정' | '주의' | '위험' = d[10] < 70 || d[12] < 2800 || d[24] < 14000 ? '위험' : d[10] < 75 || d[11] < 20 || d[24] < 22000 ? '주의' : '안정';
   const totalSpirit = Math.max(0, Math.round(safeFinite(Math.max(0, buf[22]) * Math.max(0, 1 + buf[23] / 100))));
+  const totalStr = Math.round(buf[0]), totalDex = Math.round(buf[1]), totalInt = Math.round(buf[2]);
+  const baseMana = 34 + state.level * 4 + totalInt * 2;
+  const estManaPool = Math.max(1, Math.round(safeFinite((baseMana + buf[40]) * Math.max(0.1, 1 + buf[41] / 100), baseMana)));
+  const estManaRegenPerSec = Math.round(safeFinite((estManaPool * 0.04) * Math.max(0, 1 + buf[42] / 100) + Math.max(0, buf[43])) * 10) / 10;
+  const manaPerSecVal = Math.round(manaCast * aps);
+  const netManaPerSec = Math.round((estManaRegenPerSec - manaPerSecVal) * 10) / 10;
+  const effectiveMoveSpeedMod = Math.round(Math.max(0.3, Math.min(3.0, 1 + safeFinite(buf[44]) / 100)) * 100) / 100;
+  const [reqStr, reqDex, reqInt] = skipExtras ? [0, 0, 0] : estimateAttrRequirements(gear, state.skills, gi, actWs, state);
   if (trace) finalizeTrace(trace, buf, shield);
 
+  const fireResShare = D[11] > 0 ? buf[18] * (D[11] / 100) : 0;
+  const fireResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[18])));
+  const coldResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[45] + fireResShare)));
+  const lightningResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[46] + fireResShare)));
+
+  const calculation = calculationRuntimeInfo(tree, gemsData, socketablesData, state);
+  const hasCompleteDisplayedPhysicalWeapon = Number.isFinite(wpn.physMin)
+    && Number.isFinite(wpn.physMax)
+    && Number.isFinite(wpn.attacksPerSec)
+    && wpn.physMin! >= 0
+    && wpn.physMax! >= wpn.physMin!;
+  const displayedPhysicalAverage = hasCompleteDisplayedPhysicalWeapon ? (wpn.physMin! + wpn.physMax!) / 2 : 0;
+  const displayedWeaponAps = hasCompleteDisplayedPhysicalWeapon ? wpn.attacksPerSec! : 0;
+  if (displayedPhysicalAverage > 0 && displayedWeaponAps > 0) {
+    calculation.rawWeaponPhysicalDps = rateRound(displayedPhysicalAverage * displayedWeaponAps);
+  }
+  if (calculation.completeDpsAvailable) {
+    calculation.scopedDps = {
+      value: effDps,
+      scope: 'whole_character_estimate',
+      includesSupports: true,
+      wholeCharacter: true,
+      reason: null,
+    };
+  } else if (calculation.rawWeaponPhysicalDps !== null) {
+    calculation.scopedDps = {
+      value: calculation.rawWeaponPhysicalDps,
+      scope: 'raw_weapon_physical_dps',
+      includesSupports: false,
+      wholeCharacter: false,
+      reason: 'no verified skill-rate result is available; this is weapon-only physical DPS',
+    };
+  }
+  if (calculation.verifiedBaseMultiplierPct !== null) {
+    calculation.primaryWeaponBaseHit = Math.round(displayedPhysicalAverage * calculation.verifiedBaseMultiplierPct) / 100;
+    const unlinkedSetup = setup ? {
+      ...setup,
+      supportIds: [],
+      disabledSupportIndices: [],
+    } : setup;
+    const unlinkedRate = calculateVerifiedWeaponPhysicalRate(
+      sk, unlinkedSetup, wpn, offh, gemsData.supportGems, calculation.verifiedBaseMultiplierPct, gemsData.releaseWeaponClasses,
+    );
+    if (unlinkedRate.available) {
+      calculation.verifiedUnlinkedPrimaryPhysicalRate = true;
+      calculation.weaponPhysicalRateModel = unlinkedRate.model;
+      calculation.weaponPhysicalAverage = unlinkedRate.weaponPhysicalAverage;
+      calculation.weaponAttacksPerSecond = unlinkedRate.attacksPerSecond;
+      calculation.primaryWeaponOriginHit = unlinkedRate.weaponOriginHit;
+      calculation.primaryWeaponOriginDps = unlinkedRate.weaponOriginDps;
+      calculation.primaryPhysicalHit = unlinkedRate.physicalHit;
+      calculation.primaryPhysicalDps = unlinkedRate.physicalDps;
+      calculation.primaryConvertedHit = unlinkedRate.convertedHit;
+      calculation.primaryConvertedDps = unlinkedRate.convertedDps;
+      calculation.primaryConvertedDamageType = unlinkedRate.convertedDamageType;
+      calculation.scopedDps = {
+        value: unlinkedRate.weaponOriginDps,
+        scope: unlinkedRate.convertedDps ? 'verified_unlinked_primary_weapon_origin_rate' : 'verified_unlinked_primary_physical_rate',
+        includesSupports: false,
+        wholeCharacter: false,
+        reason: null,
+      };
+    } else if (unlinkedRate.reason) {
+      calculation.limitations = [...new Set([...calculation.limitations, unlinkedRate.reason])];
+      if (calculation.scopedDps.scope === 'raw_weapon_physical_dps') calculation.scopedDps.reason = unlinkedRate.reason;
+    }
+    const linkedRate = calculateVerifiedWeaponPhysicalRate(
+      sk, setup, wpn, offh, gemsData.supportGems, calculation.verifiedBaseMultiplierPct, gemsData.releaseWeaponClasses,
+    );
+    if (linkedRate.available) {
+      calculation.confidence = 'verified_rate';
+      calculation.scope = linkedRate.convertedDps ? 'verified_primary_weapon_origin_rate' : 'verified_primary_weapon_physical_rate';
+      calculation.verifiedWeaponPhysicalRate = true;
+      calculation.weaponPhysicalRateModel = linkedRate.model;
+      calculation.weaponPhysicalAverage = linkedRate.weaponPhysicalAverage;
+      calculation.weaponAttacksPerSecond = linkedRate.attacksPerSecond;
+      calculation.primaryWeaponOriginHit = linkedRate.weaponOriginHit;
+      calculation.primaryWeaponOriginDps = linkedRate.weaponOriginDps;
+      calculation.primaryWeaponOriginDpsWithSupports = linkedRate.weaponOriginDpsWithSupports;
+      calculation.primaryPhysicalHit = linkedRate.physicalHit;
+      calculation.primaryPhysicalDps = linkedRate.physicalDps;
+      calculation.primaryPhysicalDpsWithSupports = linkedRate.physicalDpsWithSupports;
+      calculation.primaryConvertedHit = linkedRate.convertedHit;
+      calculation.primaryConvertedDps = linkedRate.convertedDps;
+      calculation.primaryConvertedDamageType = linkedRate.convertedDamageType;
+      calculation.appliedVerifiedSupportIds = linkedRate.appliedSupportIds;
+      calculation.scopedDps = {
+        value: linkedRate.weaponOriginDpsWithSupports,
+        scope: linkedRate.convertedDps ? 'verified_linked_primary_weapon_origin_rate' : 'verified_linked_primary_physical_rate',
+        includesSupports: linkedRate.appliedSupportIds.length > 0,
+        wholeCharacter: false,
+        reason: null,
+      };
+    } else if (calculation.weaponPhysicalRateModel && linkedRate.reason) {
+      calculation.limitations = [...new Set([...calculation.limitations, linkedRate.reason])];
+      if (calculation.scopedDps.scope === 'verified_unlinked_primary_physical_rate' ||
+          calculation.scopedDps.scope === 'verified_unlinked_primary_weapon_origin_rate') {
+        calculation.scopedDps.reason = linkedRate.reason;
+      }
+    }
+  }
   return {
     trace,
     report: {
+      calculation,
       activeSkill: sk, activeSetup: setup, effectiveGemLevel: effGemLvl, effectiveDps: effDps,
-      avgHit, actionsPerSec: aps, effectiveCritChancePct: effCritCh, effectiveCritMultiPct: effCritM,
+      avgHit, actionsPerSec: aps, baseSkillSpeed, effectiveCritChancePct: effCritCh, effectiveCritMultiPct: effCritM,
       totalMoreMult: totMore, totalIncDmgPct: totInc, totalPenPct: totPen, totalExtraDmgPct: totExt,
-      manaCostPerCast: manaCast, manaPerSec: Math.round(manaCast * aps), linkProgression, topNextSupports,
+      manaCostPerCast: manaCast, manaPerSec: manaPerSecVal, estManaPool, estManaRegenPerSec, netManaPerSec,
+      linkProgression, topNextSupports,
       totalLife: d[0], totalEs: d[1], totalArmour: d[3], totalEvasion: d[4], effectiveDeflectPct: d[8],
-      totalRunicWard: d[5], eleResPct: d[10], maxEleResPct: d[9], chaosResPct: d[11],
-      physMitigationPct: Math.round(d[13] * 1000) / 10, physMaxHit: d[14], eleMaxHit: d[16],
-      overallEhp: d[24], survivalGrade, str: Math.round(buf[0]), dex: Math.round(buf[1]), int: Math.round(buf[2]),
+      totalRunicWard: d[5], eleResPct: d[10], fireResPct, coldResPct, lightningResPct, maxEleResPct: d[9], chaosResPct: d[11],
+      physMitigationPct: Math.round(d[13] * 1000) / 10, physMaxHit: d[14], eleMaxHit: d[16], chaosMaxHit: d[25],
+      overallEhp: d[24], effectiveMoveSpeedMod, survivalGrade, str: totalStr, dex: totalDex, int: totalInt,
+      reqStr, reqDex, reqInt,
       totalSpirit, reservedSpirit: resSpirit, freeSpirit: totalSpirit - resSpirit,
       allocatedPassiveCount: allocPas, allocatedAscendancyCount: allocAsc,
       socketedJewelCount: sockJewels, socketedRuneCount: sockRunes, radiusAmplifiedNodes: radAmp,
@@ -1361,7 +1802,6 @@ function executePob2Build(
   };
 }
 
-// ─── Full-Tree Incremental Prefix-Delta Heatmap & Uncapped Node Power ─────────
 function runTreeSweep(
   tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData,
   state: Pob2BuildState, metric: 'dps' | 'ehp' | 'life' | 'es', topLimit: number, fullHm: boolean,
@@ -1451,6 +1891,7 @@ function runTreeSweep(
     for (let i = 0; i < c.nLen; i++) {
       const u = c.nIdx[i];
       if ((wantAsc ? ti.ascN[u] === ascName : ti.asc[u] === 0) && seen[u] !== ep) {
+        if (!isPassiveNodeAvailableForVariants(tree, state, ti.i2id[u])) continue;
         seen[u] = ep; par[u] = -1; dist[u] = 0; cpx[u] = 0; sBuf.set(c.buf, u * STRIDE); q[tail++] = u;
       }
     }
@@ -1469,6 +1910,7 @@ function runTreeSweep(
         const nx = ti.aTgt[e];
         if (seen[nx] === ep) continue;
         if (wantAsc ? ti.ascN[nx] !== ascName : ti.asc[nx] !== 0 || (ti.kind[nx] === 0 && nx !== clsStartIdx)) continue;
+        if (!isPassiveNodeAvailableForVariants(tree, state, ti.i2id[nx])) continue;
         seen[nx] = ep; par[nx] = curr; dist[nx] = nd; q[tail++] = nx;
       }
     }
@@ -1518,7 +1960,7 @@ function runTreeSweep(
         metA[mOff] = dG; metA[mOff + 1] = eG; metA[mOff + 2] = lG; metA[mOff + 3] = sG; metA[mOff + 4] = sc;
         if (sc > maxScore) maxScore = sc;
       }
-      if (rankNK && isNK && (metric === 'life' ? lG > 0.2 : metric === 'es' ? sG > 0.2 : metric === 'ehp' ? eG > 0.3 : dG > 0.2 || eG > 0.5)) {
+      if (rankNK && isNK && (metric === 'life' ? lG > 0.2 : metric === 'es' ? sG > 0.2 : metric === 'ehp' ? eG > 0.3 : dG > 0.2)) {
         const nd = ti.nodes[u];
         ranked.push({ nodeId: nd.id, name: localizePoe2NodeNameKo(nd), kind: nd.kind, pathLen: pLen, dpsGainPct: dG, ehpGainPct: eG, dpsPerPoint: dpp, sc });
       }
@@ -1578,7 +2020,6 @@ export function computeFullTreeNodeHeatmap(
   };
 }
 
-// ─── Exact Globally Optimal 567-Support 2L~6L Combination Solver ──────────────
 interface SupClass { v: Float64Array; nc: boolean; gems: CSup[]; cap: number; }
 
 export function computeOptimalSupportLinks(
@@ -1697,9 +2138,9 @@ export function encodePob2BuildCode(state: Pob2BuildState): string {
 
 export function decodePob2BuildCode(code: string): Pob2BuildState | null {
   try {
-    const trimmed = code.trim();
+    const trimmed = code.replace(/^\uFEFF/, '').trim();
     if (!trimmed.startsWith('WLP2:')) return null;
-    const clean = trimmed.slice(5);
+    const clean = trimmed.slice(5).replace(/\s+/g, '');
     if (!clean || clean.length > 2_000_000 || !/^[A-Za-z0-9_-]+={0,2}$/.test(clean) || clean.length % 4 === 1) return null;
     const b64 = clean.replace(/-/g, '+').replace(/_/g, '/');
     const bin = atob(b64 + (b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4))));
@@ -1724,7 +2165,7 @@ export function buildInitialAllocatedNodesForClass(
     if (ti.kind[c] === 4 && ti.aOff[c + 1] > ti.aOff[c] && c !== sIdx) { jIdx = c; break; }
     for (let e = ti.aOff[c], end = ti.aOff[c + 1]; e < end; e++) {
       const nx = ti.aTgt[e];
-      if (seen[nx] !== ep && ti.asc[nx] === 0) { seen[nx] = ep; par[nx] = c; q[t++] = nx; }
+      if (seen[nx] !== ep && ti.asc[nx] === 0 && !ti.nodes[nx].isOnlyImage) { seen[nx] = ep; par[nx] = c; q[t++] = nx; }
     }
   }
   const allocated = new Set<string>([cls.startNodeId]);
@@ -1737,7 +2178,7 @@ export function buildInitialAllocatedNodesForClass(
     if (!nd) continue;
     for (const nx of [...nd.adj].sort((a, b) => (tree.nodes[b]?.kind === 'notable' ? 3 : tree.nodes[b]?.kind === 'small' ? 2 : 1) - (tree.nodes[a]?.kind === 'notable' ? 3 : tree.nodes[a]?.kind === 'small' ? 2 : 1))) {
       const next = tree.nodes[nx];
-      if (vis.has(nx) || !next || next.asc || next.kind === 'keystone') continue;
+      if (vis.has(nx) || !next || next.isOnlyImage || next.asc || next.kind === 'keystone') continue;
       vis.add(nx); allocated.add(nx); eq.push(nx);
       if (allocated.size >= 24) break;
     }
@@ -1748,7 +2189,7 @@ export function buildInitialAllocatedNodesForClass(
     const aq = [asc.startNodeId], avis = new Set([asc.startNodeId]);
     for (let h = 0, added = 0; h < aq.length && added < 4; ) {
       for (const nx of tree.nodes[aq[h++]]?.adj ?? []) {
-        if (avis.has(nx) || tree.nodes[nx]?.asc !== asc.name) continue;
+        if (avis.has(nx) || tree.nodes[nx]?.asc !== asc.name || tree.nodes[nx].isOnlyImage || !isPassiveNodeAvailableForVariants(tree, {}, nx)) continue;
         avis.add(nx); allocated.add(nx); aq.push(nx);
         if (++added >= 4) break;
       }

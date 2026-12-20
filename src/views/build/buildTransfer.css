@@ -1,0 +1,23 @@
+dialog.transfer-dialog[open] {
+  color: var(--text-primary);
+  width: min(510px, 94vw);
+  max-height: 86dvh;
+  overflow: auto;
+  padding: 22px;
+  display: grid;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.transfer-dialog p, .transfer-dialog footer { margin: 0; }
+.transfer-dialog footer { justify-content: flex-end; }
+.transfer-dialog .transfer-summary { display: grid; gap: 5px; }
+.transfer-summary small, .transfer-dialog details summary { color: var(--gold-bright); }
+.transfer-summary strong { font-size: 16px; }
+.transfer-summary span, .transfer-dialog small { color: var(--text-secondary); }
+.transfer-dialog .transfer-audience { border-left: 2px solid var(--gold); padding-left: 12px; }
+.transfer-audience div { margin-block: 6px; color: var(--text-secondary); }
+.transfer-dialog .select { display: block; width: 100%; margin-top: 5px; }
+.transfer-dialog input[type=checkbox] { accent-color: var(--gold); vertical-align: middle; margin-right: 6px; }
+.transfer-dialog textarea { width: 100%; overflow-wrap: anywhere; }

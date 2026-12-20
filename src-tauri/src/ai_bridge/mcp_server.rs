@@ -20,9 +20,7 @@ const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const TOOL_EXEC_TIMEOUT: Duration = Duration::from_secs(25);
 const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 
-/// Single source of truth for the PoE 2 read/compute/proposal/A2UI MCP allowlist,
-/// shared with the standalone `wl mcp-bridge` CLI (`wraeclast_ctl::mcp`).
-use wraeclast_ctl::mcp::is_allowed_mcp_tool;
+use wraeclast_ctl::mcp::is_allowed_chat_tool;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,7 +72,7 @@ impl EphemeralMcpServer {
         let filtered_tools: Arc<Vec<AiToolDef>> = Arc::new(
             tools
                 .into_iter()
-                .filter(|t| is_allowed_mcp_tool(&t.name))
+                .filter(|t| is_allowed_chat_tool(&t.name))
                 .collect(),
         );
         let token = generate_bearer_token()?;
@@ -168,7 +166,7 @@ async fn dispatch_webview_tool(
     tool_name: String,
     arguments: Value,
 ) -> McpToolReplyPayload {
-    if !is_allowed_mcp_tool(&tool_name) {
+    if !is_allowed_chat_tool(&tool_name) {
         return McpToolReplyPayload {
             result_json: json!({
                 "ok": false,
@@ -386,7 +384,6 @@ async fn read_chunked_body(
 ) -> Result<Vec<u8>, (u16, &'static str)> {
     let mut decoded = Vec::new();
     loop {
-        // Ensure we have the chunk-size line terminated by \r\n.
         let line_end = loop {
             if let Some(pos) = raw.windows(2).position(|w| w == b"\r\n") {
                 break pos;
@@ -560,7 +557,6 @@ where
     let method = payload.get("method").and_then(Value::as_str).unwrap_or("");
     let id = payload.get("id").cloned();
 
-    // JSON-RPC notifications have no `id` or start with `notifications/`.
     if method.starts_with("notifications/") || id.is_none() {
         return (202, None);
     }
@@ -593,7 +589,7 @@ where
         "tools/list" => {
             let mcp_tools: Vec<Value> = tools
                 .iter()
-                .filter(|t| is_allowed_mcp_tool(&t.name))
+                .filter(|t| is_allowed_chat_tool(&t.name))
                 .map(|t| {
                     json!({
                         "name": t.name,
@@ -624,7 +620,7 @@ where
                 .unwrap_or_else(|| json!({}));
 
             let advertised = tools.iter().any(|t| t.name == tool_name);
-            if !is_allowed_mcp_tool(&tool_name) || !advertised {
+            if !is_allowed_chat_tool(&tool_name) || !advertised {
                 return (
                     200,
                     Some(json!({
@@ -784,7 +780,6 @@ mod tests {
             String::from_utf8_lossy(&out).into_owned()
         }
 
-        // 1) Wrong bearer token -> 401
         let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
         let r1 = send_raw(
             port,
@@ -796,7 +791,6 @@ mod tests {
         .await;
         assert!(r1.starts_with("HTTP/1.1 401"));
 
-        // 2) Browser Origin header -> 403
         let r2 = send_raw(
             port,
             &format!(
@@ -807,7 +801,6 @@ mod tests {
         .await;
         assert!(r2.starts_with("HTTP/1.1 403"));
 
-        // 3) Valid request -> 200
         let r3 = send_raw(
             port,
             &format!(
@@ -819,7 +812,6 @@ mod tests {
         assert!(r3.starts_with("HTTP/1.1 200"));
         assert!(r3.contains(r#""result":{}"#));
 
-        // 4) Chunked Transfer-Encoding request -> 200
         let chunked_body = format!("{:x}\r\n{}\r\n0\r\n\r\n", body.len(), body);
         let r4 = send_raw(
             port,
@@ -831,7 +823,6 @@ mod tests {
         assert!(r4.starts_with("HTTP/1.1 200"));
         assert!(r4.contains(r#""result":{}"#));
 
-        // 5) Conflicting Transfer-Encoding + Content-Length smuggling attempt -> 400
         let r5 = send_raw(
             port,
             &format!(

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Witch" ascendClassName="Lich" mainSocketGroup="1" buildName="리치 34% 저생명력 영구 박제 · 검은 불꽃 카오스 마도사"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="54447,44871,30346,29695,43736,2254,14666,9642,4748,17973,13769,59636,3242,51184,47307,36302,22290,48821,5501,517,39037,11672,48030,62436,3215,44359,116,47177,39987,18913,12419,56063,8569,8540,45230,28229,50485,46034,10552,18895,12661,57710,53975,33254,55104,19125,8616,36746,40691,25893,51169,46819,3472,56640,10398,61419,49512,15885,42680,11679,7424,36994,27491,4456,34058,31644,8349,56564,42077,31950,58329,61196,13419,630,17548,47555,53697,3041,858,58387,52454,46604,2138,32523,14934,1546,29148,34840,1433,31238,48552,7960,23382,59093,4140,33722,55048,23710,33141,33570,36696,28431,39241,58932,62797,23352"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="보스/주력: 검은 불꽃 화염 폭발 (100% 카오스 · 1.0 노쿨)" includeInFullDPS="false">
+      <Gem nameSpec="Flameblast" skillId="FlameblastPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Supercritical" skillId="SupportIncreasedCriticalDamagePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Casting II" skillId="SupportRapidCastingPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Chaos Mastery" skillId="SupportChaosMasteryPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Considered Casting" skillId="SupportConsideredCastingPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="매핑: 검은 불꽃 살아있는 폭탄 (1.0 개체별 제한)" includeInFullDPS="false">
+      <Gem nameSpec="Living Bomb" skillId="LivingBombPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Magnified Area II" skillId="SupportMagnifiedAreaPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Casting I" skillId="SupportRapidCastingPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Chaos Mastery" skillId="SupportChaosMasteryPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="저주: 절망 (영혼 파열 33% 시체 폭파)" includeInFullDPS="false">
+      <Gem nameSpec="Despair" skillId="DespairPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Heightened Curse" skillId="SupportCurseEffectPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Cursed Ground" skillId="SupportCursedGroundPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 위축의 존재" includeInFullDPS="false">
+      <Gem nameSpec="Withering Presence" skillId="WitheringPresencePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 음산한 연회" includeInFullDPS="false">
+      <Gem nameSpec="Grim Feast" skillId="GrimFeastPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+검은 불꽃 · 카오스 변환 마법봉
+조율 마법봉
+Item Level: 80
+모든 주문 스킬 레벨 +3
+카오스 피해 88% 증가 (Betrayal of Aldur 원소→카오스 변환)
+시전 속도 20% 증가
+치명타 확률 45% 증가
+치명타 피해 보너스 +36%
+    </Item>
+    <Item id="2">
+Rarity: RARE
+고ES · 치명타 집중구
+타살리오 집중구
+Item Level: 80
+Energy Shield: 360
+모든 주문 스킬 레벨 +2
+주문 피해 65% 증가
+치명타 피해 보너스 +30%
+모든 원소 저항 +18%
+    </Item>
+    <Item id="3">
+Rarity: RARE
+저생명력 방어 · 고ES 투구
+에너지 보호막 투구
+Item Level: 80
+Energy Shield: 420
+최대 생명력 +120
+최대 에너지 보호막 +80
+번개 저항 +36%
+카오스 저항 +24%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+ES 관통→공짜 감폭 갑옷 (Stoat Idol)
+에너지 보호막 갑옷
+Item Level: 80
+Energy Shield: 720
+최대 생명력 +180
+화염 저항 +36%
+냉기 저항 +36%
+정신력 +35
+    </Item>
+    <Item id="5">
+Rarity: RARE
+위축 증폭 · 시전 속도 장갑
+에너지 보호막 장갑
+Item Level: 80
+Energy Shield: 220
+최대 생명력 +100
+시전 속도 14% 증가
+치명타 피해 보너스 +26%
+번개 저항 +34%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+저생명력 이속 +10% ES 장화
+에너지 보호막 장화
+Item Level: 80
+Energy Shield: 230
+이동 속도 30% 증가
+최대 생명력 +110
+화염 저항 +36%
+냉기 저항 +36%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+주문 레벨 · 치명타 배율 목걸이
+목걸이
+Item Level: 80
+모든 주문 스킬 레벨 +2
+치명타 피해 보너스 +36%
+최대 생명력 +110
+모든 원소 저항 +16%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+카오스 피해 · 시전 속도 반지
+자수정 반지
+Item Level: 80
+카오스 피해 35% 증가
+시전 속도 12% 증가
+최대 생명력 +80
+화염 저항 +34%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+치명타 · 저항 반지
+사파이어 반지
+Item Level: 80
+치명타 확률 28% 증가
+최대 생명력 +80
+냉기 저항 +34%
+카오스 저항 +22%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+생명력 · ES 허리띠
+크리스탈 허리띠
+Item Level: 80
+Energy Shield: 130
+최대 생명력 +140
+최대 에너지 보호막 +75
+번개 저항 +36%
+지능 +32
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

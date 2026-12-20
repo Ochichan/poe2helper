@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Monk" ascendClassName="Acolyte of Chayula" mainSocketGroup="1" buildName="차율라 맨손 자폭 도플갱어 (CI)"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="44683,10364,55342,17248,53960,49220,21336,62984,30555,4203,42736,60685,2254,14666,9642,8975,61196,56045,62841,53941,17283,19156,11604,17088,61834,24958,41877,64601,16705,34621,535,20677,33463,58593,18314,60239,49356,31286,1599,35173,41811,15343,15775,11598,44516,2113,51741,57821,26034,42805,56838,34324,31765,41886,35095,19359,52245,59538,47976,14446,61403,56349,13701,17871,32672,4031,23046,36290,21227,52971,42379,3463,26885,59775,20782,42361,34473,4328,24165,8908,13711,30562,25557,55668,58002,55575,34520,23738,24647,43691,21746,32701,26598,33366,10944,55193,29517,37695,11813,30456,50469,29479,24825,16460,28992,74,24475,59759"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="주력: 폭풍 연타 (공허의 손바닥)" includeInFullDPS="false">
+      <Gem nameSpec="Tempest Flurry" skillId="TempestFlurryPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Rapid Attacks II" skillId="SupportRapidAttacksPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Close Combat II" skillId="SupportCloseCombatPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Supercritical" skillId="SupportIncreasedCriticalDamagePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Momentum" skillId="SupportMomentumPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Withering Touch" skillId="SupportWitheringTouchPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="분신 1: 부서지는 손바닥 (다음 팩 선돌진 비컨)" includeInFullDPS="false">
+      <Gem nameSpec="Shattering Palm" skillId="ShatteringPalmPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Magnified Area II" skillId="SupportMagnifiedAreaPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Attacks I" skillId="SupportRapidAttacksPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="분신 2: 차율라의 손 (절망 저주 자동화)" includeInFullDPS="false">
+      <Gem nameSpec="Hand of Chayula" skillId="HandOfChayulaPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Chaos Mastery" skillId="SupportChaosMasteryPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Close Combat I" skillId="SupportCloseCombatPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="저주: 절망 (차율라의 손 연계)" includeInFullDPS="false">
+      <Gem nameSpec="Despair" skillId="DespairPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Heightened Curse" skillId="SupportCurseEffectPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="분신/보스: 폭풍의 종" includeInFullDPS="false">
+      <Gem nameSpec="Tempest Bell" skillId="TempestBellPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Heft" skillId="SupportHeftPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 유령 무용 (CI 핵심 생존)" includeInFullDPS="false">
+      <Gem nameSpec="Ghost Dance" skillId="GhostDancePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 위축의 존재 (보스 카오스 +50%)" includeInFullDPS="false">
+      <Gem nameSpec="Withering Presence" skillId="WitheringPresencePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 바람의 무희 (회피 증폭)" includeInFullDPS="false">
+      <Gem nameSpec="Wind Dancer" skillId="WindDancerPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+비움 (공허의 손바닥 맨손)
+무기 없음
+Item Level: 80
+양손 비움 → 공허의 손바닥 키스톤 적용 (분신 육척봉은 수호자단 스킬에 직접 소켓)
+    </Item>
+    <Item id="2">
+Rarity: RARE
+비움 (공허의 손바닥 맨손)
+보조 장비 없음
+Item Level: 80
+    </Item>
+    <Item id="3">
+Rarity: RARE
+순수 ES 투구 (Subterfuge Mask용)
+에너지 보호막 투구
+Item Level: 80
+Energy Shield: 460
+최대 에너지 보호막 +80
+지능 +30
+번개 저항 +24%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+고회피 · ES 하이브리드 갑옷
+회피 · 에너지 보호막 갑옷
+Item Level: 80
+Evasion: 1450
+Energy Shield: 520
+정신력 +45
+화염 저항 +38%
+냉기 저항 +38%
+번개 저항 +36%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+근접 스킬 +2 EV/ES 장갑 (착용 가능)
+회피 · 에너지 보호막 장갑
+Item Level: 80
+Evasion: 420
+Energy Shield: 220
+모든 근접 스킬 레벨 +2
+공격 속도 14% 증가
+치명타 피해 보너스 +28%
+번개 저항 +38%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+이동 속도 EV/ES 장화
+회피 · 에너지 보호막 장화
+Item Level: 80
+Evasion: 440
+Energy Shield: 210
+이동 속도 30% 증가
+화염 저항 +38%
+냉기 저항 +38%
+지능 +28
+    </Item>
+    <Item id="7">
+Rarity: RARE
+근접 스킬 · 정신력 목걸이
+태양 목걸이
+Item Level: 80
+모든 근접 스킬 레벨 +2
+정신력 +25
+치명타 피해 보너스 +34%
+에너지 보호막 24% 증가
+모든 원소 저항 +16%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+물리 · 카오스 반지
+루비 반지
+Item Level: 80
+물리 피해 12~22 추가
+카오스 피해 32% 증가
+화염 저항 +36%
+모든 원소 저항 +12%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+공속 · 저항 반지
+사파이어 반지
+Item Level: 80
+물리 피해 12~22 추가
+공격 속도 8% 증가
+냉기 저항 +36%
+번개 저항 +36%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+ES · 능력치 허리띠
+크리스탈 허리띠
+Item Level: 80
+Energy Shield: 140
+최대 에너지 보호막 +85
+모든 원소 저항 +14%
+민첩 +30
+지능 +30
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

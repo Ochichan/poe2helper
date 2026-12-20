@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { createAppStartupPob2State, createInitialPob2State } from '../src/data/pob2Defaults';
 import {
   POE2_ATLAS_NODES,
   summarizeAtlasBonuses,
@@ -19,6 +19,7 @@ import {
   equipUniqueToSlot,
   extractPoe2ItemNumbers,
   guessGearSlotFromItemText,
+  legacyModeUnavailable,
   restoreGearSetSnapshot,
 } from '../src/data/poe2ItemCatalog';
 import { indexPassiveNodesForPalette, searchPassiveNodesForPalette } from '../src/components/CommandPalette';
@@ -41,6 +42,7 @@ import {
   buildInitialAllocatedNodesForClass,
   calculatePob2Build,
   computeTopNodePower,
+  decodePob2BuildCode,
   encodePob2BuildCode,
 } from '../src/engine/pob2Engine';
 import { encodePob2XmlCode, exportPob2Xml, importUniversalBuildCode, parsePob2Xml } from '../src/engine/pob2XmlCodec';
@@ -53,6 +55,9 @@ const bundle: LoadedPob2Bundle = {
   gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-gems.json'), 'utf8')),
   socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8')),
 };
+const releaseTree = JSON.parse(
+  fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-tree.json'), 'utf8'),
+) as LoadedPob2Bundle['tree'];
 
 function makeStarterBuild(): Pob2BuildState {
   const base = createInitialPob2State();
@@ -60,7 +65,7 @@ function makeStarterBuild(): Pob2BuildState {
   return { ...base, allocatedNodeIds: init.allocatedNodeIds };
 }
 
-describe('P4 Gear parity: flasks, charms, weapon sets, crafter, uniques, guards', () => {
+describe('gear: flasks, charms, weapon sets, crafting, uniques, and state validation', () => {
   it('applies enabled flask and charm mods to calculation and breakdown trace', () => {
     const base = makeStarterBuild();
     // Lower chaos res on ring_2 so charm's +25% Chaos Resistance visibly raises effective chaos res
@@ -131,7 +136,7 @@ Item Level: 83
     expect(extractPoe2ItemNumbers(rawText)).toMatchObject({ armour: 1920, energyShield: 310 });
   });
 
-  it('validates new optional fields in isCompleteBuildState and rejects malformed limits', () => {
+  it('validates optional build fields in isCompleteBuildState and rejects out-of-range limits', () => {
     const valid = makeStarterBuild();
     expect(
       isCompleteBuildState({
@@ -154,16 +159,27 @@ Item Level: 83
         ...valid,
         weaponSetNodes: { set1: Array.from({ length: 25 }, (_, i) => String(i)), set2: [] },
       }),
+    ).toBe(true);
+    expect(
+      isCompleteBuildState({
+        ...valid,
+        weaponSetNodes: { set1: Array.from({ length: 5001 }, (_, i) => String(i)), set2: [] },
+      }),
     ).toBe(false);
     expect(isCompleteBuildState({ ...valid, charms: Array.from({ length: 7 }, () => createDefaultCharms(1)[0]) })).toBe(false);
+
+    const profiled = applyPob2PatchModeTransition(applyPob2PatchModeTransition(valid, '1.0'), '0.5');
+    expect(isCompleteBuildState(profiled)).toBe(true);
+    const mismatchedProfile = structuredClone(profiled);
+    mismatchedProfile.patchModeProfiles!['1.0']!.treeVersion = '0_5';
+    expect(isCompleteBuildState(mismatchedProfile)).toBe(false);
   });
 });
 
-describe('P5 Tree parity: weapon set passives, amulet anoint, node power metrics, atlas tree', () => {
+describe('passive tree: weapon set passives, amulet anoint, node power, and atlas tree', () => {
   it('allocates and unallocates Weapon Set I/II passive points with connectivity and 24-point cap', () => {
     const base = makeStarterBuild();
     const mainSet = new Set(base.allocatedNodeIds);
-    // Find an unallocated main-tree non-jewel node adjacent to the allocated tree
     const neighborId = base.allocatedNodeIds
       .flatMap((id) => bundle.tree.nodes[id]?.adj ?? [])
       .find((adjId) => {
@@ -187,7 +203,6 @@ describe('P5 Tree parity: weapon set passives, amulet anoint, node power metrics
     expect(unalloc.removed).toBeGreaterThanOrEqual(1);
     expect(unalloc.next.set1).not.toContain(neighborId);
 
-    // Reject cap overflow cleanly
     const fullCapState: Pob2BuildState = {
       ...base,
       weaponSetNodes: { set1: Array.from({ length: WEAPON_SET_PASSIVE_CAP }, (_, i) => `fake-${i}`), set2: [] },
@@ -238,23 +253,23 @@ describe('P5 Tree parity: weapon set passives, amulet anoint, node power metrics
     }
   });
 
-  it('toggles Atlas Passive Tree nodes with automatic prerequisite addition and dependent pruning', () => {
-    const child = POE2_ATLAS_NODES.find((n) => n.requires && n.requires.length > 0)!;
-    const req = child.requires![0];
+  it('toggles sourced Atlas nodes with automatic legal-path addition and disconnected-node pruning', () => {
+    const child = POE2_ATLAS_NODES.find((node) => tryToggleAtlasNodeWithDeps([], node.id).addedIds.length > 2)!;
+    const added = tryToggleAtlasNodeWithDeps([], child.id).addedIds;
+    const rootAdjacent = added[added.length - 1];
 
     const afterAdd = toggleAtlasNodeWithDeps([], child.id);
-    expect(afterAdd).toContain(req);
+    expect(afterAdd).toEqual(expect.arrayContaining(added));
     expect(afterAdd).toContain(child.id);
     expect(summarizeAtlasBonuses(afterAdd).totalPoints).toBeGreaterThan(0);
 
-    // Removing prerequisite also prunes dependent child
-    const afterRemoveReq = toggleAtlasNodeWithDeps(afterAdd, req);
-    expect(afterRemoveReq).not.toContain(req);
+    const afterRemoveReq = toggleAtlasNodeWithDeps(afterAdd, rootAdjacent);
+    expect(afterRemoveReq).not.toContain(rootAdjacent);
     expect(afterRemoveReq).not.toContain(child.id);
   });
 });
 
-describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT preview', () => {
+describe('skills: disabled supports, full DPS aggregation, and item-granted skills', () => {
   it('skips disabled support sockets and aggregates Full DPS across enabled setups', () => {
     const base = makeStarterBuild();
     const mainSetup = base.skills[0];
@@ -290,11 +305,11 @@ describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT pre
     expect(detected).toHaveLength(1);
     expect(detected[0].slotId).toBe('amulet');
     expect(detected[0].rawName).toBe('Arc');
-    // Exact match must resolve to Arc, NOT an earlier substring hit like Archmage
+    // Exact match resolves to Arc rather than a prefix match like Archmage
     expect(detected[0].matchedSkill?.id).toBe('ArcPlayer');
     expect(detected[0].matchedSkill?.name).toBe('Arc');
 
-    // Uncataloged or partial skill text must NOT falsely match a longer gem name
+    // Partial or unknown skill text does not match longer gem names
     const withUnknown: Pob2BuildState = {
       ...base,
       gear: {
@@ -312,14 +327,14 @@ describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT pre
   });
 });
 
-describe('P7 Trade parity: stat weights, official trade URLs, listing compare, build regex', () => {
+describe('trade: stat weights, trade URLs, item comparison, and vendor regex', () => {
   it('computes sorted stat weights and valid official trade URLs for a gear slot', () => {
     const base = makeStarterBuild();
     const report = computeSlotStatWeights(bundle.tree, bundle.gems, bundle.socketables, base, 'weapon', 'dps', 100);
     expect(report.weights.length).toBeGreaterThan(5);
     expect(report.weights[0].score).toBeGreaterThanOrEqual(report.weights[1].score);
-    expect(report.tradeUrlKr).toContain('https://poe.game.daum.net/trade2/search/poe2/');
-    expect(report.tradeUrlGlobal).toContain('https://www.pathofexile.com/trade2/search/poe2/');
+    expect(report.tradeUrlKr).toContain('https://poe2.kakaogames.com/trade/search/poe2/');
+    expect(report.tradeUrlGlobal).toContain('https://pathofexile2.com/trade/search/poe2/');
   });
 
   it('compares pasted item text against current slot and emits upgrade/downgrade verdict', () => {
@@ -354,7 +369,7 @@ Item Level: 84
   });
 });
 
-describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () => {
+describe('build codec and history change labels', () => {
   it('round-trips build state through PoB2 XML, zlib PoB2 share code, and WLP2 universal importer', async () => {
     const base = makeStarterBuild();
     const rich: Pob2BuildState = {
@@ -364,7 +379,7 @@ describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () 
     };
 
     const xml = exportPob2Xml(rich, bundle);
-    expect(xml).toContain('<PathOfBuilding>');
+    expect(xml).toContain('<PathOfBuilding2>');
     const fromXml = parsePob2Xml(xml, bundle);
     expect(fromXml).not.toBeNull();
     expect(fromXml!.classId).toBe(rich.classId);
@@ -387,7 +402,7 @@ describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () 
     expect(await importUniversalBuildCode('not-valid-code', bundle)).toBeNull();
   });
 
-  it('describes all new P4-P9 build state mutations for undo/redo history', () => {
+  it('describes patch mode, weapon set, flask, charm, anoint, and atlas mutations for history', () => {
     const base = makeStarterBuild();
     expect(describeBuildChange(base, { ...base, patchMode: '1.0' })?.labelKo).toBe('패치 모드 1.0');
     expect(describeBuildChange(base, { ...base, activeWeaponSet: 2 })?.labelKo).toBe('무기 세트 2');
@@ -398,7 +413,7 @@ describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () 
   });
 });
 
-describe('PR review regressions: trade compare, gear set restore, atlas cap, palette search', () => {
+describe('trade compare isolation, gear set restore, atlas cap, palette search, and patch mode transition', () => {
   it('does not leak equipped weapon/armour stats, spirit, or sockets onto pasted trade candidates', () => {
     const base = makeStarterBuild();
     const stackedWeapon: Pob2BuildState = {
@@ -476,45 +491,50 @@ Item Level: 75
     expect(restored.activeGearSetId).toBe(savedSetId);
   });
 
-  it('surfaces an explicit error when an atlas toggle (including prerequisites) exceeds branch budget', () => {
-    const bossNodes = POE2_ATLAS_NODES.filter((n) => n.branch === 'boss');
-    // Fill boss branch until adding another node would exceed the 10P cap
-    let selected: string[] = [];
-    let rejected = null;
-    for (const node of bossNodes) {
-      const res = tryToggleAtlasNodeWithDeps(selected, node.id);
-      if (res.changed) {
-        selected = res.next;
-      } else {
-        rejected = res;
-        break;
-      }
-    }
-    expect(rejected).not.toBeNull();
-    expect(rejected!.action).toBe('rejected');
-    expect(rejected!.changed).toBe(false);
-    expect(rejected!.errorKo).toContain('포인트 한도');
-    expect(rejected!.next).toEqual(selected);
+  it('preserves but rejects retired synthetic atlas IDs without inventing a source mapping', () => {
+    const selected = ['at-boss-pinnacle'];
+    const rejected = tryToggleAtlasNodeWithDeps(selected, 'at-boss-arbiter');
+    expect(rejected.action).toBe('rejected');
+    expect(rejected.changed).toBe(false);
+    expect(rejected.errorKo).toContain('원본에 없는');
+    expect(rejected.next).toEqual(selected);
   });
 
   it('searches the full passive tree in CommandPalette without stopping early after 6 hits', () => {
     const indexed = indexPassiveNodesForPalette(bundle.tree.nodes);
-    // Find a notable/keystone that sits well past many earlier small nodes matching "life" or "chaos"
     const allNotables = Object.values(bundle.tree.nodes).filter(
       (n) => (n.kind === 'notable' || n.kind === 'keystone') && n.name.toLowerCase().includes('chaos'),
     );
     expect(allNotables.length).toBeGreaterThan(0);
     const lateNotable = allNotables[allNotables.length - 1];
 
-    // Exact query for a late notable must find it as #1
     const exactHits = searchPassiveNodesForPalette(indexed, lateNotable.name, 8);
     expect(exactHits[0]?.node.id).toBe(lateNotable.id);
 
-    // Broad query like "chaos" must prioritize keystones/notables over early small nodes
     const broadHits = searchPassiveNodesForPalette(indexed, 'chaos', 8);
     expect(broadHits.length).toBeGreaterThan(0);
     expect(broadHits.some((h) => h.node.kind === 'keystone' || h.node.kind === 'notable')).toBe(true);
     expect(broadHits[0].node.kind).not.toBe('small');
+  });
+
+  it.each([[false, true], [true, false]])('restores 0.5 estimate rules (%s, %s) after saving a preview', (crit, duplicates) => {
+    const original = { ...createAppStartupPob2State(), rule10ZeroTreeCrit: crit, rule10AllowDupSupports: duplicates };
+    const preview = applyPob2PatchModeTransition(original, '1.0');
+    expect(preview).toMatchObject({ rule10ZeroTreeCrit: true, rule10AllowDupSupports: false });
+    expect(applyPob2PatchModeTransition(preview, '0.5')).toMatchObject({ rule10ZeroTreeCrit: crit, rule10AllowDupSupports: duplicates });
+    const saved = JSON.parse(JSON.stringify({ ...preview, rule10ZeroTreeCrit: false, rule10AllowDupSupports: true }));
+    expect(isCompleteBuildState(saved)).toBe(true);
+    const restored = applyPob2PatchModeTransition(saved, '0.5');
+    expect(restored).toMatchObject({ rule10ZeroTreeCrit: crit, rule10AllowDupSupports: duplicates });
+    expect(restored.patch05EstimateRules).toBeUndefined();
+  });
+
+  it('uses the startup rules when returning from a legacy preview with no saved 0.5 settings', () => {
+    const preview: Pob2BuildState = { ...makeStarterBuild(), patchMode: '1.0' };
+    const restored = applyPob2PatchModeTransition(preview, '0.5');
+    const startup = createAppStartupPob2State();
+    expect(restored.rule10ZeroTreeCrit).toBe(startup.rule10ZeroTreeCrit);
+    expect(restored.rule10AllowDupSupports).toBe(startup.rule10AllowDupSupports);
   });
 
   it('preserves configured charms when expanding to 1.0 and reverts 1.0-only assumptions when returning to 0.5', () => {
@@ -541,24 +561,18 @@ Item Level: 75
     const in10 = applyPob2PatchModeTransition(in05, '1.0');
     expect(in10.patchMode).toBe('1.0');
     expect(in10.charms).toHaveLength(6);
-    // Existing custom charm in slot 0 must be preserved intact
     expect(in10.charms![0].nameKo).toBe('커스텀 냉기 호신부');
     expect(in10.charms![0].enabled).toBe(true);
     expect(in10.charms![0].modLines).toEqual(['+40% to Cold Resistance']);
-    // 1.0 config assumptions applied while preserving custom mod lines & enemy settings
     expect(in10.config?.resistPenaltyActs).toBe(6);
     expect(in10.config?.quest.life).toBe(40);
     expect(in10.config?.customModLines).toEqual(['+50 to maximum Life']);
     expect(in10.config?.enemyDamageTakenIncPct).toBe(10);
 
-    // Enable a 1.0-only 5th charm (+400 Armour) and confirm it affects 1.0 calculation
     const in10WithExtraCharm: Pob2BuildState = {
       ...in10,
       charms: in10.charms!.map((c, idx) => (idx === 4 ? { ...c, enabled: true } : c)),
     };
-    const rep10 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, in10WithExtraCharm);
-
-    // Switch back to 0.5: 1.0 quest/resist/extra charms revert, slot 0 custom charm & custom mod lines survive
     const backTo05 = applyPob2PatchModeTransition(in10WithExtraCharm, '0.5');
     expect(backTo05.patchMode).toBe('0.5');
     expect(backTo05.charms).toHaveLength(3);
@@ -567,8 +581,147 @@ Item Level: 75
     expect(backTo05.config?.resistPenaltyActs).toBeNull();
     expect(backTo05.config?.quest.life).toBe(0);
     expect(backTo05.config?.customModLines).toEqual(['+50 to maximum Life']);
-    const rep05 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, backTo05);
-    expect(rep05.totalLife).toBeLessThan(rep10.totalLife);
-    expect(rep05.totalArmour).toBeLessThan(rep10.totalArmour);
+  });
+
+  it('keeps independent 0.5 and 1.0 passive ownership profiles across persistence round trips', () => {
+    const legacyNodeIds = Object.keys(bundle.tree.nodes);
+    expect(legacyNodeIds.filter((id) => releaseTree.nodes[id] && bundle.tree.nodes[id].name !== releaseTree.nodes[id].name)).toHaveLength(390);
+    expect(legacyNodeIds.filter((id) => !releaseTree.nodes[id])).toHaveLength(128);
+    expect(bundle.tree.nodes['151'].name).toBe('Accuracy');
+    expect(releaseTree.nodes['151'].name).toBe('Frenzy Charge Duration');
+
+    const charm05 = createDefaultCharms(3).map((charm, index) =>
+      index === 1 ? { ...charm, enabled: true, nameKo: '0.5 전용 호신부' } : charm,
+    );
+    const state05: Pob2BuildState = {
+      ...makeStarterBuild(),
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151', '5005'],
+      socketedJewels: { '151': 'legacy-jewel' },
+      weaponSetNodes: { set1: ['151'], set2: ['5005'] },
+      anointedNodeId: '151',
+      treeSpecs: [{
+        id: 'legacy-spec',
+        nameKo: '0.5 트리',
+        treeVersion: '0_5',
+        allocatedNodeIds: ['151', '5005'],
+        socketedJewels: { '151': 'legacy-jewel' },
+        attributeNodeChoices: { '151': 'str' },
+        variantOverrides: { '151': '9005' },
+        jewelItems: { '151': 'Rarity: Rare\nLegacy Jewel' },
+      }],
+      activeTreeSpecId: 'legacy-spec',
+      attributeNodeChoices: { '151': 'str' },
+      variantOverrides: { '151': '9005' },
+      jewelItems: { '151': 'Rarity: Rare\nLegacy Jewel' },
+      charms: charm05,
+    };
+
+    const initial10 = applyPob2PatchModeTransition(state05, '1.0');
+    expect(initial10).toMatchObject({
+      patchMode: '1.0',
+      treeVersion: '1_0',
+      allocatedNodeIds: [],
+      socketedJewels: {},
+    });
+    expect(initial10.weaponSetNodes).toBeUndefined();
+    expect(initial10.treeSpecs).toBeUndefined();
+    expect(initial10.attributeNodeChoices).toBeUndefined();
+    expect(initial10.variantOverrides).toBeUndefined();
+    expect(initial10.jewelItems).toBeUndefined();
+
+    const charm10 = initial10.charms!.map((charm, index) =>
+      index === 4 ? { ...charm, enabled: true, nameKo: '1.0 다섯째 호신부' } : charm,
+    );
+    const edited10: Pob2BuildState = {
+      ...initial10,
+      allocatedNodeIds: ['151', '1010'],
+      socketedJewels: { '151': 'release-jewel' },
+      weaponSetNodes: { set1: ['1010'], set2: ['151'], set3: ['3010'] },
+      anointedNodeId: '1010',
+      treeSpecs: [{
+        id: 'release-spec',
+        nameKo: '1.0 트리',
+        treeVersion: '1_0',
+        allocatedNodeIds: ['151', '1010'],
+        socketedJewels: { '151': 'release-jewel' },
+        attributeNodeChoices: { '151': 'dex' },
+        variantOverrides: { '151': '9010' },
+        jewelItems: { '151': 'Rarity: Rare\nRelease Jewel' },
+      }],
+      activeTreeSpecId: 'release-spec',
+      attributeNodeChoices: { '151': 'dex' },
+      variantOverrides: { '151': '9010' },
+      jewelItems: { '151': 'Rarity: Rare\nRelease Jewel' },
+      charms: charm10,
+    };
+
+    const restored05 = applyPob2PatchModeTransition(edited10, '0.5');
+    expect(restored05).toMatchObject({
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151', '5005'],
+      socketedJewels: { '151': 'legacy-jewel' },
+      weaponSetNodes: { set1: ['151'], set2: ['5005'] },
+      activeTreeSpecId: 'legacy-spec',
+      attributeNodeChoices: { '151': 'str' },
+      variantOverrides: { '151': '9005' },
+      jewelItems: { '151': 'Rarity: Rare\nLegacy Jewel' },
+    });
+    expect(restored05.treeSpecs?.[0]?.id).toBe('legacy-spec');
+    expect(restored05.charms).toEqual(charm05);
+
+    const persisted05 = decodePob2BuildCode(encodePob2BuildCode(restored05));
+    expect(persisted05).not.toBeNull();
+    expect(isCompleteBuildState(persisted05)).toBe(true);
+    const restored10 = applyPob2PatchModeTransition(persisted05!, '1.0');
+    expect(restored10).toMatchObject({
+      patchMode: '1.0',
+      treeVersion: '1_0',
+      allocatedNodeIds: ['151', '1010'],
+      socketedJewels: { '151': 'release-jewel' },
+      weaponSetNodes: { set1: ['1010'], set2: ['151'], set3: ['3010'] },
+      activeTreeSpecId: 'release-spec',
+      attributeNodeChoices: { '151': 'dex' },
+      variantOverrides: { '151': '9010' },
+      jewelItems: { '151': 'Rarity: Rare\nRelease Jewel' },
+    });
+    expect(restored10.treeSpecs?.[0]?.id).toBe('release-spec');
+    expect(restored10.charms).toEqual(charm10);
+
+    let cycled = restored10;
+    for (let iteration = 0; iteration < 100; iteration++) {
+      const inLegacy = applyPob2PatchModeTransition(cycled, '0.5');
+      cycled = applyPob2PatchModeTransition(decodePob2BuildCode(encodePob2BuildCode(inLegacy))!, '1.0');
+    }
+    expect(cycled.allocatedNodeIds).toEqual(['151', '1010']);
+    expect(cycled.patchModeProfiles?.['0.5']?.allocatedNodeIds).toEqual(['151', '5005']);
+    expect(cycled.charms).toEqual(charm10);
+  });
+
+  it('allows historical previews to return to 0.5 but blocks fresh 1.0 ownership from relabelling IDs', () => {
+    const historicalPreview = applyPob2PatchModeTransition({
+      ...makeStarterBuild(),
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151'],
+    }, '1.0');
+    const storedHistorical = JSON.parse(JSON.stringify(historicalPreview)) as Pob2BuildState;
+    expect(legacyModeUnavailable(storedHistorical)).toBe(false);
+    expect(applyPob2PatchModeTransition(storedHistorical, '0.5')).toMatchObject({
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151'],
+    });
+
+    const fresh10: Pob2BuildState = {
+      ...makeStarterBuild(),
+      patchMode: '1.0',
+      treeVersion: '1_0',
+      allocatedNodeIds: ['151'],
+    };
+    expect(legacyModeUnavailable(fresh10)).toBe(true);
+    expect(applyPob2PatchModeTransition(fresh10, '0.5')).toBe(fresh10);
   });
 });

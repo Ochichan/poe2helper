@@ -27,7 +27,6 @@ export interface BuildCalculatorState {
   classNameKo: string;
   ascendancyKo: string;
   level: number;
-  // Offense
   baseMinDmg: number;
   baseMaxDmg: number;
   attacksPerSec: number;
@@ -35,11 +34,10 @@ export interface BuildCalculatorState {
   supportMorePcts: [number, number, number, number, number];
   baseCritChancePct: number;
   gearCritIncPct: number;
-  flatCritBonusPct: number; // e.g., Kelari Critical Weakness
+  flatCritBonusPct: number;
   critMultiPct: number;
   enemyResPct: number;
   exposurePenPct: number;
-  // Defense
   baseLife: number;
   baseEs: number;
   armour: number;
@@ -51,20 +49,57 @@ export interface BuildCalculatorState {
   chaosResPct: number;
   incomingPhysHit: number;
   incomingEleHit: number;
-  // Spirit
   totalSpirit: number;
   auras: Array<{ id: string; nameKo: string; spiritCost: number; active: boolean }>;
-  // Skill Gems (poe.ninja snapshot)
   mainSkillKo: string;
   supportGemsKo: string[];
-  // Gear 1-line summary
   gearHighlights: Array<{ slotKo: string; summaryKo: string }>;
 }
 
+export type OfficialBuildLevelInterval = number | [number, number];
+
+export interface OfficialBuildPassive {
+  id: string;
+  level_interval?: OfficialBuildLevelInterval;
+  weapon_set?: number;
+  additional_text?: string;
+}
+
+export interface OfficialBuildSupport {
+  id: string;
+  level_interval?: OfficialBuildLevelInterval;
+  additional_text?: string;
+}
+
+export interface OfficialBuildSkill {
+  id: string;
+  level_interval?: OfficialBuildLevelInterval;
+  additional_text?: string;
+  support_skills?: Array<string | OfficialBuildSupport>;
+}
+
+export interface OfficialBuildInventorySlot {
+  inventory_id: string;
+  slot_x?: number;
+  slot_y?: number;
+  level_interval?: OfficialBuildLevelInterval;
+  unique_name?: string;
+  additional_text?: string;
+}
+
 export interface OfficialBuildGuide {
+  sourceFormat?: 'ggg-v1';
   name: string;
+  author?: string;
+  link?: string;
+  description?: string;
+  passives?: Array<string | OfficialBuildPassive>;
+  skills?: Array<string | OfficialBuildSkill>;
+  inventory_slots?: OfficialBuildInventorySlot[];
+  /** Legacy Wraeclast Ledger editor metadata. Never written to a v1 .build file. */
   class: string;
   ascendancy: string;
+  /** Legacy Wraeclast Ledger editor metadata. The official file format version is 1. */
   version: string;
   level_intervals: Array<{
     id: string;
@@ -79,31 +114,25 @@ export interface OfficialBuildGuide {
 }
 
 export const PASSIVE_TREE_NODES: PassiveNodeDef[] = [
-  // Center Class Start (540x308 1:1 pixel-crisp radial constellation — zero label scaling blur!)
   { id: 'n-start', x: 270, y: 158, kind: 'start', nameKo: '전직 시작점', shortLabelKo: '시작점', summaryKo: '기본 능력치 +15 · 시작 노드', pickRatePct: 100, bonuses: { maxLife: 60, maxEs: 60 } },
-  // Ascendancy Inner Ring (1.0 Highlights)
   { id: 'n-asc-1', x: 188, y: 112, kind: 'ascendancy', nameKo: '켈라리의 명령 (치명타 약점)', shortLabelKo: '켈라리 명령', summaryKo: '치명타 약점 중첩 부여 · 치명타 배율 +30%', pickRatePct: 94, bonuses: { critMulti: 30, incDmg: 35 } },
   { id: 'n-asc-2', x: 352, y: 112, kind: 'ascendancy', nameKo: '신성한 의식 / 캐디건 대장간', shortLabelKo: '신성한 의식', summaryKo: 'ES·방어 비례 룬 수호 +420 · 생존 핵심', pickRatePct: 91, bonuses: { maxEs: 260, runicWard: 420 } },
   { id: 'n-asc-3', x: 188, y: 204, kind: 'ascendancy', nameKo: '네 번째 가르침 / 속죄양', shortLabelKo: '네번째 가르침', summaryKo: 'ES 재충전 지연 단축 · 피해 분산 · 원소 저항 +12%', pickRatePct: 86, bonuses: { maxEs: 220, eleRes: 12 } },
   { id: 'n-asc-4', x: 352, y: 204, kind: 'ascendancy', nameKo: '루잔의 화염 / 이자로 프로토타입', shortLabelKo: '루잔의 화염', summaryKo: '추가 증폭 피해 +18% · 원소 노출 부여', pickRatePct: 88, bonuses: { moreMult: 18, incDmg: 25 } },
 
-  // Top Damage Cluster
   { id: 'n-top-1', x: 270, y: 90, kind: 'notable', nameKo: '원소 과부하 군집', shortLabelKo: '원소 과부하', summaryKo: '원소·주문·소환수 피해 +48% 증가', pickRatePct: 82, bonuses: { incDmg: 48 } },
   { id: 'n-top-2', x: 152, y: 42, kind: 'jewel', nameKo: '1.0 치명타 군집 주얼 소켓', shortLabelKo: '치명 주얼', summaryKo: '치명타 확률·배율 주얼 장착 핵심 슬롯', pickRatePct: 95, bonuses: { critMulti: 25, incDmg: 20 } },
   { id: 'n-top-3', x: 388, y: 42, kind: 'jewel', nameKo: '1.0 가속·정신력 주얼 소켓', shortLabelKo: '가속 주얼', summaryKo: '공격/시전 속도·정신력 주얼 슬롯', pickRatePct: 89, bonuses: { spirit: 20, incDmg: 22 } },
-  { id: 'n-key-1', x: 270, y: 22, kind: 'keystone', nameKo: '보이지 않는 길 · 치명타 극대화', shortLabelKo: '치명타 극대', summaryKo: '1.0 트리 치확 삭제 대응: 치명타 배율 +45% (치확은 무기/주얼 확보)', pickRatePct: 74, bonuses: { critMulti: 45, incDmg: 30 } },
+  { id: 'n-key-1', x: 270, y: 22, kind: 'keystone', nameKo: '보이지 않는 길 · 치명타 극대화', shortLabelKo: '치명타 극대', summaryKo: '1.0 트리 치확 축소 대응: 치명타 배율 +45% (치확은 무기/주얼 확보)', pickRatePct: 74, bonuses: { critMulti: 45, incDmg: 30 } },
 
-  // Left Evasion / Deflect Cluster
   { id: 'n-left-1', x: 112, y: 158, kind: 'notable', nameKo: '민첩한 굴절 방어선', shortLabelKo: '굴절 방어선', summaryKo: '회피 +900 · 굴절 확률 +28%', pickRatePct: 79, bonuses: { evasion: 900, deflectPct: 28 } },
   { id: 'n-left-2', x: 46, y: 98, kind: 'jewel', nameKo: '1.0 회피·이속 군집 주얼 소켓', shortLabelKo: '회피 주얼', summaryKo: '회피·이동속도 주얼 슬롯', pickRatePct: 71, bonuses: { evasion: 450, maxLife: 90 } },
   { id: 'n-left-3', x: 46, y: 218, kind: 'keystone', nameKo: '바람의 무희 (회피·굴절 특화)', shortLabelKo: '바람의 무희', summaryKo: '굴절 확률 +22% · 회피 +1,200', pickRatePct: 68, bonuses: { evasion: 1200, deflectPct: 22 } },
 
-  // Right ES / Runic Ward Cluster
   { id: 'n-right-1', x: 428, y: 158, kind: 'notable', nameKo: '고대 룬 수호 결계', shortLabelKo: '룬 수호 결계', summaryKo: '최대 에너지 보호막 +380 · 룬 수호 +350', pickRatePct: 85, bonuses: { maxEs: 380, runicWard: 350 } },
   { id: 'n-right-2', x: 494, y: 98, kind: 'jewel', nameKo: '1.0 룬 수호·ES 군집 주얼 소켓', shortLabelKo: '수호 주얼', summaryKo: '에너지 보호막·정신력 주얼 슬롯', pickRatePct: 83, bonuses: { maxEs: 180, spirit: 15 } },
   { id: 'n-right-3', x: 494, y: 218, kind: 'keystone', nameKo: '카오스 면역 / 영혼 장벽', shortLabelKo: '영혼 장벽', summaryKo: '카오스 저항 +35% · 최대 ES +320', pickRatePct: 62, bonuses: { chaosRes: 35, maxEs: 320 } },
 
-  // Bottom Life / Resistances / Spirit
   { id: 'n-bot-1', x: 270, y: 230, kind: 'notable', nameKo: '불굴의 생명력과 원소 저항', shortLabelKo: '불굴 생명력', summaryKo: '최대 생명력 +240 · 모든 원소 저항 +16%', pickRatePct: 87, bonuses: { maxLife: 240, eleRes: 16 } },
   { id: 'n-bot-2', x: 152, y: 268, kind: 'notable', nameKo: '영혼 조율 (정신력 군집)', shortLabelKo: '영혼 조율', summaryKo: '최대 정신력 +30 · 마나 재생 강화', pickRatePct: 76, bonuses: { spirit: 30, maxLife: 110 } },
   { id: 'n-bot-3', x: 388, y: 268, kind: 'jewel', nameKo: '1.0 저항·생존 군집 주얼 소켓', shortLabelKo: '저항 주얼', summaryKo: '저항 캡·카오스 저항 보강 주얼', pickRatePct: 80, bonuses: { eleRes: 10, chaosRes: 15, maxLife: 80 } },
@@ -266,8 +295,8 @@ export const INITIAL_OFFICIAL_BUILD_GUIDE: OfficialBuildGuide = {
       min_level: 61,
       max_level: 90,
       title: '5~6막 오리아스 · 아틀라스 진입',
-      skills_note: '<b>{ 1.0 치명타 트리 삭제 대응 }</b> 일반 트리 치확 대신 켈라리 치명타 약점 + 주얼 소켓 63개 군집 집중.',
-      weapon_note: '81+ 베이스 획득 시 진홍빛 철 + 코마키/엘드라 약병으로 분열 재련 시도.',
+      skills_note: '<b>{ 1.0 트리 치명타 확률 축소 대응 }</b> 일반 트리 치확 대신 켈라리 치명타 약점 + 주얼 소켓 63개 군집 집중.',
+      weapon_note: '분열 재련 전 게임 안에서 재료 대상과 후보를 다시 확인하세요. 약병별 후보 연결과 실제 확률은 현재 미확인입니다.',
       armour_note: '회피/ES 하이브리드 + 룬 수호(Runic Ward) 세팅으로 T15 보스 1타 방지.',
       ring_amulet_note: '정신력 +40 이상 목걸이 확보 시 4오라 풀가동 가능.',
     },

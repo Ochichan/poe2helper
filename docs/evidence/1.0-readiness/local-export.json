@@ -1,0 +1,244 @@
+{
+  "gameVersion": "1.0.0.1",
+  "host": "Apple Silicon macOS, CrossOver and LuaJIT",
+  "localGgpk": {
+    "bytes": 154000386818,
+    "rootEntries": 10
+  },
+  "bunExtractFile": {
+    "tag": "v0.2.4",
+    "releaseArchiveSha256": "e6d7e728a8b02d2203a80f41bdf8f13c524afda2d393773930b8dfc0afd94af4",
+    "requestedTables": 1105,
+    "matchedCdnTables": 1105,
+    "tablesInventorySha256": "385f31187fab72ed3f9d50b234ac24f548ecffd12a490d6ddffcb279fe845705"
+  },
+  "pobDataExport": {
+    "exporter": "ggpk-explorer v1.17.4",
+    "exporterCommit": "da9f11c69b465f6cc50ff210411eb6758202e91c",
+    "schemaSha256": "80aa7225c0a2d38b08867b482b159f5a787aa55d73005282fba0d1ba9b3f75d1",
+    "matchedOutputs": 1793,
+    "minifiedDataFiles": 896,
+    "filesInventorySha256": "63fe776c5f023f2a301357e7a520308b112619ab87b73e26741719181ff8107e",
+    "run": [
+      "stat_descriptions",
+      "mods",
+      "mod_scalability",
+      "essence",
+      "runes",
+      "timeless_jewels",
+      "pantheons",
+      "bases",
+      "flavour_text",
+      "inventory_slots",
+      "skills",
+      "assets",
+      "minions",
+      "world_areas",
+      "misc",
+      "costs"
+    ],
+    "failed": {},
+    "matchingReferenceLevelPairs": 7920,
+    "notInComparisonExport": [
+      "BearLandslidePlayer",
+      "BladeDancePlayer",
+      "ClawRakePlayer",
+      "HammerOfNgamahu",
+      "KnifeInTheDarkPlayer",
+      "LeapingAxeCatchPlayer",
+      "ParryQuarterstaffPlayer",
+      "ShadowThiefSlashPlayer",
+      "SpinningFlailPlayer",
+      "SpinningThrowPlayer",
+      "StormBladePlayer",
+      "ViridisWrathPlayer",
+      "WindBladeAttackPlayer"
+    ]
+  },
+  "rehearsal": {
+    "productionEngineUpdated": false,
+    "fixture": "level 85 Warrior/Titan; no passive allocations; level 20 Cyclone; normal Gothic Sword",
+    "weapon": {
+      "AttackRateBase": 1.45,
+      "CritChanceBase": 5,
+      "PhysicalMax": 53,
+      "PhysicalMin": 35,
+      "Range": 13
+    },
+    "selectedMainSkillId": "CyclonePlayer",
+    "fromEmptyFlags": 0,
+    "withBrutalityI": 0,
+    "diagnosticFlags": {
+      "area": true,
+      "attack": true,
+      "melee": true
+    },
+    "diagnosticDps": 23.5924425,
+    "gameDpsValidated": false
+  },
+  "localArchives": [
+    {
+      "file": "poe2-1.0.0.1-local-pob-data.zip",
+      "bytes": 5999335,
+      "sha256": "37b922dd9e4695c23107f3f9359d2f040d303668fffa3a34519ab6c750bfe257"
+    },
+    {
+      "file": "poe2-1.0.0.1-pob-lua-rehearsal.zip",
+      "bytes": 968975,
+      "sha256": "7ccb64d62ff0078316f4e2266c8467faa4e0ef73f237793c245920685717d7c1"
+    }
+  ],
+  "firstAttempt": {
+    "sourceCommit": "8522a8184509b53a9813fe296f57e9b6875925e1",
+    "experimentalExporterPr": 2654,
+    "experimentalExporterCommit": "13c96067bbb1815ebb74352407d5c7bd0e873344",
+    "generatedTablesInSpec": 1312,
+    "releaseTemplateIds": 1617,
+    "handCuratedTemplateIds": 1434,
+    "releaseIdsWithoutMatchingHandCuratedEntry": 507,
+    "exampleMissingIds": [
+      "AnchorDropPlayer",
+      "CyclonePlayer",
+      "NullTrapPlayer"
+    ],
+    "uniqueGeneratedGems": 1332,
+    "generatedSkillListSha256": "763d5d0733de584fb3585ec578ca85ed7acb0689a02d926682adac3d9ca0e989"
+  },
+  "repairedNativeHost": {
+    "sourceCommit": "8522a8184509b53a9813fe296f57e9b6875925e1",
+    "exporterPrCommit": "13c96067bbb1815ebb74352407d5c7bd0e873344",
+    "hostArchive": {
+      "name": "poe2-1.0.0.1-headless-qa.zip",
+      "bytes": 7750365,
+      "sha256": "ea64853c3184a579ba1ffacb30f1eecaa1b9954e8a200c66b4e742f300e5a264"
+    },
+    "nativeGeneratedLuaFiles": 40,
+    "uniquePrimaryGemIds": 1332,
+    "grantedEffects": 1617,
+    "matchedCuratedStatSets": 942,
+    "skillTypeIds": 320,
+    "actorConstants": {
+      "character": 101,
+      "monster": 33,
+      "trapBaseLimit": 5
+    },
+    "handEquipmentCompared": {
+      "families": {
+        "Bow": 36,
+        "Claw": 13,
+        "Crossbow": 38,
+        "Dagger": 24,
+        "Fishing Rod": 1,
+        "Flail": 13,
+        "Focus": 51,
+        "One Hand Axe": 13,
+        "One Hand Mace": 36,
+        "One Hand Sword": 26,
+        "Quiver": 11,
+        "Sceptre": 16,
+        "Shield": 194,
+        "Spear": 37,
+        "Staff": 55,
+        "Talisman": 31,
+        "TrapTool": 22,
+        "Two Hand Axe": 13,
+        "Two Hand Mace": 40,
+        "Two Hand Sword": 33,
+        "Wand": 17
+      },
+      "matched": 720
+    },
+    "attackWeaponBasesCompared": 413,
+    "descriptorWarnings": 7056,
+    "allFixtureCallsOk": true,
+    "fixtureCalls": 21,
+    "numericalFixtures": [
+      {
+        "call": 4,
+        "effect": "CyclonePlayer",
+        "Speed": 4.785,
+        "PhysicalStoredCombinedAvg": 25.95,
+        "ChaosStoredCombinedAvg": 0,
+        "FireStoredCombinedAvg": 11.418,
+        "AverageDamage": 9.26934,
+        "CombinedDPS": 44.373158773498
+      },
+      {
+        "call": 7,
+        "effect": "CyclonePlayer",
+        "Speed": 4.785,
+        "PhysicalStoredCombinedAvg": 34.773,
+        "ChaosStoredCombinedAvg": 0,
+        "FireStoredCombinedAvg": 6.228,
+        "AverageDamage": 8.97351,
+        "CombinedDPS": 42.944007395008
+      },
+      {
+        "call": 11,
+        "effect": "NullTrapPlayer",
+        "Speed": 1.75,
+        "PhysicalStoredCombinedAvg": 0,
+        "ChaosStoredCombinedAvg": 127.7892,
+        "FireStoredCombinedAvg": 100.6824,
+        "AverageDamage": 135.379104,
+        "CombinedDPS": 135.379104
+      },
+      {
+        "call": 13,
+        "effect": "NullTrapThrowPlayer",
+        "Speed": 1.6666666666667,
+        "PhysicalStoredCombinedAvg": 0,
+        "ChaosStoredCombinedAvg": 0,
+        "FireStoredCombinedAvg": 0,
+        "AverageDamage": 0,
+        "CombinedDPS": 0
+      },
+      {
+        "call": 17,
+        "effect": "CyclonePlayer",
+        "Speed": 4.785,
+        "PhysicalStoredCombinedAvg": 8.304,
+        "ChaosStoredCombinedAvg": 0,
+        "FireStoredCombinedAvg": 4.152,
+        "AverageDamage": 3.15552,
+        "CombinedDPS": 15.101724108892
+      },
+      {
+        "call": 19,
+        "effect": "CyclonePlayer",
+        "Speed": 4.785,
+        "PhysicalStoredCombinedAvg": 25.95,
+        "ChaosStoredCombinedAvg": 0,
+        "FireStoredCombinedAvg": 11.418,
+        "AverageDamage": 9.26934,
+        "CombinedDPS": 44.373158773498
+      },
+      {
+        "call": 21,
+        "effect": "CyclonePlayer",
+        "Speed": 4.785,
+        "PhysicalStoredCombinedAvg": 67.989,
+        "ChaosStoredCombinedAvg": 0,
+        "FireStoredCombinedAvg": 31.14,
+        "AverageDamage": 24.75111,
+        "CombinedDPS": 118.57811247519
+      }
+    ]
+  },
+  "koreanClient": {
+    "baseItemTypes": {
+      "records": 5921,
+      "localizedReleasedItems": 5311,
+      "bytes": 2976407,
+      "sha256": "d5f5e75a4d75b8ab997656706b6bc2e9b80ab079e6937b39ad49be1b0a77b77c"
+    },
+    "activeSkills": {
+      "records": 1430,
+      "bytes": 1573754,
+      "sha256": "f36d65641e412ddb9cf6d39ee51996807d791954750c49dafb2e079218d560fa"
+    },
+    "identicalOnClientAndCdn": true,
+    "localizedCraftBases": 1852,
+    "localizedSocketables": 318
+  }
+}

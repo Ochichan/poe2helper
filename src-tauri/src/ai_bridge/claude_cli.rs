@@ -1,4 +1,4 @@
-//! Sandboxed local official `claude` CLI subscription runner (Stage 2).
+//! Sandboxed local official `claude` CLI subscription runner.
 //!
 //! Security invariants enforced on every invocation:
 //! 1. Runs with `current_dir` isolated inside an empty `<app_data>/ai-sandbox` folder.
@@ -634,7 +634,7 @@ pub async fn stream_claude_cli(
             tokio::time::timeout(Duration::from_millis(120), stdout.read(&mut chunk)).await;
         match read_step {
             Err(_) => continue, // timeout tick — re-check cancel flag
-            Ok(Ok(0)) => break, // EOF
+            Ok(Ok(0)) => break,
             Ok(Err(e)) => {
                 let _ = child.kill().await;
                 mcp_server.shutdown();

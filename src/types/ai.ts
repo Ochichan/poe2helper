@@ -5,6 +5,7 @@ import type {
 } from './pob2';
 import type { Pob2BuildConfigPatch } from '../engine/buildConfigEngine';
 import type { A2uiSurfaceState } from '../ai/a2ui/types';
+import type { WeaponSetPlanOptions } from '../engine/weaponSetPlanner';
 
 export type AiProviderId =
   | 'openai_siwc'
@@ -26,10 +27,7 @@ export interface AiModelDef {
   isCustom?: boolean;
 }
 
-/**
- * Validates a user- or CLI-supplied AI model ID, matching Rust `sanitize_claude_model`:
- * 1..=80 ASCII chars from `[A-Za-z0-9._:-]`, no leading `-`, and no `::`.
- */
+/** Matches Rust `sanitize_claude_model`. */
 export function isValidModelId(raw: string): boolean {
   const cleaned = raw.trim();
   return (
@@ -41,7 +39,6 @@ export function isValidModelId(raw: string): boolean {
   );
 }
 
-/** Detects whether a model ID supports configurable reasoning effort (`low` / `medium` / `high`). */
 export function supportsReasoningModel(provider: AiProviderId, modelId: string): boolean {
   const lower = modelId.trim().toLowerCase();
   if (!lower) return false;
@@ -228,16 +225,22 @@ export interface AiToolTrace {
   summaryKo?: string;
 }
 
+export type PassiveTreeScope = 'shared' | 'set1' | 'set2';
+export type WeaponSetRole = 'both' | 1 | 2;
+
 export type ProposalOp =
-  | { kind: 'allocate_node_path'; nodeId: string }
-  | { kind: 'unallocate_node'; nodeId: string }
+  | { kind: 'allocate_node_path'; nodeId: string; scope?: PassiveTreeScope }
+  | { kind: 'unallocate_node'; nodeId: string; scope?: PassiveTreeScope }
+  | { kind: 'respec_tree'; removeNodeIds: string[]; addNodeIds: string[]; scope?: PassiveTreeScope; temporalTag?: 'rent_temp' | 'endgame' }
   | { kind: 'set_anoint'; nodeId: string | null }
   | { kind: 'socket_jewel'; socketNodeId: string; jewelId: string | null }
-  | { kind: 'equip_unique'; slotId: GearSlotId; uniqueId: string }
-  | { kind: 'craft_base'; slotId: GearSlotId; baseId: string; customNameKo?: string; extraModLines?: string[] }
-  | { kind: 'update_gear_mods'; slotId: GearSlotId; modLines: string[]; nameKo?: string }
+  | { kind: 'equip_unique'; slotId: GearSlotId; uniqueId: string; weaponSet?: 1 | 2 }
+  | { kind: 'equip_pob_item'; slotId: GearSlotId; rawText: string; labelKo?: string; priceEx?: number; weaponSet?: 1 | 2 }
+  | { kind: 'craft_base'; slotId: GearSlotId; baseId: string; customNameKo?: string; extraModLines?: string[]; weaponSet?: 1 | 2 }
+  | { kind: 'update_gear_mods'; slotId: GearSlotId; modLines: string[]; nameKo?: string; weaponSet?: 1 | 2 }
   | { kind: 'update_skill_supports'; setupId?: string; supportGemIds: string[]; disabledSupportIndices?: number[] }
   | { kind: 'toggle_skill'; setupId: string; enabled: boolean }
+  | { kind: 'update_skill_weapon_set'; setupId: string; weaponSet: WeaponSetRole }
   | { kind: 'add_skill_setup'; activeSkillId: string; nameKo?: string; supportGemIds?: string[]; includeInFullDps?: boolean }
   | { kind: 'update_config'; patch: Pob2BuildConfigPatch }
   | { kind: 'toggle_flask'; flaskId: string; enabled: boolean }
@@ -245,6 +248,78 @@ export type ProposalOp =
   | { kind: 'toggle_atlas_node'; nodeId: string }
   | { kind: 'switch_patch_mode'; mode: Pob2PatchMode }
   | { kind: 'set_notes'; notes: string };
+
+export type HardFloorId =
+  | 'physMaxHit'
+  | 'eleMaxHit'
+  | 'chaosMaxHit'
+  | 'eleResCap'
+  | 'resourceSustain'
+  | 'spiritAndAttr'
+  | 'moveSpeed'
+  | 'actionSpeed';
+
+export type BudgetTierId = 'ssf_0ex' | 'budget_20ex' | 'mid_1div' | 'end_5div' | 'custom';
+
+export interface VerificationCertificate {
+  configLock: {
+    bossPreset: 'Pinnacle' | 'Boss';
+    bossPresetLabelKo: string;
+    resistPenaltyPct: number;
+    chargesForcedOff: true;
+    flasksForcedOff: true;
+    unprovenDebuffsForbidden: true;
+    selfAppliedDebuffsKo: Array<{ debuffKo: string; sourceKo: string }>;
+    customModsUntouched: true;
+    disabledUserBuffsKo: string[];
+  };
+  feasible: boolean;
+  budgetTier?: BudgetTierId;
+  antiMetaBlockedKo?: string[];
+  floors: Array<{
+    id: HardFloorId;
+    labelKo: string;
+    requiredText: string;
+    actualText: string;
+    passed: boolean;
+  }>;
+}
+
+export interface BuildProposalAudit {
+  niche: 'alien' | 'anti_meta_alien' | 'playable' | 'temporal_rent' | 'minimal';
+  engineVerified: 'pob2' | 'ts_fast';
+  /** PoB2 certificates from the legacy optimizer cover one active scenario unless explicitly upgraded. */
+  verificationScope?: 'active_set' | 'both_weapon_sets';
+  estimatedCostEx: number | null;
+  respecPointsUsed: number;
+  certificate: VerificationCertificate;
+  synergyInteractions: Array<{
+    elementsKo: string[];
+    metric: 'dps' | 'ehp' | 'maxHit';
+    soloDeltasPct: number[];
+    combinedDeltaPct: number;
+    synergyBonusPct: number;
+    topBreakdownDiffs: string[];
+  }>;
+  playability: {
+    grade: '실전 권장' | '조작감 주의';
+    netManaPerSec: number;
+    unbuffedRatioPct: number | null;
+    physMaxHitRatio: number;
+    actionsPerSec: number;
+    flags: Array<{
+      severity: 'warn' | 'info';
+      code: 'oneshot_skew' | 'conditional_gap' | 'clunky_speed' | 'low_life_recovery' | 'price_unknown';
+      detailKo: string;
+    }>;
+  };
+  temporalPlan?: {
+    currentLevel: number;
+    targetLevel: number;
+    rentNodeIds: string[];
+    endgamePivotNodeIds: string[];
+  };
+}
 
 export interface BuildProposalDelta {
   key: string;
@@ -254,6 +329,38 @@ export interface BuildProposalDelta {
   delta: number;
   deltaPct: number | null;
   unit: '' | '%';
+}
+
+export interface WeaponSetProposalMetrics {
+  dps: number;
+  ehp: number;
+  skill: string;
+  warnings: string[];
+  str?: number;
+  dex?: number;
+  int?: number;
+  eleResPct?: number;
+}
+
+export interface WeaponSetProposalComparison {
+  scope: 'set1' | 'set2' | 'both';
+  engineVerified: 'pob2' | 'ts_fast';
+  paidDelta: number;
+  refundNodeCount: number;
+  ordinaryBudget?: number | null;
+  set1Cap?: number;
+  set2Cap?: number;
+  budgetSource?: 'character' | 'manual' | 'assumed_endgame' | 'unknown';
+  budgetNoteKo?: string;
+  set1: { before: WeaponSetProposalMetrics; after: WeaponSetProposalMetrics };
+  set2: { before: WeaponSetProposalMetrics; after: WeaponSetProposalMetrics };
+}
+
+export interface PassiveOwnershipChange {
+  nodeId: string;
+  beforeOwner: PassiveTreeScope | null;
+  afterOwner: PassiveTreeScope | null;
+  action: 'add' | 'remove' | 'move';
 }
 
 export interface BuildProposal {
@@ -266,11 +373,19 @@ export interface BuildProposal {
   operations: ProposalOp[];
   changesKo: string[];
   deltas: BuildProposalDelta[];
-  /** Simulated target state cached for instant atomic apply when fingerprint still matches. */
+  /** Ownership-aware passive diff; includes moves where the union of node IDs is unchanged. */
+  passiveChanges?: PassiveOwnershipChange[];
+  /** Set I and II are never summed; each role is shown as an independent before/after scenario. */
+  weaponSetComparison?: WeaponSetProposalComparison;
+  /** Exact role/setup/boss/budget contract used to create and rebase a scoped planner proposal. */
+  weaponSetPlanOptions?: WeaponSetPlanOptions;
+  verification?: { engine: 'pob2'; commit: string | null; checkedAt: number };
   simulatedState?: Pob2BuildState;
+  audit?: BuildProposalAudit;
 }
 
 export interface AiChatMessage {
+  starterSimulation?: import('../ai/starterSimulation').StarterSimulation;
   id: string;
   role: 'user' | 'assistant';
   content: string;

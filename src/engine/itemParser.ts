@@ -1,24 +1,43 @@
 import { MOD_POOL } from '../data/reforgeData';
+import { itemCopyForParsing } from './itemCopyText';
+import { readWeaponDamageProperties, weaponDamageLabel } from './weaponDamageProperties';
 import type { BuildReforgePreset, ItemCategory, ParsedItem, ParsedModLine } from '../types/poe2';
 
 const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
-  { pattern: /crossbow|석궁/i, category: 'crossbow' },
+  { pattern: /\bcrossbows?\b|석궁|쇠뇌/i, category: 'crossbow' },
+  { pattern: /\bclaws?\b|클로/i, category: 'claw' },
+  { pattern: /\baxes?\b|도끼/i, category: 'axe' },
+  { pattern: /\bdaggers?\b|단검/i, category: 'dagger' },
+  { pattern: /\bswords?\b|검/i, category: 'sword' },
+  { pattern: /\bflails?\b|도리깨/i, category: 'flail' },
+  { pattern: /\btalismans?\b|부적/i, category: 'talisman' },
+  { pattern: /\btrap\s*tools?\b|덫 도구|^traps?$|^덫$/i, category: 'trap' },
+  { pattern: /\bquivers?\b|화살통/i, category: 'quiver' },
   { pattern: /\bbows?\b|활/i, category: 'bow' },
-  { pattern: /spear|창/i, category: 'spear' },
-  { pattern: /quartersta|육척봉/i, category: 'quarterstaff' },
-  { pattern: /wand|마법봉/i, category: 'wand' },
-  { pattern: /body armour|갑옷/i, category: 'body_armour' },
-  { pattern: /gloves|장갑/i, category: 'gloves' },
-  { pattern: /boots|장화/i, category: 'boots' },
-  { pattern: /rings?|반지/i, category: 'ring' },
-  { pattern: /amulets?|목걸이/i, category: 'amulet' },
+  { pattern: /\bspears?\b|창/i, category: 'spear' },
+  { pattern: /\bquartersta\w*|\bwarsta(?:ff|ves|ffs)\b|육척봉|쿼터스태프/i, category: 'quarterstaff' },
+  { pattern: /\bstaves?\b|\bstaff\b|지팡이/i, category: 'staff' },
+  { pattern: /\bsceptres?\b|셉터/i, category: 'sceptre' },
+  { pattern: /\bwands?\b|마법봉/i, category: 'wand' },
+  { pattern: /\bmaces?\b|철퇴/i, category: 'mace' },
+  { pattern: /\bbody armours?\b|갑옷/i, category: 'body_armour' },
+  { pattern: /\bhelmets?\b|투구/i, category: 'helmet' },
+  { pattern: /\bgloves\b|장갑/i, category: 'gloves' },
+  { pattern: /\bboots\b|\bshoes\b|\bgreaves\b|\bsandals\b|\bsabatons\b|장화/i, category: 'boots' },
+  { pattern: /\bbelts?\b|허리띠/i, category: 'belt' },
+  { pattern: /\bshields?\b|\bbucklers?\b|\btarges?\b|\b(?:tower|crest)\s*shields?\b|방패|버클러/i, category: 'shield' },
+  { pattern: /\bfoci\b|\bfocus\b|집중구/i, category: 'focus' },
+  { pattern: /\brings?\b|반지/i, category: 'ring' },
+  { pattern: /\bamulets?\b|목걸이/i, category: 'amulet' },
 ];
 
 export function detectItemCategory(itemClass: string, baseType: string): ItemCategory {
-  const combined = `${itemClass} ${baseType}`;
-  for (const entry of CLASS_MAP) {
-    if (entry.pattern.test(combined)) {
-      return entry.category;
+  for (const source of [itemClass, baseType]) {
+    if (!source) continue;
+    for (const entry of CLASS_MAP) {
+      if (entry.pattern.test(source)) {
+        return entry.category;
+      }
     }
   }
   return 'unknown';
@@ -91,11 +110,11 @@ function classifyModLine(
   index: number,
   preset?: BuildReforgePreset,
 ): ParsedModLine {
-  const isImplicit = /\(implicit\)|\(고정\)/i.test(rawLine);
+  const isImplicit = /\(implicit\)|\(고정\)|\(enchant\)|\(인챈트\)/i.test(rawLine);
   const isFractured = /\(fractured\)|\(분열\)/i.test(rawLine);
   const isRune = /\(rune\)|\(룬\)/i.test(rawLine);
   const cleanText = rawLine
-    .replace(/\s*\((implicit|fractured|rune|crafted|고정|분열|룬)\)/gi, '')
+    .replace(/\s*\((implicit|fractured|rune|crafted|enchant|고정|분열|룬|인챈트)\)/gi, '')
     .trim();
   const kind: ParsedModLine['kind'] = isFractured
     ? 'fractured'
@@ -143,17 +162,11 @@ function parseRarity(line: string): ParsedItem['rarity'] {
   return 'Unknown';
 }
 
-function parseDamageRange(text: string): number {
-  const matches = [...text.matchAll(/(\d+)\s*[-~]\s*(\d+)/g)];
-  if (matches.length === 0) return 0;
-  return matches.reduce((sum, m) => sum + (Number(m[1]) + Number(m[2])) / 2, 0);
-}
-
 export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset): ParsedItem | null {
   const normalized = rawText.replace(/\r\n/g, '\n').trim();
   if (!normalized) return null;
 
-  const sections = normalized
+  const sections = itemCopyForParsing(normalized)
     .split(/\n-{4,}\n/)
     .map((sec) =>
       sec
@@ -173,8 +186,8 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
   for (const line of header) {
     if (/^(Item Class|아이템 종류)\s*:/i.test(line)) {
       itemClass = line.split(':').slice(1).join(':').trim();
-    } else if (/^(Rarity|아이템 희귀도)\s*:/i.test(line)) {
-      rarity = parseRarity(line);
+    } else if (/^(Rarity|아이템 희귀도|희귀도)\s*:/i.test(line)) {
+      rarity = parseRarity(line.slice(line.indexOf(':') + 1).trim());
     } else {
       nameLines.push(line);
     }
@@ -185,12 +198,12 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
   const category = detectItemCategory(itemClass, baseType);
 
   let itemLevel = 1;
+  let itemLevelKnown = false;
   let quality = 0;
   let sockets = 0;
   let corrupted = false;
-  let physAvg = 0;
-  let eleAvg = 0;
   let aps = 0;
+  const damageLines: string[] = [];
 
   let modStartIndex = 1;
   for (let i = 1; i < sections.length; i++) {
@@ -205,7 +218,12 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
     let isMetaSection = false;
     for (const line of sec) {
       if (/^(Item Level|아이템 레벨)\s*:/i.test(line)) {
-        itemLevel = Number(line.match(/\d+/)?.[0] ?? 1);
+        const value = line.slice(line.indexOf(':') + 1).trim();
+        const parsed = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+        if (Number.isSafeInteger(parsed) && parsed > 0) {
+          itemLevel = parsed;
+          itemLevelKnown = true;
+        }
         isMetaSection = true;
       } else if (/^(Quality|퀄리티)\s*:/i.test(line)) {
         quality = Number(line.match(/\d+/)?.[0] ?? 0);
@@ -214,16 +232,13 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
         const after = line.split(':')[1] ?? '';
         sockets = (after.match(/[SRGBW]/gi) ?? []).length;
         isMetaSection = true;
-      } else if (/^(Physical Damage|물리 피해)\s*:/i.test(line)) {
-        physAvg = parseDamageRange(line);
-        isMetaSection = true;
-      } else if (/^(Elemental Damage|원소 피해)\s*:/i.test(line)) {
-        eleAvg = parseDamageRange(line);
+      } else if (weaponDamageLabel(line)) {
+        damageLines.push(line);
         isMetaSection = true;
       } else if (/^(Attacks per Second|초당 공격 횟수)\s*:/i.test(line)) {
         aps = Number(line.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
         isMetaSection = true;
-      } else if (/^(?:Requirements|요구사항|Level|레벨|Str|Dex|Int|힘|민첩|지능|Armour|Evasion Rating|Evasion|Energy Shield|Runic Ward|Ward|Spirit|Block chance|방어도|회피|에너지 보호막|룬 수호|정신력|막기 확률|Critical Hit Chance|치명타 명중 확률|Reload Time)\s*:/i.test(line)) {
+      } else if (/^(?:Requirements|요구사항|요구 레벨|Level|레벨|Str|Dex|Int|힘|민첩|지능|Armour|Evasion Rating|Evasion|Energy Shield|Runic Ward|Ward|Spirit|Block chance|방어도|회피|에너지 보호막|룬 수호|정신력|막기 확률|Critical Hit Chance|치명타 명중 확률|Reload Time|재장전 시간|Weapon Range|무기 사거리|Chaos Damage|카오스 피해)\s*:/i.test(line)) {
         isMetaSection = true;
       }
     }
@@ -235,7 +250,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
 
   const modSections = sections.slice(modStartIndex).filter((sec) => {
     const txt = sec.join(' ').trim();
-    return !/^(Corrupted|타락함|Mirrored|복제됨|Note:|메모:)/i.test(txt);
+    return !/^(Corrupted|타락함|Mirrored|복제됨|Unidentified|미확인|Note:|메모:)/i.test(txt);
   });
 
   const allRawMods = modSections.flat();
@@ -246,6 +261,9 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
   const suffixCount = explicitMods.filter((m) => m.slot === 'suffix').length;
   const hasFractured = mods.some((m) => m.kind === 'fractured');
 
+  const { physical, elemental } = readWeaponDamageProperties(damageLines);
+  const physAvg = physical ? (physical.min + physical.max) / 2 : 0;
+  const eleAvg = elemental ? (elemental.min + elemental.max) / 2 : 0;
   const physDps = aps > 0 && physAvg > 0 ? Math.round(physAvg * aps) : undefined;
   const eleDps = aps > 0 && eleAvg > 0 ? Math.round(eleAvg * aps) : undefined;
   const totalDps =
@@ -261,6 +279,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
     name,
     baseType,
     itemLevel,
+    itemLevelKnown,
     quality,
     corrupted,
     hasFractured,

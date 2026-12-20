@@ -156,13 +156,12 @@ describe('per-element resistances and caps', () => {
     expect(b.resistances.lightning.effectivePct).toBe(0);
     expect(b.resistances.lightning.overcapPct).toBe(-75);
 
-    // Legacy 3-element average = (200+160+60)/3 - 60 = 80 -> capped 75!
+    // Legacy 3-element average = (200+160+60)/3 - 60 = 80 -> capped 75
     expect(b.resistances.averageElePct).toBe(75);
     expect(b.resistances.lowestEleType).toBe('lightning');
     expect(b.resistances.lowestElePct).toBe(0);
     expect(b.resistances.hasSingleElementGap).toBe(true);
 
-    // Lightning max hit is 1/4 of Fire/Cold max hit and is marked weakest!
     expect(b.maxHits.fire.maxHit).toBe(b.maxHits.cold.maxHit);
     expect(b.maxHits.lightning.maxHit).toBeLessThan(b.maxHits.fire.maxHit! / 3);
     expect(b.maxHits.lightning.isWeakest).toBe(true);
@@ -195,7 +194,7 @@ describe('per-element resistances and caps', () => {
     // Fire: 140 - 60 = 80, cap = 75 + 3 + 2 = 80
     expect(b.resistances.fire.capPct).toBe(80);
     expect(b.resistances.fire.effectivePct).toBe(80);
-    // Cold & Lightning: 50% of 140 Fire = +70 - 60 = 10%, cap = 75 + 2 (all) + 3 (Forged in Flame) = 80 (no double-count of +2 all!)
+    // Cold & Lightning: 50% of 140 Fire = +70 - 60 = 10%, cap = 75 + 2 (all) + 3 (Forged in Flame) = 80 (no double-count of +2 all)
     expect(b.resistances.cold.rawPct).toBe(10);
     expect(b.resistances.cold.capPct).toBe(80);
     expect(b.resistances.lightning.rawPct).toBe(10);
@@ -302,16 +301,12 @@ describe('per-damage-type max hits and special PoE 2 defense rules', () => {
     const report = calculatePob2Build(tree, gems, socketables, state);
     const b = calculatePob2Breakdown(tree, gems, socketables, state);
 
-    // Mysterious Lineage: 15% more maximum Life -> moreMult 1.15
     expect(b.pools.life.moreMult).toBeCloseTo(1.15, 2);
     expect(b.pools.life.moreSources.length).toBeGreaterThanOrEqual(1);
     expect(b.pools.life.final).toBe(report.totalLife);
-    // Giant's Blood halves Str -> Life
     expect(b.pools.life.flatSources.some((s) => s.detailKo.includes('거인의 피'))).toBe(true);
-    // Sacred Rituals adds ES share as postAdd after % increased Armour
     expect(b.pools.armour.postAdd).toBeGreaterThan(0);
     expect(b.pools.armour.computed + b.pools.armour.postAdd).toBe(report.totalArmour);
-    // Hulking Form scales small passive incArmour by 1.5x
     expect(b.assumptions.smallPassiveEffectPct).toBe(50);
     expect(b.pools.armour.incSources.some((s) => s.detailKo.includes('×1.5'))).toBe(true);
     assertPoolReconciles(b.pools.armour, report.totalArmour, 'combined/armour');

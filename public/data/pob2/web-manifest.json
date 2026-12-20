@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "luaRuntime": "wasmoon-lua5.4",
+  "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+  "commit": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "calculation": {
+    "treeVersion": "1_0",
+    "gamePatch": null,
+    "coverage": "pob2-generated-data-at-commit"
+  },
+  "desktopBundleSha256": "1b828db752ed7da6c489556d3552c103905d4f391d24024549d72e1c8a61bda5",
+  "files": 1286,
+  "wlModules": [
+    "__wl_host/wl/calcs.lua",
+    "__wl_host/wl/core.lua",
+    "__wl_host/wl/import_character.lua",
+    "__wl_host/wl/items.lua",
+    "__wl_host/wl/optimize.lua",
+    "__wl_host/wl/power.lua"
+  ],
+  "rawBytes": 47674515,
+  "bundleBytes": 5846896,
+  "bundleSha256": "c8f459137919c2b1fc814cea772c8056e4012ba3bf05c2c14ca6937b75dfded1",
+  "containerSha256": "82b60a026335f27256e68345d171b06f121b607779407c55b9b679787cbc8d39",
+  "transpiledCompoundOps": 23,
+  "transpiledOptChainOps": 12,
+  "transpiledBareContinueOps": 4,
+  "transpiledArrowLambdaOps": 1,
+  "transpiledFiles": [
+    {
+      "path": "runtime/lua/dkjson.lua",
+      "compound": 0,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0,
+      "envFix": 1
+    },
+    {
+      "path": "src/Classes/CompareBuySimilar.lua",
+      "compound": 2,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Classes/GemTooltip.lua",
+      "compound": 0,
+      "optChain": 1,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Classes/Item.lua",
+      "compound": 6,
+      "optChain": 2,
+      "bareContinue": 3,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Classes/ItemsTab.lua",
+      "compound": 3,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Classes/PassiveTreeView.lua",
+      "compound": 1,
+      "optChain": 2,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Classes/Tooltip.lua",
+      "compound": 6,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Modules/BuildExportPoE2.lua",
+      "compound": 0,
+      "optChain": 6,
+      "bareContinue": 1,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Modules/CalcOffence.lua",
+      "compound": 0,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 1
+    },
+    {
+      "path": "src/Modules/CalcSetup.lua",
+      "compound": 1,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Modules/CalcTriggers.lua",
+      "compound": 2,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Modules/ItemTools.lua",
+      "compound": 1,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Modules/Main.lua",
+      "compound": 1,
+      "optChain": 0,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    },
+    {
+      "path": "src/Modules/ModParser.lua",
+      "compound": 0,
+      "optChain": 1,
+      "bareContinue": 0,
+      "arrowLambda": 0
+    }
+  ]
+}

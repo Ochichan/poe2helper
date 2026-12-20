@@ -1,3 +1,4 @@
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { BUILD_PRESETS } from '../data/buildPresets';
@@ -5,7 +6,10 @@ import { POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2TreeNode } from '../types/pob2';
-import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+import { isImeComposing } from '../utils/ime';
+import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { useDismiss } from './useDismiss';
+import { useModalFocus } from './useModalFocus';
 
 interface IndexedPassiveNode {
   node: Pob2TreeNode;
@@ -35,7 +39,10 @@ export function indexPassiveNodesForPalette(nodes: Record<string, Pob2TreeNode>)
       nameKo,
       nameKoLower: nameKo.toLowerCase(),
       nameEnLower: node.name.toLowerCase(),
-      statsLower: node.stats.map((s) => s.toLowerCase()),
+      statsLower: node.stats.flatMap((s) => {
+        const ko = localizePoe2StatKo(s);
+        return ko !== s ? [s.toLowerCase(), ko.toLowerCase()] : [s.toLowerCase()];
+      }),
       kindWeight: NODE_KIND_WEIGHT[node.kind] ?? 0,
     };
   });
@@ -89,6 +96,8 @@ interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   onJumpToTreeNode?: (nodeId: string) => void;
+  onOpenImport?: () => void;
+  onOpenSettings?: () => void;
 }
 
 interface PaletteEntry {
@@ -100,61 +109,115 @@ interface PaletteEntry {
   run: () => void;
 }
 
-export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: CommandPaletteProps) {
+export function CommandPalette({
+  store,
+  open,
+  onClose,
+  onJumpToTreeNode,
+  onOpenImport,
+  onOpenSettings,
+}: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeOptionRef = useRef<HTMLButtonElement | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  useDismiss(open, onClose, null);
+  useModalFocus(open, dialogRef, { initialFocusRef: inputRef });
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setCursor(0);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    lastPointerRef.current = null;
+  }, [open]);
+
+  useEffect(() => {
+    if (open) {
+      activeOptionRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, cursor]);
 
   const staticEntries = useMemo<PaletteEntry[]>(() => {
+    const currentSet = activeGearSet(store.pob2State);
+    const nextSet = currentSet === 1 ? 2 : currentSet === 2 && hasThirdWeaponSet(store.pob2State) ? 3 : 1;
     const entries: PaletteEntry[] = [
-      // AI Build Coach & A2UI
+      ...(onOpenImport
+        ? [
+            {
+              id: 'act-universal-import',
+              groupKo: '빠른 동작',
+              titleKo: '빌드 · 링크 · .build 파일 가져오기',
+              subtitleKo: 'Mobalytics · Maxroll · poe.ninja · pobb.in · .build · .filter 자동 인식',
+              keywords: 'import mobalytics maxroll pobbin ninja pastebin build filter 가져오기 링크 드롭',
+              run: onOpenImport,
+            },
+          ]
+        : []),
+      ...(onOpenSettings
+        ? [
+            {
+              id: 'act-open-settings',
+              groupKo: '빠른 동작',
+              titleKo: '앱 설정 · 화면 모드 · 게임 자동 연동 열기',
+              subtitleKo: '간편/전문가 모드, 글꼴 크기, Client.txt 게임 연동, 단축키',
+              keywords: 'settings config client log font simple expert 설정 연동 글꼴 간편 전문가',
+              run: onOpenSettings,
+            },
+          ]
+        : []),
+      ...(store.isDesktop
+        ? [
+            {
+              id: 'act-toggle-hud',
+              groupKo: '빠른 동작',
+              titleKo: '미니 오버레이 창 전환',
+              subtitleKo: '게임 옆에 띄워두는 한 줄 요약 오버레이로 전환합니다',
+              keywords: 'hud mini overlay 미니 창 오버레이',
+              run: () => void store.toggleCompactHud(),
+            },
+          ]
+        : []),
       {
         id: 'nav-ai-coach',
         groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 빌드 코치 · A2UI 워크스테이션 열기',
-        subtitleKo: 'ChatGPT 구독 OAuth · API 키 · 실시간 계산기 + A2UI 제안',
-        keywords: 'ai coach chat a2ui openai chatgpt claude 빌드 코치 채팅 상담',
+        titleKo: 'AI 빌드 코치 열기',
+        subtitleKo: '무료 기본 코치 · ChatGPT / Claude 연결 · 맞춤 빌드 상담',
+        keywords: 'ai coach chat openai chatgpt claude 빌드 코치 채팅 상담',
         run: () => store.setActiveView('ai'),
       },
-      {
-        id: 'act-ai-drawer',
-        groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 코치 우측 드로어 토글 (Ctrl+L)',
-        subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
-        keywords: 'ai drawer ctrl+l 드로어 사이드 채팅',
-        run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
-      },
+      ...(store.activeView !== 'ai'
+        ? [
+            {
+              id: 'act-ai-drawer',
+              groupKo: 'AI 빌드 코치',
+              titleKo: `AI 코치 옆창 토글 (${store.isDesktop ? 'Ctrl+L' : 'Alt+L'})`,
+              subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
+              keywords: 'ai drawer ctrl+l alt+l 드로어 옆창 사이드 채팅',
+              run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
+            },
+          ]
+        : []),
       {
         id: 'act-ai-connect',
         groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 구독 · API 키 연결 설정 열기',
-        subtitleKo: 'OpenAI Sign in with ChatGPT · Claude CLI · OS 키체인 API 키',
-        keywords: 'ai oauth login subscription key api chatgpt claude 연결 로그인',
+        titleKo: 'AI 계정 · API 키 연결 설정 열기',
+        subtitleKo: 'ChatGPT 로그인 · Claude 연결 · API 키 설정',
+        keywords: 'ai login subscription key api chatgpt claude 연결 로그인',
         run: () => store.setAiConnectionModalOpen(true),
       },
       {
         id: 'act-ai-consult-form',
         groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 1.0 맞춤 빌드 상담 폼 열기 (A2UI)',
-        subtitleKo: '목표·방어 계층·예산을 인터랙티브 카드로 선택',
-        keywords: 'ai build consult form a2ui 상담 폼 추천',
+        titleKo: '맞춤 빌드 상담 시작하기',
+        subtitleKo: '플레이 스타일·방어 방식·예산을 골라 1.0 빌드 추천받기',
+        keywords: 'ai build consult form 상담 추천 스타터',
         run: () => {
           void store.sendAiMessage('새 빌드 상담 폼을 열어서 내 조건에 맞는 1.0 빌드를 추천해 줘.', { openDrawer: true });
         },
       },
-      // Build tabs
       {
         id: 'nav-build-vault',
         groupKo: '빌드 화면',
@@ -170,7 +233,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         id: 'nav-build-tree',
         groupKo: '빌드 화면',
         titleKo: '패시브 트리 · 무기 세트 · 성유 · 아틀라스',
-        subtitleKo: '4,879노드 패시브 트리 및 주얼·성유·아틀라스 트리',
+        subtitleKo: '패시브 트리 및 주얼·성유·아틀라스 트리',
         keywords: 'tree passive jewel anoint atlas 트리 주얼 성유 아틀라스',
         run: () => {
           store.setBuildSubTab('tree');
@@ -259,41 +322,48 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         groupKo: '빌드 화면',
         titleKo: '공식 .build 한글 가이드',
         subtitleKo: '인게임 BuildPlanner 폴더 저장 및 툴팁 미리보기',
-        keywords: 'guide .build 가이드',
+        keywords: 'guide .build 가이드 육성 공략 leveling tutorial',
         run: () => {
           store.setBuildSubTab('guide');
           store.setActiveView('build');
         },
       },
-      // Other app screens
+      {
+        id: 'nav-shop',
+        groupKo: '앱 화면',
+        titleKo: '장비 쇼핑',
+        subtitleKo: '장비별 거래소 검색 조건, 가이드 쇼핑 목록, 예산 조합',
+        keywords: 'trade shop budget gear equipment upgrade 매물 거래소 장바구니 장비 쇼핑 예산',
+        run: () => store.setActiveView('shop'),
+      },
       {
         id: 'nav-command',
         groupKo: '앱 화면',
-        titleKo: '지휘관 파견 · 거래 프리셋',
-        subtitleKo: '정복자 요새 지휘관 파견 타이머 및 거래 프리셋',
-        keywords: 'command dispatch trade 지휘관 파견 거래',
+        titleKo: '지휘관 · 거래 장부',
+        subtitleKo: '정복자 요새 지휘관 파견 타이머 및 거래 수익 장부',
+        keywords: 'command dispatch trade 지휘관 파견 거래 장부',
         run: () => store.setActiveView('command'),
       },
       {
         id: 'nav-reforge',
         groupKo: '앱 화면',
-        titleKo: '감정 · 재련 확률 · 이코노미 시세',
-        subtitleKo: '아이템 감정, 피의 약병 재련 확률, 시세 알림',
-        keywords: 'reforge appraise market 감정 재련 시세',
+        titleKo: '감정 · 제작 · 시세',
+        subtitleKo: '아이템 감정, 화폐 시세 알림, 제작 시뮬레이터, 옵션 사전',
+        keywords: 'reforge appraise market craft db 감정 재련 제작 시세',
         run: () => store.setActiveView('reforge'),
       },
       {
         id: 'nav-campaign',
         groupKo: '앱 화면',
-        titleKo: '캠페인 · 아틀라스 맵핑 · 사망 분석',
-        subtitleKo: '1~6막 보상 체크리스트, 맵핑 텔레메트리, 사망 취약점 분석',
+        titleKo: '캠페인 · 맵핑 · 사망',
+        subtitleKo: '1~6막 보상 체크리스트, 맵핑 수익 기록, 사망 원인 분석',
         keywords: 'campaign atlas deaths 캠페인 맵핑 사망',
         run: () => store.setActiveView('campaign'),
       },
       {
         id: 'nav-cheatsheet',
         groupKo: '앱 화면',
-        titleKo: '리그 콘텐츠 치트시트 11종',
+        titleKo: `공략 치트시트 (${store.cheatSheets.length}종)`,
         subtitleKo: '시련·균열·의식·탐험·환영·정복자 핵심 공략',
         keywords: 'cheatsheet league 치트시트 공략',
         run: () => store.setActiveView('cheatsheet'),
@@ -301,57 +371,65 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       {
         id: 'nav-regex',
         groupKo: '앱 화면',
-        titleKo: '정규식 퀵슬롯 빌더',
-        subtitleKo: '경로석·상인·석판 250자 검색 정규식 생성',
-        keywords: 'regex 정규식 퀵슬롯',
+        titleKo: '필터 · 상점 검색어',
+        subtitleKo: '아이템 필터 생성·설치 및 경로석·상인·서판·유물 250자 검색어',
+        keywords: 'regex filter relic waystone tablet 정규식 유물 필터 경로석 서판 석판 상점 검색어',
         run: () => store.setActiveView('regex'),
       },
       {
         id: 'nav-squad',
         groupKo: '앱 화면',
-        titleKo: '오픈런 · 파티 공유 보드',
-        subtitleKo: '10인 이하 파티 서버 동기화 및 공유 보드',
-        keywords: 'squad party checklist 오픈런 파티 체크리스트',
+        titleKo: '커뮤니티 · 파티',
+        subtitleKo: '인기 스타터 구경, 10인 이하 파티 시너지 및 공유 보드',
+        keywords: 'squad party checklist community 오픈런 파티 체크리스트 커뮤니티',
         run: () => store.setActiveView('squad'),
       },
-      // Quick Actions
       {
         id: 'act-undo',
         groupKo: '빠른 동작',
-        titleKo: '빌드 변경 실행 취소 (Undo)',
+        titleKo: '빌드 변경 실행 취소 (Ctrl+Z)',
         subtitleKo: '직전 빌드 변경을 되돌립니다',
         keywords: 'undo 실행 취소 되돌리기',
         run: () => {
-          store.undoPob2Build();
+          if (!store.undoPob2Build()) {
+            store.pushToast('gold', '되돌릴 기록이 없습니다', '현재 세션에 실행 취소할 빌드 변경 기록이 없습니다.');
+          }
         },
       },
       {
         id: 'act-redo',
         groupKo: '빠른 동작',
-        titleKo: '빌드 변경 다시 실행 (Redo)',
+        titleKo: '빌드 변경 다시 실행 (Ctrl+Y)',
         subtitleKo: '되돌린 빌드 변경을 다시 적용합니다',
         keywords: 'redo 다시 실행',
         run: () => {
-          store.redoPob2Build();
+          if (!store.redoPob2Build()) {
+            store.pushToast('gold', '다시 실행할 기록이 없습니다', '실행 취소해 둔 빌드 변경 기록이 없습니다.');
+          }
         },
       },
       {
         id: 'act-ws-toggle',
         groupKo: '빠른 동작',
-        titleKo: `무기 세트 전환 (현재 세트 ${store.pob2State.activeWeaponSet === 2 ? 'II → I' : 'I → II'})`,
+        titleKo: `무기 세트 전환 (현재 세트 ${'I'.repeat(currentSet)} → ${'I'.repeat(nextSet)})`,
         subtitleKo: '무기 세트 I/II 및 무기 세트 패시브 즉시 전환',
         keywords: 'weapon set swap 무기 세트 전환',
-        run: () => store.setPob2ActiveWeaponSet(store.pob2State.activeWeaponSet === 2 ? 1 : 2),
+        run: () => store.setPob2ActiveWeaponSet(nextSet),
       },
       {
         id: 'act-copy-code',
         groupKo: '빠른 동작',
-        titleKo: '현재 빌드 공유 코드(WLP2) 복사',
-        subtitleKo: '클립보드에 전체 빌드 코드를 복사합니다',
+        titleKo: '현재 빌드 공유 코드 복사',
+        subtitleKo: '클립보드에 전체 빌드 공유 코드를 복사합니다',
         keywords: 'copy code export share 코드 복사 공유',
         run: () => {
-          void writeClipboard(store.exportPob2ShareCode());
-          store.pushToast('jade', '빌드 코드 복사 완료', 'WLP2 공유 코드를 클립보드에 복사했습니다.');
+          void writeClipboard(store.exportPob2ShareCode()).then((ok) => {
+            store.pushToast(
+              ok ? 'jade' : 'crimson',
+              ok ? '빌드 코드 복사 완료' : '빌드 코드 복사 실패',
+              ok ? '전체 빌드 공유 코드를 클립보드에 복사했습니다.' : '클립보드 권한을 확인해 주세요.',
+            );
+          });
         },
       },
     ];
@@ -378,6 +456,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         subtitleKo: preset.taglineKo,
         keywords: `${preset.nameKo} ${preset.classId} ${preset.ascendancyId} ${preset.taglineKo}`,
         run: () => {
+          if (store.isDemoDataActive) store.clearDemoData();
           store.applyBuildPreset(preset.id);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
@@ -395,12 +474,17 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         run: () => {
           store.setBuildSubTab('gear');
           store.setActiveView('build');
+          store.pushToast(
+            'gold',
+            `고유 아이템 안내 · ${u.nameKo}`,
+            `${u.baseTypeKo} · ${u.summaryKo} (장비 탭 우측 [고유]에서 "${u.nameKo}" 검색 후 장착 가능)`,
+          );
         },
       });
     }
 
     return entries;
-  }, [store]);
+  }, [store, onOpenImport, onOpenSettings]);
 
   const indexedTreeNodes = useMemo(
     () => (store.pob2Bundle ? indexPassiveNodesForPalette(store.pob2Bundle.tree.nodes) : []),
@@ -420,7 +504,6 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
 
     const out = matched.slice(0, 12);
 
-    // Full-tree ranked passive node search when query has 2+ chars
     if (q.length >= 2 && indexedTreeNodes.length > 0) {
       for (const { node, nameKo } of searchPassiveNodesForPalette(indexedTreeNodes, q, 8)) {
         out.push({
@@ -458,19 +541,23 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 80,
+        zIndex: 92,
         background: 'rgba(6, 8, 12, 0.72)',
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'center',
         padding: '72px 16px 24px',
       }}
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label="빠른 검색 및 커맨드 팔레트"
+        aria-label="빠른 검색"
         style={{
           width: '100%',
           maxWidth: 620,
@@ -482,20 +569,31 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
           display: 'flex',
           flexDirection: 'column',
         }}
-        onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && !isImeComposing(e)) {
             e.preventDefault();
             onClose();
-          } else if (e.key === 'ArrowDown') {
+            return;
+          }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            const target = e.target as HTMLElement | null;
+            const inSearchOrOption =
+              target === inputRef.current || target?.getAttribute('role') === 'option';
+            if (!inSearchOrOption) return;
             e.preventDefault();
-            setCursor((c) => Math.min(results.length - 1, c + 1));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setCursor((c) => Math.max(0, c - 1));
-          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            execute(results[cursor]);
+            if (results.length === 0) {
+              setCursor(0);
+              return;
+            }
+            const nextIdx =
+              e.key === 'ArrowDown'
+                ? Math.min(results.length - 1, cursor + 1)
+                : Math.max(0, cursor - 1);
+            setCursor(nextIdx);
+            if (target?.getAttribute('role') === 'option') {
+              const options = dialogRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]');
+              options?.[nextIdx]?.focus();
+            }
           }
         }}
       >
@@ -512,18 +610,34 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
           <input
             ref={inputRef}
             className="input"
+            role="combobox"
+            aria-expanded={results.length > 0}
+            aria-controls="wl-quick-search-listbox"
+            aria-activedescendant={results[cursor] ? `wl-quick-opt-${results[cursor].id}` : undefined}
+            aria-autocomplete="list"
             style={{ border: 'none', background: 'transparent', padding: 0, flex: 1, fontSize: 14 }}
             placeholder="화면, 빌드, 프리셋, 패시브 노드, 고유 아이템, 동작 검색... (↑↓ 이동 · Enter 실행)"
             aria-label="빠른 검색어 입력"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !isImeComposing(e)) {
+                e.preventDefault();
+                execute(results[cursor]);
+              }
+            }}
           />
           <button type="button" className="btn btn-sm btn-ghost" aria-label="빠른 검색 닫기" onClick={onClose}>
             <X size={14} />
           </button>
         </div>
 
-        <div style={{ maxHeight: 420, overflowY: 'auto', padding: '6px' }}>
+        <div
+          id="wl-quick-search-listbox"
+          role="listbox"
+          aria-label="검색 결과"
+          style={{ maxHeight: 'min(420px, calc(100dvh - 170px))', overflowY: 'auto', padding: '6px' }}
+        >
           {results.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
               일치하는 항목이 없습니다.
@@ -534,8 +648,18 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
               return (
                 <button
                   key={entry.id}
+                  id={`wl-quick-opt-${entry.id}`}
+                  ref={active ? activeOptionRef : null}
                   type="button"
-                  onMouseEnter={() => setCursor(idx)}
+                  role="option"
+                  aria-selected={active}
+                  onMouseMove={(e) => {
+                    const prev = lastPointerRef.current;
+                    if (prev && prev.x === e.clientX && prev.y === e.clientY) return;
+                    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+                    setCursor(idx);
+                  }}
+                  onFocus={() => setCursor(idx)}
                   onClick={() => execute(entry)}
                   style={{
                     width: '100%',

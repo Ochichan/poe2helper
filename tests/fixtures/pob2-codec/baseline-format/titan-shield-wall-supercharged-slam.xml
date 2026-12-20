@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Warrior" ascendClassName="Titan" mainSocketGroup="1" buildName="방패벽 · 슈퍼차지 강타 타이탄 (1.0 버프 근접 국밥)"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="47175,38646,23570,41031,54232,16168,55478,48006,7721,27726,32416,18742,62732,25374,45969,28510,56910,14926,50609,53589,48670,41646,14091,23993,42981,44659,36629,26532,46023,26324,27950,41657,45992,17029,60620,25482,16725,36163,31609,33978,54485,57703,19674,41493,50253,38130,53194,35876,62216,26070,26725,58838,53921,63114,21387,53719,27082,3446,32349,54811,34210,64939,30123,6923,1087,52298,4527,59945,23307,53785,10474,64443,62498,51561,2491,59777,27296,59785,1200,55190,32534,35453,42275,19424,60634,27418,30115,51690,12000"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="보스 뚝배기 주력: 슈퍼차지 강타 (1.0 이동 차징 · 여진 35%)" includeInFullDPS="false">
+      <Gem nameSpec="Supercharged Slam" skillId="SuperchargedSlamPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Fist of War III" skillId="FistOfWarSupportPlayerThree" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Aftershock II" skillId="SupportAftershockChancePlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Brutality I" skillId="SupportBrutalityPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Tectonic Slams" skillId="SupportSlamAftershocksPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Execute II" skillId="SupportExecutePlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="매핑 균열 폭파: 방패벽 (Ahn&apos;s Citadel · Kaom&apos;s Madness)" includeInFullDPS="false">
+      <Gem nameSpec="Shield Wall" skillId="ShieldWallPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Ahn&apos;s Citadel" skillId="SupportAhnsCitadelPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Kaom&apos;s Madness" skillId="SupportKaomsMadnessPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Fortress II" skillId="SupportWallFortressPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Brutality I" skillId="SupportBrutalityPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Magnified Area II" skillId="SupportMagnifiedAreaPlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="방패벽 기폭 · 수호: 요새화의 함성" includeInFullDPS="false">
+      <Gem nameSpec="Fortifying Cry" skillId="FortifyingCryPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Enraged Warcry II" skillId="SupportEnragedWarcryPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Echoing Cry" skillId="SupportEchoingCryPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Cooldown Recovery II" skillId="SupportCooldownRecoveryPlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="강타 증폭: 지옥불 함성" includeInFullDPS="false">
+      <Gem nameSpec="Infernal Cry" skillId="InfernalCryPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Second Wind II" skillId="SupportSecondWindPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Magnified Area I" skillId="SupportMagnifiedAreaPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="기동 · 균열 기폭 · 방어 파쇄: 도약 강타" includeInFullDPS="false">
+      <Gem nameSpec="Leap Slam" skillId="LeapSlamPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Rage III" skillId="SupportRagePlayerThree" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Armour Break III" skillId="SupportArmourBreakPlayerThree" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 재의 전령 (과잉 피해 연쇄 폭발)" includeInFullDPS="false">
+      <Gem nameSpec="Herald of Ash" skillId="HeraldOfAshPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 긁어모은 판금 (방어 파쇄 시 추가 방어도)" includeInFullDPS="false">
+      <Gem nameSpec="Scavenged Plating" skillId="ScavengedPlatingPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+초고물리 양손 철퇴 (Giant&apos;s Blood 한손 장착 · 파룰 사냥 룬)
+양손 철퇴 (Two Hand Mace)
+Item Level: 80
+Physical Damage: 460-840
+Attacks per Second: 1.15
+Critical Hit Chance: 5%
+국부 물리 피해 증가와 물리 추가 피해 접두 2개 (1.0 치확 불필요)
+모든 근접 스킬 레벨 +5
+힘 +44
+공격 속도 14% 증가
+    </Item>
+    <Item id="2">
+Rarity: RARE
+방패벽 코어 초고방어 타워 실드 (Greust·황소 우상)
+타워 실드 (Tower Shield)
+Item Level: 80
+Armour: 1380
+최대 생명력 +165
+힘 +38
+막기 확률 15% 증가
+모든 원소 저항 +16%
+    </Item>
+    <Item id="3">
+Rarity: RARE
+순수 방어도 · 힘 투구
+판금 투구
+Item Level: 80
+Armour: 780
+최대 생명력 +165
+힘 +36
+화염 저항 +42%
+카오스 저항 +24%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+초고방어 판금 갑옷 (표범 우상 · 방어도→카오스 경감)
+판금 갑옷
+Item Level: 80
+Armour: 2450
+최대 생명력 +240
+힘 +46
+정신력 +40
+냉기 저항 +42%
+번개 저항 +42%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+멧돼지 우상 분노·함성 쿨감 장갑
+판금 장갑
+Item Level: 80
+Armour: 520
+최대 생명력 +130
+공격 속도 14% 증가
+물리 피해 16~28 추가
+화염 저항 +40%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+이동 속도 · 방어도 판금 장화
+판금 장화
+Item Level: 80
+Armour: 540
+이동 속도 30% 증가
+최대 생명력 +145
+힘 +34
+냉기 저항 +40%
+번개 저항 +38%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+근접 레벨 · 생명력 · 힘 목걸이
+목걸이
+Item Level: 80
+모든 근접 스킬 레벨 +3
+힘 +42
+최대 생명력 +135
+모든 원소 저항 +18%
+카오스 저항 +22%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+물리 추가 · 힘 · 저항 반지
+루비 반지
+Item Level: 80
+물리 피해 15~26 추가
+힘 +38
+최대 생명력 +105
+화염 저항 +38%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+물리 추가 · 카오스 저항 반지
+자수정 반지
+Item Level: 80
+물리 피해 15~26 추가
+힘 +38
+최대 생명력 +105
+번개 저항 +38%
+카오스 저항 +24%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+초고생명력 · 방어도 · 힘 허리띠
+허리띠
+Item Level: 80
+최대 생명력 +185
+힘 +44
+방어도 +240
+냉기 저항 +38%
+화염 저항 +36%
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

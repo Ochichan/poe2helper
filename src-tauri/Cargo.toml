@@ -1,6 +1,6 @@
 [package]
 name = "poe2helper"
-version = "0.2.0"
+version = "1.0.10"
 description = "Wraeclast Ledger — Lightweight ToS-safe Path of Exile 2 (1.0 Conquerors of Wraeclast) companion"
 authors = ["Ochichan"]
 edition = "2021"
@@ -17,7 +17,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 arboard = "3"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "gzip", "brotli", "deflate"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "sync", "net", "io-util", "process"] }
 futures-util = "0.3"
 getrandom = "0.3"
@@ -25,6 +25,9 @@ sha2 = "0.10"
 base64 = "0.22"
 url = "2"
 wraeclast-ctl = { path = "cli" }
+mlua = { version = "0.12", features = ["luajit", "vendored"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+encoding_rs = "0.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
@@ -38,10 +41,10 @@ keyring = { version = "3" }
 [workspace]
 members = ["cli"]
 
-# Size-first release build: a smaller executable downloads faster and starts with less disk IO.
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
+# LuaJIT reports errors by unwinding through Rust frames; abort would terminate on VM OOM.
+panic = "unwind"
 strip = true

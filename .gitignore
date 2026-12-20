@@ -12,3 +12,7 @@ tsconfig.tsbuildinfo
 server/*.db
 server/*.db-wal
 server/*.db-shm
+
+/.pob2-publish.lock
+/.pob2-publish.sqlite*
+/.pob2-publish-*/

@@ -140,11 +140,21 @@ describe('agent runtime', () => {
     expect(await runtime.handle({ command: 'build.guide.set', args: { guide } })).toMatchObject({ ok: true });
     expect(store.setOfficialBuildGuide).toHaveBeenLastCalledWith(INITIAL_OFFICIAL_BUILD_GUIDE);
 
+    const official = {
+      ...INITIAL_OFFICIAL_BUILD_GUIDE,
+      author: 'Grinding Gear Games',
+      passives: ['melee17'],
+      skills: [{ id: 'Metadata/Items/Gems/SkillGemEarthquake', support_skills: ['Metadata/Items/Gems/SupportGemAftershock'] }],
+      inventory_slots: [{ inventory_id: 'Weapon1', level_interval: [1, 50] as [number, number] }],
+    };
+    expect(await runtime.handle({ command: 'build.guide.set', args: { guide: official } })).toMatchObject({ ok: true });
+    expect(store.setOfficialBuildGuide).toHaveBeenLastCalledWith(official);
+
     for (const broken of [{ nam: 'typo' }, 'text', { ...INITIAL_OFFICIAL_BUILD_GUIDE, level_intervals: [] }]) {
       const reply = await runtime.handle({ command: 'build.guide.set', args: { guide: broken } });
       expect(reply).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
     }
-    expect(store.setOfficialBuildGuide).toHaveBeenCalledTimes(1);
+    expect(store.setOfficialBuildGuide).toHaveBeenCalledTimes(2);
   });
 
   it('imports only a share code that holds a complete build', async () => {

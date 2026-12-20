@@ -1,0 +1,27 @@
+{
+  "engine": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "input": "shipped bundle",
+  "exportedGemId": "Metadata/Items/Gems/SkillGemSpark",
+  "codec": {
+    "isMinion": false,
+    "name": "Spark",
+    "skillId": "SparkPlayer",
+    "socketGroup": 1
+  },
+  "nameOnly": {
+    "isMinion": false,
+    "name": "Spark",
+    "skillId": "SparkPlayer",
+    "socketGroup": 1
+  },
+  "explicitIds": {
+    "isMinion": false,
+    "name": "Spark",
+    "skillId": "SparkPlayer",
+    "socketGroup": 1
+  },
+  "diagnostics": [
+    [],
+    []
+  ]
+}

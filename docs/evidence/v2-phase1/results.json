@@ -1,0 +1,41 @@
+{
+  "generatedAt": "2026-12-14T09:29:13.729Z",
+  "phase": "Phase 1 (WP-03 ~ WP-08)",
+  "regexCatalog": {
+    "version": "1.0.0",
+    "sourceStatsSha256": "c414ca68a48ef299cd04eaab82af186c83dc801727c9c5d79d02ec19d8039f26",
+    "totalCount": 150,
+    "verifiedStatCount": 64,
+    "countsByMode": {
+      "waystone": 46,
+      "relic": 36,
+      "tablet": 24,
+      "vendor": 26,
+      "stash": 18
+    },
+    "enSamplePassCount": 150,
+    "koSamplePassCount": 150,
+    "failures": [],
+    "dictionarySyncVerified": true
+  },
+  "vitestPhase1Suites": {
+    "success": true,
+    "numTotalTestSuites": 8,
+    "numPassedTestSuites": 8,
+    "numTotalTests": 14,
+    "numPassedTests": 14,
+    "numFailedTests": 0,
+    "files": [
+      {
+        "name": "tests/filterAst10.test.ts",
+        "status": "passed",
+        "assertionCount": 7
+      },
+      {
+        "name": "tests/regexCatalog10.test.ts",
+        "status": "passed",
+        "assertionCount": 7
+      }
+    ]
+  }
+}

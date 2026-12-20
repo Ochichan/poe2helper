@@ -40,7 +40,7 @@ export const INITIAL_LAUNCH_CHECKLIST: LaunchChecklistItem[] = [
     id: 'p-1',
     group: 'patch_5min',
     titleKo: '치명타 보상 수치 확인 (활 · 주문 · 단검)',
-    detailKo: '일반 패시브 트리 치확 0% 삭제에 따른 무기 기본 치확 보정 확인. 활 보정이 약하면 바라쉬타/오라클/침투자 선택.',
+    detailKo: '일반 패시브 트리 치명타 명중 확률 증가 옵션 축소에 따른 무기 기본 치확 보정 확인. 활 보정이 약하면 바라쉬타/오라클/침투자 선택.',
     completed: false,
   },
   {
@@ -81,8 +81,8 @@ export const INITIAL_LAUNCH_CHECKLIST: LaunchChecklistItem[] = [
   {
     id: 'prep-2',
     group: 'prep_5day',
-    titleKo: '12월 11일(금) 16:00 서버 점검 및 150GB 사전 다운로드',
-    detailKo: 'SSD 여유 공간 160GB 이상 확보 후 카카오게임즈/스팀 사전 패치 완료.',
+    titleKo: '12월 11일(금) 16:00 서버 점검 및 사전 다운로드 시작',
+    detailKo: '공식 FAQ 기준 전체 설치 용량은 약 160GB입니다. 사용하는 클라이언트에서 사전 패치를 받으세요.',
     completed: false,
   },
   {
@@ -102,7 +102,7 @@ export const STARTER_SCORECARD: StarterScorecardItem[] = [
     classKo: '소서리스 · 안정 1순위',
     riskLabel: '저위험',
     riskTone: 'jade',
-    summaryKo: '무적 진 3인방 명령 + ES 60% 방어도 합산. 0.5.5 SSF 1위·유지율 92%, 트리 치확 삭제 영향 최소.',
+    summaryKo: '무적 진 3인방 명령 + ES 60% 방어도 합산. 0.5.5 SSF 1위·유지율 92%, 트리 치확 축소 영향 최소.',
     patchCheckKo: '진 명령 피해 계수 및 ES 재충전 조정 여부 확인',
   },
   {
@@ -152,7 +152,7 @@ export const STARTER_SCORECARD: StarterScorecardItem[] = [
     classKo: '함정(Bait) 빌드 경고',
     riskLabel: '너프 · 치확 주의',
     riskTone: 'crimson',
-    summaryKo: '개발진이 젬링·트위스터 하향을 직접 예고했고, 일반 트리 치확 삭제로 저자본 CoC 에너지 수급 급감 우려.',
+    summaryKo: '개발진이 젬링·트위스터 하향을 직접 예고했고, 일반 트리 치확 축소로 저자본 CoC 에너지 수급 급감 우려.',
     patchCheckKo: '머서너리는 전술가/위치헌터로, CoC는 비치확 스타터 후 후반 전환',
   },
 ];
@@ -162,13 +162,13 @@ export const KR_EN_MOD_BRIDGE: KrEnModBridge[] = [
   { kr: '공격 속도 증가', en: '#% increased Attack Speed', tradeStatId: 'explicit.stat_210067635' },
   { kr: '치명타 명중 확률', en: '+#% to Critical Hit Chance', tradeStatId: 'explicit.stat_587431675' },
   { kr: '치명타 피해 보너스', en: '+#% to Critical Damage Bonus', tradeStatId: 'explicit.stat_3556824919' },
-  { kr: '모든 투사체 스킬 레벨', en: '+# to Level of all Projectile Skills', tradeStatId: 'explicit.stat_2250533757' },
+  { kr: '모든 투사체 스킬 레벨', en: '+# to Level of all Projectile Skills', tradeStatId: 'explicit.stat_1202301673' },
   { kr: '모든 주문 스킬 레벨', en: '+# to Level of all Spell Skills', tradeStatId: 'explicit.stat_124131830' },
   { kr: '모든 소환수 스킬 레벨', en: '+# to Level of all Minion Skills', tradeStatId: 'explicit.stat_2162097452' },
   { kr: '최대 생명력', en: '+# to maximum Life', tradeStatId: 'pseudo.pseudo_total_life' },
   { kr: '최대 에너지 보호막', en: '+# to maximum Energy Shield', tradeStatId: 'explicit.stat_3489782002' },
   { kr: '정신력 증가', en: '+# to Spirit', tradeStatId: 'explicit.stat_3981240776' },
-  { kr: '이동 속도 증가', en: '#% increased Movement Speed', tradeStatId: 'explicit.stat_2250533758' },
+  { kr: '이동 속도 증가', en: '#% increased Movement Speed', tradeStatId: 'explicit.stat_2250533757' },
   { kr: '원소 저항', en: '+#% to Elemental Resistances', tradeStatId: 'pseudo.pseudo_total_elemental_resistance' },
   { kr: '카오스 저항', en: '+#% to Chaos Resistance', tradeStatId: 'explicit.stat_2923486259' },
 ];

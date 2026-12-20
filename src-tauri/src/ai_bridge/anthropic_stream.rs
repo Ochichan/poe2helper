@@ -1,6 +1,4 @@
 //! Anthropic Messages API (`POST https://api.anthropic.com/v1/messages`) SSE streaming client.
-//! Supports BYOK Anthropic API keys (including Claude Max/Ultra monthly Console credits) and is
-//! structured to accept Linked Billing tokens cleanly without exposing credentials to the webview.
 
 use super::openai_stream::drain_complete_utf8_lines;
 use super::{AiChatRequest, AiStreamEvent, AiToolCallPayload};

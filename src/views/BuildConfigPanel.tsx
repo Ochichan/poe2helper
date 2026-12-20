@@ -1,3 +1,4 @@
+import { MAX_MODIFIER_TEXT } from '../engine/buildStateGuard';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import {
@@ -17,6 +18,7 @@ import {
 import { findCustomLinesWithoutEffect } from '../engine/buildConfigInsight';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2QuestRewards } from '../types/pob2';
+import { completeDpsText, scopedDpsLabel } from './build/CalculationCoverageNotice';
 
 interface PanelProps {
   store: AppStore;
@@ -42,10 +44,7 @@ const linesOf = (text: string): string[] =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-/**
- * A number input that keeps what the player is typing. It saves a value as soon as the text is a
- * number inside the limits, and on blur it shows the saved value again.
- */
+/** Commits valid in-range numbers immediately and resets draft on blur. */
 function NumberField({
   labelKo,
   value,
@@ -82,7 +81,6 @@ function NumberField({
   );
 }
 
-/** Settings tab: the assumptions the calculator uses for this build. */
 export function BuildConfigPanel({ store }: PanelProps) {
   const pob = store.pob2State;
   const report = store.pob2Report;
@@ -91,12 +89,10 @@ export function BuildConfigPanel({ store }: PanelProps) {
   const customId = useId();
   const penaltyId = useId();
 
-  // The text box keeps blank lines and trailing spaces while the player types. The store holds the cleaned lines.
   const [customDraft, setCustomDraft] = useState(() => config.customModLines.join('\n'));
   const savedCustom = config.customModLines.join('\n');
   useEffect(() => {
-    // The store cuts the lines to its limits. The draft stays as typed while it cleans to what the store holds,
-    // and is replaced only when the store changed for another reason, such as undo.
+    // Preserve user draft formatting while normalized lines match store; resync on external edits (e.g. undo).
     setCustomDraft((draft) =>
       resolveBuildConfig({ customModLines: linesOf(draft) }).customModLines.join('\n') === savedCustom ? draft : savedCustom,
     );
@@ -107,7 +103,7 @@ export function BuildConfigPanel({ store }: PanelProps) {
 
   const conditions = config.conditions;
   const conditionValues = useMemo(() => ({ ...defaultCombatConditions(), ...conditions }), [conditions]);
-  // One full calculation per custom line, so it waits until the player pauses.
+  // Debounced: runs a full build calc per custom line.
   const bundle = store.pob2Bundle;
   const [withoutEffect, setWithoutEffect] = useState<string[]>([]);
   useEffect(() => {
@@ -145,16 +141,77 @@ export function BuildConfigPanel({ store }: PanelProps) {
             기본값으로 되돌리기
           </button>
         </div>
-        {report && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>빠른 전투 상황 프리셋:</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              store.setPob2State((prev) => ({ ...prev, enemyResPct: 0 }));
+              store.updatePob2Config({
+                resistPenaltyActs: 3,
+                enemyDamageTakenIncPct: 0,
+                enemyHitDamage: 650,
+                conditions: null,
+              });
+            }}
+          >
+            캠페인 진행
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              store.setPob2State((prev) => ({ ...prev, enemyResPct: 20 }));
+              store.updatePob2Config({
+                resistPenaltyActs: 6,
+                enemyDamageTakenIncPct: 0,
+                enemyHitDamage: 1800,
+                conditions: null,
+              });
+            }}
+          >
+            일반 맵핑
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              store.setPob2State((prev) => ({ ...prev, enemyResPct: 50 }));
+              store.updatePob2Config({
+                resistPenaltyActs: 6,
+                enemyDamageTakenIncPct: 0,
+                enemyHitDamage: 4500,
+                conditions: defaultCombatConditions(),
+              });
+            }}
+          >
+            엔드게임 보스 (피나클)
+          </button>
+        </div>
+        {report && !store.pobPrecise.view.outputs && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {[
-              { labelKo: '유효 DPS', value: report.effectiveDps.toLocaleString('ko-KR') },
-              { labelKo: '원소 저항', value: `${report.eleResPct}% / 상한 ${report.maxEleResPct}%` },
-              { labelKo: '생명력', value: report.totalLife.toLocaleString('ko-KR') },
-              { labelKo: '정신력', value: `${report.freeSpirit} 남음 / ${report.totalSpirit}` },
-              { labelKo: '물리 최대 피격', value: report.physMaxHit.toLocaleString('ko-KR') },
-              { labelKo: '원소 최대 피격', value: report.eleMaxHit.toLocaleString('ko-KR') },
-            ].map((item) => (
+            {(report.calculation.completeDpsAvailable
+              ? [
+                  report && !report.calculation.completeDpsAvailable
+                    ? { labelKo: scopedDpsLabel(report.calculation.scopedDps.scope, report.calculation.weaponPhysicalRateModel), value: report.calculation.scopedDps.value?.toLocaleString() ?? '—' }
+                    : { labelKo: '유효 DPS', value: completeDpsText(report) },
+                  { labelKo: '원소 저항', value: `${report.eleResPct}% / 상한 ${report.maxEleResPct}%` },
+                  { labelKo: '생명력', value: report.totalLife.toLocaleString('ko-KR') },
+                  { labelKo: '정신력', value: `${report.freeSpirit} 남음 / ${report.totalSpirit}` },
+                  { labelKo: '물리 최대 피격', value: report.physMaxHit.toLocaleString('ko-KR') },
+                  { labelKo: '원소 최대 피격', value: report.eleMaxHit.toLocaleString('ko-KR') },
+                ]
+              : [
+                  { labelKo: '전체 DPS · 방어', value: '검증 범위 외' },
+                  {
+                    labelKo: '주무기 물리 기본률',
+                    value: report.calculation.verifiedWeaponPhysicalRate && report.calculation.primaryPhysicalDpsWithSupports !== null
+                      ? `${report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS`
+                      : '검증 범위 외',
+                  },
+                  { labelKo: '기본 적중 계수', value: report.calculation.verifiedBaseMultiplierPct !== null ? `${report.calculation.verifiedBaseMultiplierPct}%` : '검증 범위 외' },
+                ]).map((item) => (
               <span key={item.labelKo} className="tag tag-quiet">
                 {item.labelKo} <span className="num">{item.value}</span>
               </span>
@@ -320,6 +377,21 @@ export function BuildConfigPanel({ store }: PanelProps) {
         )}
       </section>
 
+      {pob.customModifierBlocks?.map((block, index) => (
+        <section key={index} className="panel panel-body" aria-label={`가져온 옵션 ${index + 1}`}>
+          <label><input type="checkbox" checked={block.enabled} onChange={() => store.setPob2State(prev => ({
+            ...prev, customModifierBlocks: prev.customModifierBlocks?.map((b, i) => i === index ? { ...b, enabled: !b.enabled } : b),
+          }))}/> 가져온 옵션 · {block.title}</label>
+          <textarea aria-label={`옵션 내용 ${index + 1}`} className="textarea mono" rows={3} value={block.text}
+            maxLength={MAX_MODIFIER_TEXT - (pob.customModifierBlocks ?? []).reduce((n, b, i) => n + (i === index ? 0 : b.text.length), 0)}
+            onChange={e => {
+              const text = e.target.value;
+              store.setPob2State(prev => ({
+                ...prev, customModifierBlocks: prev.customModifierBlocks?.map((b, i) => i === index ? { ...b, text } : b),
+              }));
+            }}/>
+        </section>
+      ))}
       <section className="panel panel-body" aria-label="사용자 지정 옵션" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
           <label htmlFor={customId} style={{ fontSize: 13.5, fontWeight: 600 }}>

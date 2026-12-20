@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="100" targetVersion="0_1" className="Ranger" ascendClassName="Pathfinder" mainSocketGroup="1" buildName="패스파인더 서버 1등 만렙 레이서 · 불사 감속면역 이중중독 활"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="50459,13828,1140,15507,48401,35987,29843,20831,19470,10053,55397,44527,50328,28992,16460,24825,60738,37408,31855,65009,35644,33815,4083,43677,29517,18818,49461,50912,37695,11813,30456,32701,22115,61263,4544,26598,14658,22517,59644,42959,57945,49291,26363,52803,12253,24656,54152,43453,64050,15814,12800,8896,60505,28050,63888,35901,12120,51606,62464,17854,6951,23608,61741,24401,63759,35696,24070,58397,2334,65091,51707,10909,16489,28556,59881,44605,38779,44836,47150,56910,54417,49657,63526,48635,21755,62051,17340,48568,26786,42250,16484,32135,12322,53196,46692,54127,1583,9798,24868,33736,61991,39292,40,16,41619"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="매핑 1버튼 주력: 독성 폭발 화살 (1.0 중독 4초 · 연쇄 전염)" includeInFullDPS="false">
+      <Gem nameSpec="Poisonburst Arrow" skillId="PoisonBurstArrowPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Deadly Poison II" skillId="SupportDeadlyPoisonPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Bursting Plague" skillId="SupportBurstingPlaguePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Attacks II" skillId="SupportRapidAttacksPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Momentum" skillId="SupportMomentumPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Pierce II" skillId="SupportPiercePlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="희귀/보스: 독가스 화살 (1.0 괴사 중독 · 대폭 버프)" includeInFullDPS="false">
+      <Gem nameSpec="Gas Arrow" skillId="GasArrowPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Escalating Poison" skillId="SupportEscalatingPoisonPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Withering Touch" skillId="SupportWitheringTouchPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Magnified Area II" skillId="SupportMagnifiedAreaPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Corrosion" skillId="SupportCorrosionPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="보스 극딜: 독성 성장" includeInFullDPS="false">
+      <Gem nameSpec="Toxic Growth" skillId="ToxicGrowthPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Heft" skillId="SupportHeftPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Deadly Poison I" skillId="SupportDeadlyPoisonPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="저주: 절망" includeInFullDPS="false">
+      <Gem nameSpec="Despair" skillId="DespairPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Heightened Curse" skillId="SupportCurseEffectPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 역병의 전령 (화면 전체 전염)" includeInFullDPS="false">
+      <Gem nameSpec="Herald of Plague" skillId="HeraldOfPlaguePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 바람의 무희 (회피→원소감폭 60%)" includeInFullDPS="false">
+      <Gem nameSpec="Wind Dancer" skillId="WindDancerPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 연금술사의 은혜 (플라스크 충전)" includeInFullDPS="false">
+      <Gem nameSpec="Alchemist&apos;s Boon" skillId="AlchemistsBoonPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+고물리 · 중독 배율 레이서 활 (치확 불필요)
+활 (Bow)
+Item Level: 80
+Physical Damage: 210-370
+Attacks per Second: 1.55
+Critical Hit Chance: 5%
+국부 물리 피해 증가와 물리 추가 피해 접두 2개 (치확/치배 불필요 = 1일차 초고속 수급)
+공격 속도 16% 증가
+모든 투사체 스킬 레벨 +3
+    </Item>
+    <Item id="2">
+Rarity: RARE
+투사체 레벨 · 공속 화살통
+화살통 (Quiver)
+Item Level: 80
+모든 투사체 스킬 레벨 +2
+활 공격 피해 42% 증가
+물리 피해 14~24 추가
+공격 속도 14% 증가
+민첩 +30
+    </Item>
+    <Item id="3">
+Rarity: RARE
+순수 회피 · 생명력 투구
+회피 투구
+Item Level: 80
+Evasion: 680
+최대 생명력 +150
+번개 저항 +38%
+카오스 저항 +24%
+민첩 +28
+    </Item>
+    <Item id="4">
+Rarity: RARE
+초고회피 불사 갑옷 (Legacy of Foxshade 풀피 이속+10% · 회피+100%)
+회피 갑옷
+Item Level: 80
+Evasion: 2100
+최대 생명력 +235
+정신력 +40
+화염 저항 +38%
+냉기 저항 +38%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+위축 증폭 · 공격 속도 회피 장갑
+회피 장갑
+Item Level: 80
+Evasion: 480
+최대 생명력 +125
+공격 속도 14% 증가
+물리 피해 14~24 추가
+번개 저항 +38%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+초고속 질주 회피 장화 (이속 30% + 질주 이속 +8%)
+회피 장화
+Item Level: 80
+Evasion: 520
+이동 속도 30% 증가
+최대 생명력 +135
+냉기 저항 +38%
+화염 저항 +38%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+투사체 레벨 · 플라스크 목걸이
+목걸이
+Item Level: 80
+모든 투사체 스킬 레벨 +2
+최대 생명력 +120
+모든 원소 저항 +16%
+카오스 저항 +22%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+물리 추가 · 카오스 피해 반지
+자수정 반지
+Item Level: 80
+물리 피해 14~24 추가
+카오스 피해 35% 증가
+최대 생명력 +90
+화염 저항 +36%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+물리 추가 · 저항 반지
+사파이어 반지
+Item Level: 80
+물리 피해 14~24 추가
+최대 생명력 +90
+냉기 저항 +36%
+번개 저항 +36%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+무한 플라스크 레이서 허리띠 (Fine Belt)
+Fine Belt
+Item Level: 80
+플라스크 충전 초당 0.3 획득 (암시)
+플라스크 충전 초당 0.5 획득
+최대 생명력 +160
+화염 저항 +36%
+카오스 저항 +24%
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

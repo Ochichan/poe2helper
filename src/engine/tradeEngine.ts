@@ -1,4 +1,4 @@
-import type { RateLimitBudget, TradePreset } from '../types/poe2';
+import type { TradePreset } from '../types/poe2';
 
 export interface OfficialTradeQueryPayload {
   query: {
@@ -77,10 +77,14 @@ export function buildOfficialTradePayload(preset: TradePreset): OfficialTradeQue
 }
 
 export function buildOfficialTradeUrl(preset: TradePreset, useKoreanSite = true): string {
-  const host = useKoreanSite ? 'https://poe.game.daum.net' : 'https://www.pathofexile.com';
-  const leagueEncoded = encodeURIComponent(preset.league);
-  const queryJson = JSON.stringify(buildOfficialTradePayload(preset));
-  return `${host}/trade2/search/poe2/${leagueEncoded}?q=${encodeURIComponent(queryJson)}`;
+  return officialTradeSearchUrl(preset.league, buildOfficialTradePayload(preset), useKoreanSite);
+}
+
+export function officialTradeSearchUrl(league: string, payload: object, useKoreanSite: boolean): string {
+  const host = useKoreanSite ? 'https://poe2.kakaogames.com' : 'https://pathofexile2.com';
+  const leagueEncoded = encodeURIComponent(league);
+  const queryJson = JSON.stringify(payload);
+  return `${host}/trade/search/poe2/${leagueEncoded}?q=${encodeURIComponent(queryJson)}`;
 }
 
 export function evaluateGoldImpact(
@@ -114,37 +118,5 @@ export function evaluateGoldImpact(
     level: 'safe',
     hoursOfUpkeep,
     labelKo: `안전 범위 (${hoursOfUpkeep}시간분)`,
-  };
-}
-
-export function parseRateLimitHeaders(
-  headers: Record<string, string>,
-  fallback: RateLimitBudget,
-): RateLimitBudget {
-  const limitHeader = headers['x-rate-limit-ip'];
-  const stateHeader = headers['x-rate-limit-ip-state'];
-  const retryAfter = Number(headers['retry-after'] ?? 0);
-
-  if (!limitHeader || !stateHeader) {
-    return {
-      ...fallback,
-      retryAfterSec: Number.isFinite(retryAfter) ? retryAfter : 0,
-      lastCheckedAt: new Date().toTimeString().slice(0, 8),
-    };
-  }
-
-  const firstRule = limitHeader.split(',')[0]?.split(':').map(Number) ?? [];
-  const firstState = stateHeader.split(',')[0]?.split(':').map(Number) ?? [];
-  const limit = firstRule[0] || fallback.limit;
-  const windowSec = firstRule[1] || fallback.windowSec;
-  const used = firstState[0] ?? 0;
-
-  return {
-    ruleLabel: `${limit}회 / ${windowSec}초`,
-    limit,
-    windowSec,
-    remaining: Math.max(0, limit - used),
-    retryAfterSec: Number.isFinite(retryAfter) ? retryAfter : 0,
-    lastCheckedAt: new Date().toTimeString().slice(0, 8),
   };
 }

@@ -55,7 +55,7 @@ import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { AppStore } from '../src/store/useAppStore';
 import type { DisplayPreferences, GearSlotId, Pob2BuildState, SavedBuildEntry } from '../src/types/pob2';
 
-const WL_BIN = path.resolve(
+const WL_BIN = process.env.WL_TEST_BINARY ?? path.resolve(
   process.cwd(),
   'src-tauri',
   'target',
@@ -155,7 +155,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       tradePresets: structuredClone(INITIAL_TRADE_PRESETS),
       selectedTradePresetId: 'all',
       watchlist: INITIAL_TRADE_WATCHLIST,
-      rateLimit: { ruleLabel: '12/6', remaining: 12, limit: 12, windowSec: 6, retryAfterSec: 0, lastCheckedAt: '12:00:00' },
       selectedBuildId: BUILD_REFORGE_PRESETS[0].id,
       selectedBuild: BUILD_REFORGE_PRESETS[0],
       selectedBloodvial: 'none',
@@ -387,6 +386,14 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
         return { ok: true };
       },
       rejectAiProposal: (id: string) => { store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p)); },
+      deleteAiProposal: (id: string) => {
+        const found = store.aiProposals.some((p: BuildProposal) => p.id === id);
+        if (!found) return { ok: false, errorKo: 'not found' };
+        store.aiProposals = store.aiProposals.filter((p: BuildProposal) => p.id !== id);
+        if (store.previewAiProposalId === id) store.previewAiProposalId = null;
+        if (store.pob2CompareRef?.proposalId === id) store.pob2CompareRef = null;
+        return { ok: true };
+      },
       executeAiToolCommand: (name: string, args: Record<string, unknown>) => {
         if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
           return { ok: false, labelKo: name, summaryKo: 'blocked', data: { error: 'not allowed' } };
@@ -469,7 +476,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     // oxlint-disable-next-line no-control-regex -- `--ascii` must keep the output inside bytes 0x00-0x7f
     expect(/^[\x00-\x7f]+$/.test(stateAscii.stdout)).toBe(true);
 
-    // Real P4-P9 live CLI round-trips through compiled Rust binary
     const wsRes = await runWl(['build.gear.weaponset.set', '--set', '2', '--compact']);
     expect(wsRes.status).toBe(0);
     expect(JSON.parse(wsRes.stdout).activeWeaponSet).toBe(2);
@@ -508,16 +514,14 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
 
     const tradeW = await runWl(['build.trade.weights', '--slot', 'weapon', '--objective', 'dps', '--compact']);
     expect(tradeW.status).toBe(0);
-    expect(JSON.parse(tradeW.stdout).tradeUrlKr).toContain('poe.game.daum.net');
+    expect(JSON.parse(tradeW.stdout).tradeUrlKr).toContain('poe2.kakaogames.com/trade/search/poe2/');
 
-    // Multi-line @file input with build.trade.compare
     const itemFile = path.join(tempDir, 'listing.txt');
     fs.writeFileSync(itemFile, SAMPLE_CLIPBOARD_ITEMS[0].text, 'utf8');
     const cmpRes = await runWl(['build.trade.compare', '--slot', 'weapon', '--text', `@${itemFile}`, '--compact']);
     expect(cmpRes.status).toBe(0);
     expect(JSON.parse(cmpRes.stdout).rows.length).toBeGreaterThan(5);
 
-    // PoB2 XML export & re-import via real wl binary
     const xmlExp = await runWl(['build.xml.export', '--compact']);
     expect(xmlExp.status).toBe(0);
     const pobCode = JSON.parse(xmlExp.stdout).code;
@@ -525,7 +529,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(xmlImp.status).toBe(0);
     expect(JSON.parse(xmlImp.stdout).format).toBe('pob2_code');
 
-    // Vault save + list + compare + display prefs + undo
     const vSave = await runWl(['build.vault.save', '--name', '실전 CLI 빌드', '--tags', '["1.0","테스트"]', '--compact']);
     expect(vSave.status).toBe(0);
     const vId = JSON.parse(vSave.stdout).id;
@@ -534,7 +537,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect((await runWl(['build.calcs', '--section', 'maxhit', '--compact'])).status).toBe(0);
     expect((await runWl(['build.undo'])).status).toBe(0);
 
-    // Real wl binary E2E for AI Build Coach & A2UI v1.0
     const aiStat = await runWl(['ai.status', '--compact']);
     expect(aiStat.status).toBe(0);
     expect(JSON.parse(aiStat.stdout).settings.provider).toBe('local_coach');
@@ -552,11 +554,19 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     const propApply = await runWl(['ai.proposal.apply', '--id', aiAskJson.proposals[0].id, '--compact']);
     expect(propApply.status).toBe(0);
     expect(JSON.parse(propApply.stdout).applied).toBe(aiAskJson.proposals[0].id);
+    const buildAfterProposal = structuredClone(store.pob2State);
+    const propDelete = await runWl(['ai.proposal.delete', '--id', aiAskJson.proposals[0].id, '--compact']);
+    expect(propDelete.status).toBe(0);
+    expect(JSON.parse(propDelete.stdout)).toMatchObject({
+      deleted: aiAskJson.proposals[0].id,
+      status: 'applied',
+      buildChangesPreserved: true,
+    });
+    expect(store.pob2State).toEqual(buildAfterProposal);
 
     const a2uiDisp = await runWl(['ai.a2ui.dispatch', '--surfaceId', 'live-s', '--fn', 'jumpToTreeNode', '--args', '{"nodeId":"1"}', '--compact']);
     expect(a2uiDisp.status).toBe(0);
 
-    // Stage 2: real wl binary ai.tool.list / ai.tool.exec + live `wl mcp-bridge` stdio JSON-RPC 2.0 server!
     const wlTools = await runWl(['ai.tool.list', '--compact']);
     expect(wlTools.status).toBe(0);
     expect(JSON.parse(wlTools.stdout).count).toBe(AI_TOOL_DEFS.length);
@@ -565,7 +575,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(wlExec.status).toBe(0);
     expect(JSON.parse(wlExec.stdout).ok).toBe(true);
 
-    // Pipe real MCP JSON-RPC 2.0 session directly into `wl mcp-bridge` stdin/stdout
     const a2uiEnvelope = {
       protocolVersion: '1.0',
       agent_to_renderer: {
@@ -584,8 +593,8 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'render_a2ui_surface', arguments: { envelopes: [a2uiEnvelope] } } }),
     ].join('\n') + '\n';
 
-    const mcpBridgeRes = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(WL_BIN, ['mcp-bridge'], {
+    const callBridge = (flags: string[], input: string) => new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(WL_BIN, ['mcp-bridge', ...flags], {
         env: { ...process.env, WL_CONTROL_FILE: controlFile },
       });
       let stdout = '';
@@ -594,9 +603,10 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
       child.on('error', reject);
       child.on('close', (status) => resolve({ status, stdout, stderr }));
-      child.stdin.write(mcpLines);
+      child.stdin.write(input);
       child.stdin.end();
     });
+    const mcpBridgeRes = await callBridge([], mcpLines);
     expect(mcpBridgeRes.status).toBe(0);
     const mcpReplies = mcpBridgeRes.stdout
       .trim()
@@ -604,8 +614,13 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       .map((l) => JSON.parse(l));
     expect(mcpReplies).toHaveLength(5); // notification produces no reply
     expect(mcpReplies[0].result.serverInfo.name).toBe('wraeclast-poe2');
-    expect(mcpReplies[1].result.tools.length).toBe(AI_TOOL_DEFS.length);
-    expect(mcpReplies[2].error.code).toBe(-32601); // Bash strictly blocked!
+    const editTools = ['list_build_actions', 'run_build_action', 'export_build_guides'];
+    const names = (tools: Array<{ name: string }>) => tools.map(tool => tool.name).sort();
+    expect(names(mcpReplies[1].result.tools)).toEqual(names(AI_TOOL_DEFS.filter(t => !editTools.includes(t.name))));
+    const author = await callBridge(['--edit-build'], JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'tools/list' }) + '\n');
+    expect(author.status).toBe(0);
+    expect(names(JSON.parse(author.stdout).result.tools)).toEqual(names(AI_TOOL_DEFS));
+    expect(mcpReplies[2].error.code).toBe(-32601); // Disallowed tool returns -32601
     expect(mcpReplies[3].result.isError).toBe(false);
     expect(JSON.parse(mcpReplies[3].result.content[0].text).ok).toBe(true);
     expect(mcpReplies[4].result.isError).toBe(false);

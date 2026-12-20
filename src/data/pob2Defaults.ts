@@ -4,7 +4,9 @@ export const INITIAL_POB2_GEAR: Record<GearSlotId, EquippedGearSlot> = {
   weapon: {
     slotId: 'weapon',
     slotKo: '주 무기',
-    runeSlotKeys: ['wand', 'caster', 'weapon', 'staff', 'martial weapon'],
+    runeSlotKeys: ['wand', 'caster', 'weapon'],
+    itemClass: 'Wand',
+    rarity: 'rare',
     nameKo: '심연의 시선 (조율 마법봉)',
     baseType: '조율 마법봉',
     itemLevel: 82,
@@ -27,7 +29,9 @@ export const INITIAL_POB2_GEAR: Record<GearSlotId, EquippedGearSlot> = {
   offhand: {
     slotId: 'offhand',
     slotKo: '보조 장비',
-    runeSlotKeys: ['focus', 'shield', 'armour', 'quiver'],
+    runeSlotKeys: ['focus', 'armour'],
+    itemClass: 'Focus',
+    rarity: 'rare',
     nameKo: '오리아스 성물 집중구',
     baseType: '타살리오 집중구',
     itemLevel: 81,
@@ -256,7 +260,7 @@ export function createInitialPob2State(): Pob2BuildState {
     ascendancyId: 'Disciple of Varashta',
     level: 84,
     rule10ZeroTreeCrit: true,
-    rule10AllowDupSupports: true,
+    rule10AllowDupSupports: false,
     allocatedNodeIds: [],
     socketedJewels: {},
     gear: INITIAL_POB2_GEAR,
@@ -264,5 +268,106 @@ export function createInitialPob2State(): Pob2BuildState {
     activeSkillSetupId: 'sk-main-1',
     enemyResPct: 30,
     enemyLevel: 82,
+  };
+}
+
+/**
+ * Compatibility baseline reused by legacy estimates, tests, and version transitions.
+ * Uses 100% PoB2 0.5-compatible skills and translatable Korean gear mods so the
+ * embedded PoB2 LuaJIT engine calculates real DPS with zero missing-gem warnings
+ * while `createFreshAppStartupPob2State()` owns the current new-user version.
+ */
+export const APP_STARTUP_POB2_GEAR: Record<GearSlotId, EquippedGearSlot> = {
+  ...INITIAL_POB2_GEAR,
+  body_armour: {
+    ...INITIAL_POB2_GEAR.body_armour,
+    modLines: [
+      '최대 생명력 +120',
+      '정신력 +48',
+      '모든 원소 저항 +28%',
+      '굴절 등급 22% 증가',
+    ],
+  },
+};
+
+export const APP_STARTUP_POB2_SKILLS: SkillLinkSetup[] = [
+  {
+    id: 'sk-main-arc',
+    nameKo: '주력 6링크 주문 (아크)',
+    activeSkillId: 'ArcPlayer',
+    gemLevel: 20,
+    quality: 20,
+    linkSockets: 6,
+    supportIds: [
+      'SupportElementalFocusPlayer',
+      'SupportLightningPenetrationPlayer',
+      'SupportRapidCastingPlayerTwo',
+      'SupportConsideredCastingPlayer',
+      'SupportIncreasedCriticalDamagePlayer',
+    ],
+    enabled: true,
+  },
+  {
+    id: 'sk-sub-spark',
+    nameKo: '보조 맵핑 스킬 (스파크 5링크)',
+    activeSkillId: 'SparkPlayer',
+    gemLevel: 20,
+    quality: 15,
+    linkSockets: 5,
+    supportIds: [
+      'SupportElementalFocusPlayer',
+      'SupportLightningPenetrationPlayer',
+      'SupportRapidCastingPlayerTwo',
+      'SupportIncreasedCriticalDamagePlayer',
+    ],
+    enabled: true,
+  },
+  ...INITIAL_POB2_SKILLS.slice(2),
+];
+
+export const DEFAULT_PATCH_05_ESTIMATE_RULES = {
+  rule10ZeroTreeCrit: false,
+  rule10AllowDupSupports: true,
+} as const;
+
+export function createAppStartupPob2State(): Pob2BuildState {
+  return {
+    buildName: '소서리스 아크 번개 주문 스타터',
+    classId: 'Sorceress',
+    ascendancyId: 'Stormweaver',
+    level: 84,
+    ...DEFAULT_PATCH_05_ESTIMATE_RULES,
+    allocatedNodeIds: [],
+    socketedJewels: {},
+    gear: structuredClone(APP_STARTUP_POB2_GEAR),
+    skills: structuredClone(APP_STARTUP_POB2_SKILLS),
+    activeSkillSetupId: 'sk-main-arc',
+    enemyResPct: 30,
+    enemyLevel: 82,
+  };
+}
+
+/** New installations start on 1.0 without rewriting existing or compatibility 0.5 states. */
+export function createFreshAppStartupPob2State(): Pob2BuildState {
+  const legacy = createAppStartupPob2State();
+  const gear = structuredClone(legacy.gear);
+  gear.amulet.modLines = [...gear.amulet.modLines, '지능 +80', '민첩 +80'];
+  const skills = legacy.skills
+    .filter((setup) => setup.activeSkillId !== 'WindDancerPlayer')
+    .map((setup) => ({
+      ...setup,
+      gemLevel: 10,
+      supportIds: setup.supportIds.map((id) =>
+        id === 'SupportLightningPenetrationPlayer' ? 'SupportElementalPenetrationPlayer' : id,
+      ),
+    }));
+  return {
+    ...legacy,
+    patchMode: '1.0',
+    treeVersion: '1_0',
+    rule10ZeroTreeCrit: true,
+    rule10AllowDupSupports: false,
+    gear,
+    skills,
   };
 }

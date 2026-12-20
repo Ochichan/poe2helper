@@ -31,11 +31,13 @@ const RULE_IDS = [
   'tos-clipboard-read-outside-bridge',
   'tos-clipboard-read-only-in-bridge-fn',
   'tos-clipboard-read-in-background',
+  'tos-no-clipboard-in-shortcut-or-hotkey',
   'tos-agent-no-clipboard-or-trade-fetch',
   'tos-no-screen-capture-or-ocr',
   'tos-rust-banned-process-and-input-apis',
   'tos-arboard-gettext-only-in-command',
   'tos-arboard-gettext-not-in-background',
+  'tos-lua-vm-restricted-stdlib',
 ];
 
 const failures = [];
@@ -417,6 +419,63 @@ function collectCommands() {
   return commands;
 }
 
+// The webview reaches the embedded Path of Building 2 engine through one command, `pob2_call`,
+// whose `method` argument Rust checks against POB2_METHODS. A new method is a new capability, so it
+// is held to the same rule as a new command: it must be listed in tos-allowlist.json first.
+const POB2_BRIDGE_DIR = path.join(root, 'src-tauri', 'src', 'pob2_bridge');
+
+function pob2MethodsInSource(source) {
+  const match = stripRustComments(source).match(
+    /\bconst\s+POB2_METHODS\s*:\s*(?:&\[\s*&str\s*\]|\[\s*&str\s*;\s*[^\]]+\])\s*=\s*&?\[([\s\S]*?)\];/,
+  );
+  if (!match) return null;
+  if (/#\s*\[\s*cfg\b/.test(match[1])) {
+    fail('POB2_METHODS must not use #[cfg(...)] entries');
+    return [];
+  }
+  return [...match[1].matchAll(/"([^"\\]*)"/g)].map((m) => m[1]);
+}
+
+function selfTestPob2Methods() {
+  const got = pob2MethodsInSource('pub const POB2_METHODS: &[&str] = &[\n  "a", // "hidden"\n  "b",\n];');
+  if (!got || got.join(',') !== 'a,b') fail(`POB2_METHODS parser self-test failed: got ${got}`);
+  const sized = pob2MethodsInSource('pub const POB2_METHODS: [&str; 2] = ["a", "b"];');
+  if (!sized || sized.join(',') !== 'a,b') fail(`POB2_METHODS sized-array self-test failed: got ${sized}`);
+  if (pob2MethodsInSource('const OTHER: &[&str] = &["x"];') !== null) fail('POB2_METHODS parser self-test matched the wrong constant');
+}
+
+function checkPob2Methods(allow) {
+  const files = walkFiles(POB2_BRIDGE_DIR, (file) => file.endsWith('.rs'));
+  if (files.length === 0) return;
+  const sources = files.map((file) => ({ file, src: fs.readFileSync(file, 'utf8') }));
+  const lists = sources
+    .map((entry) => ({ file: entry.file, methods: pob2MethodsInSource(entry.src) }))
+    .filter((entry) => entry.methods !== null);
+  if (lists.length !== 1) {
+    fail(`expected exactly one POB2_METHODS constant under src-tauri/src/pob2_bridge, found ${lists.length}`);
+    return;
+  }
+  const hasDispatchCheck = sources.some(
+    (entry) => !entry.file.endsWith('tests.rs') && /\bPOB2_METHODS\s*\.\s*contains\s*\(/.test(stripRustComments(entry.src)),
+  );
+  if (!hasDispatchCheck) {
+    fail('POB2_METHODS.contains(...) dispatch check is missing from src-tauri/src/pob2_bridge');
+  }
+  const baseline = new Set(allow.pob2Methods ?? []);
+  const methods = lists[0].methods;
+  for (const method of methods) {
+    if (!/^[A-Za-z][A-Za-z0-9]*$/.test(method)) fail(`pob2_call method has an unexpected name: ${JSON.stringify(method)}`);
+    else if (!baseline.has(method)) {
+      fail(
+        `new pob2_call method: ${method}. Check that it reads no clipboard, captures no screen, touches no other process ` +
+          'and sends no input, then add it to pob2Methods in .semgrep/tos-allowlist.json.',
+      );
+    }
+  }
+  if (methods.length === 0) fail('POB2_METHODS is empty');
+  else console.log(`tos-guard: ${methods.length} pob2_call methods within the allowlist`);
+}
+
 function selfTestParser() {
   const cases = [
     ['generate_handler![alpha, beta::gamma]', ['alpha', 'beta::gamma']],
@@ -438,7 +497,7 @@ function selfTestParser() {
 }
 
 function checkAllowlist() {
-  const allow = readJson('.claude/harness/tos-allowlist.json');
+  const allow = readJson('.semgrep/tos-allowlist.json');
   const baselineCaps = allow.capabilities ?? {};
   const baselineCommands = new Set(allow.commands ?? []);
   const actualCaps = collectCapabilityFiles();
@@ -459,6 +518,8 @@ function checkAllowlist() {
   for (const command of actualCommands) {
     if (!baselineCommands.has(command)) fail(`new generate_handler! command: ${command}`);
   }
+
+  checkPob2Methods(allow);
 
   if (actualCommands.length === 0) fail('found no generate_handler! commands under src-tauri/src');
   else console.log(`tos-guard: ${actualCommands.length} commands and ${Object.keys(actualCaps).length} capability file(s) within the allowlist`);
@@ -545,7 +606,7 @@ function checkSemgrep() {
 const BANNED_WINDOWS_FEATURES = ['Win32_System_Diagnostics_Debug', 'Win32_UI_Input_KeyboardAndMouse'];
 
 // cargo-deny 0.22 [[bans.features]] cannot name the crate that enabled a feature.
-// Owner decision 2026-12-09 option A: only Tauri's runtime chain may enable these.
+// Only Tauri's runtime chain may enable these features.
 const TAURI_RUNTIME_CHAIN = new Set([
   'tao',
   'wry',
@@ -765,6 +826,7 @@ function checkWindowsFeatures() {
 }
 
 selfTestParser();
+selfTestPob2Methods();
 checkNpmLock();
 checkAllowlist();
 checkWindowsFeatures();

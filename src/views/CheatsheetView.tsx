@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ExternalLink, MapPin, Pin, Search, Share2 } from 'lucide-react';
 import { entryMatchesProfile, searchCheatSheets } from '../engine/cheatsheetEngine';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import type { AppStore } from '../store/useAppStore';
+import { CraftingReference, craftingSearchHits } from './CraftingReference';
+import { BossSurvivalCheatsheetPanel } from '../components/BossSurvivalCheatsheetPanel';
 import {
   BUILD_TAG_LABEL,
   CHEAT_CATEGORY_LABEL,
@@ -52,6 +55,11 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
 
   const results = useMemo(() => searchCheatSheets(store.cheatSheets, query), [store.cheatSheets, query]);
   const searching = query.trim().length > 0;
+  const craftingHits = useMemo(() => craftingSearchHits(query), [query]);
+  const craftingHitTotal = useMemo(
+    () => craftingHits.reduce((sum, hit) => sum + hit.count, 0),
+    [craftingHits],
+  );
 
   // A sheet opened from outside the list (zone entry, the agent CLI, the zone banner) must show
   // even when the current search filters it out, so the search gives way.
@@ -148,7 +156,11 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
               고정 <strong className="num gold">{store.cheatPins.length}개</strong>
             </span>
             <span className="inline-dot" />
-            <span>구역에 들어가면 해당 치트시트가 자동으로 열립니다</span>
+            <span>
+              {store.isDesktop
+                ? '구역에 들어가면 해당 치트시트가 자동으로 열립니다'
+                : '왼쪽 목록에서 원하는 보스·콘텐츠 공략을 바로 확인하세요'}
+            </span>
           </div>
         </div>
         <div className="page-actions">
@@ -204,7 +216,13 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
 
       <div className="cheat-layout">
         <nav className="panel cheat-index" aria-label="치트시트 목록">
-          {grouped.length === 0 && <div className="cheat-empty">검색 결과가 없습니다.</div>}
+          {craftingHits.map(hit => (
+            <a key={hit.mode} className="cheat-index-item" href={`#craft-${hit.mode}`}>
+              <span className="cheat-index-name">{hit.label}</span>
+              <span className="cheat-index-count hit num">{hit.count}건</span>
+            </a>
+          ))}
+          {grouped.length === 0 && craftingHits.length === 0 && <div className="cheat-empty">검색 결과가 없습니다.</div>}
           {grouped.map((group) => (
             <div key={group.category} className="cheat-index-group">
               <div className="cheat-index-heading">{CHEAT_CATEGORY_LABEL[group.category]}</div>
@@ -243,6 +261,11 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
         </nav>
 
         <div className="cheat-detail">
+          {craftingHits.map(hit => (
+            <div id={`craft-${hit.mode}`} key={`${hit.mode}:${query}`}>
+              <CraftingReference initialMode={hit.mode} initialQuery={query} />
+            </div>
+          ))}
           <section className="panel">
             <div className="cheat-hero">
               <div className="cheat-hero-title">
@@ -281,12 +304,38 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
             </button>
             {searching && (
               <span className="panel-hint">
-                검색어와 일치하는 항목 <strong className="num">{hitIds.size}개</strong>를 강조했습니다
+                {hitIds.size > 0 && craftingHitTotal > 0 ? (
+                  <>
+                    공략 <strong className="num">{hitIds.size}개</strong> · 제작 참고 <strong className="num">{craftingHitTotal}개</strong>를 찾았습니다
+                  </>
+                ) : hitIds.size > 0 ? (
+                  <>
+                    검색어와 일치하는 항목 <strong className="num">{hitIds.size}개</strong>를 강조했습니다
+                  </>
+                ) : craftingHitTotal > 0 ? (
+                  <>
+                    제작 참고 항목 <strong className="num">{craftingHitTotal}개</strong>를 찾았습니다
+                  </>
+                ) : (
+                  <>현재 시트에 직접 일치하는 항목이 없습니다 (왼쪽 목록에서 다른 주제를 선택해 보세요)</>
+                )}
               </span>
             )}
           </div>
 
           <div className="cheat-sections">
+            {pinsOnly && sheetPins.length === 0 && (
+              <div className="empty-state-box" style={{ gridColumn: '1 / -1' }}>
+                <strong>아직 고정한 공략 항목이 없습니다</strong>
+                <span>각 카드 오른쪽의 핀 버튼을 눌러 자주 확인하는 보스 패턴이나 레시피를 고정해 두세요.</span>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => setPinsOnly(false)}>
+                  전체 공략 다시 보기
+                </button>
+              </div>
+            )}
+            {!pinsOnly && !craftingHits.length && ['conquerors', 'expedition', 'delirium'].includes(sheet.id) && (
+              <CraftingReference key={sheet.id} initialMode={sheet.id === 'delirium' ? 'emotion' : 'alloy'} />
+            )}
             {sheet.sections.map((section, index) => {
               // A short section caught between two full-width ones would sit alone beside an empty column.
               const neighbourWide = (offset: number) => {
@@ -301,7 +350,9 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
                 <section key={section.id} className={`panel cheat-section kind-${section.kind} ${wide ? 'wide' : ''}`}>
                   <div className="panel-header">
                     <h3 className="panel-title">{section.titleKo}</h3>
-                    {section.entries && <span className="panel-hint num">{section.entries.length}개</span>}
+                    {section.entries && (
+                      <span className="panel-hint num">{pinsOnly ? rows.length : section.entries.length}개</span>
+                    )}
                   </div>
                   {section.table ? (
                     <div className="table-x-scroll">
@@ -336,6 +387,8 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
             })}
           </div>
 
+          <BossSurvivalCheatsheetPanel store={store} />
+
           <section className="panel">
             <div className="panel-header">
               <h3 className="panel-title">내 메모</h3>
@@ -364,7 +417,7 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
                     key={source.url}
                     type="button"
                     className="link-btn"
-                    onClick={() => window.open(source.url, '_blank', 'noopener,noreferrer')}
+                    onClick={() => void openAllowedExternalUrl(source.url)}
                   >
                     {source.label}
                     <ExternalLink size={11} />

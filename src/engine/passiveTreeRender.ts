@@ -6,6 +6,7 @@ import type {
   Pob2TreeNode,
 } from '../types/pob2';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+import { isPassiveNodeAvailableForVariants } from './passiveVariantBranches';
 
 const PI2 = Math.PI * 2;
 const CELL = 256;
@@ -37,17 +38,18 @@ function getDenseMap(tree: Pob2TreeData): Map<string, number> {
   return m;
 }
 
-/** Precomputes static geometry (orbit arcs, cluster discs, edge bounds) and a 2D spatial hash grid once per mode. */
 export function prepareTreeRenderCache(
   tree: Pob2TreeData,
   focusMode: 'main' | 'ascendancy',
   ascName: string | null,
+  variantOverrides: Readonly<Record<string, string>> = {},
 ): TreeRenderCache {
   const idMap = getDenseMap(tree);
   const visibleNodes: Pob2TreeNode[] = [];
   const visibleNodeSet = new Set<string>();
   for (const n of Object.values(tree.nodes)) {
-    if (focusMode === 'ascendancy' ? Boolean(ascName && n.asc === ascName) : !n.asc) {
+    if ((focusMode === 'ascendancy' ? Boolean(ascName && n.asc === ascName) : !n.asc)
+      && isPassiveNodeAvailableForVariants(tree, { variantOverrides }, n.id)) {
       visibleNodes.push(n);
       visibleNodeSet.add(n.id);
     }
@@ -120,7 +122,6 @@ export function prepareTreeRenderCache(
   };
 }
 
-/** O(1) spatial hash hit-test returning the exact same nearest node as a full linear scan. */
 export function hitTestSpatial(cache: TreeRenderCache, wx: number, wy: number, zoom: number): Pob2TreeNode | null {
   const maxD = Math.max(105, 16 / zoom), nodes = cache.visibleNodes, grid = cache.grid;
   let bestD2 = maxD * maxD, best: Pob2TreeNode | null = null;
@@ -151,17 +152,39 @@ export interface TreeRenderFrameArgs {
   allocatedSet: Set<string>;
   ws1Set: Set<string>;
   ws2Set: Set<string>;
+  ws3Set?: Set<string>;
   effectiveAllocForHover: Set<string>;
   anointedNodeId?: string | null;
   hoverPathSet: Set<string>;
   searchMatches: Set<string>;
   powerHighlightIds: Set<string>;
+  proposalAddedIds?: Set<string>;
+  proposalRemovedIds?: Set<string>;
+  proposalMovedIds?: Set<string>;
+  proposalRentTempIds?: Set<string>;
   heatmap?: Pob2TreeHeatmapResult | null;
   selectedNodeId: string | null;
   hoveredId: string | null;
   socketedJewels: Record<string, string>;
+  jewelItems?: Record<string, string>;
   jewelMap: Map<string, Pob2JewelItem>;
   cls?: Pob2ClassDef;
+}
+
+/** Infers passive-tree radius (in PoE2 tree coordinate units) for raw pasted/imported jewel text. */
+export function inferRawJewelRadius(rawText: string): { radius: number; isTimelost: boolean } | null {
+  if (!rawText || !rawText.trim()) return null;
+  const isTimelost = /time-lost|시간\s*상실/i.test(rawText);
+  const explicit = rawText.match(/Radius:\s*(Very Large|Large|Medium|Small)/i)?.[1]?.toLowerCase();
+  if (explicit === 'very large') return { radius: 2100, isTimelost };
+  if (explicit === 'large') return { radius: 1750, isTimelost };
+  if (explicit === 'medium') return { radius: 1300, isTimelost };
+  if (explicit === 'small') return { radius: 900, isTimelost };
+  if (/against the darkness|controlled metamorphosis|from nothing|어둠에 맞서|제어된 변태/i.test(rawText)) {
+    return { radius: 1750, isTimelost };
+  }
+  if (isTimelost) return { radius: 1300, isTimelost: true };
+  return null;
 }
 
 const HM_RGB = { dps: '242,138,58', ehp: '64,218,156', life: '240,84,102', es: '92,188,250' } as const;
@@ -171,14 +194,20 @@ const EDGE_STYLES: ReadonlyArray<[string, number, number, string, number, number
   ['rgba(226,109,90,0.30)', 5.8, 90, '#f08675', 2.2, 36],
   ['rgba(79,209,165,0.30)', 5.8, 90, '#6fe6be', 2.2, 36],
   ['rgba(218,174,86,0.30)', 6.2, 95, '#e8c170', 2.4, 38],
+  ['rgba(88,196,255,0.34)', 6.4, 96, '#7dd3fc', 2.5, 40],
+  ['rgba(167,139,250,0.32)', 5.8, 90, '#a78bfa', 2.2, 36],
 ];
 
-/** Batched Canvas2D tree renderer: collapses ~10,500 per-item draw calls to ~20-60 batched passes + live 4,892-node heatmap. */
+const EMPTY_ID_SET = new Set<string>();
+
 export function renderTreeFrame(a: TreeRenderFrameArgs): void {
   const {
-    ctx, tree, cache, size, dpr, camera, focusMode, allocatedSet: al, ws1Set: w1, ws2Set: w2,
+    ctx, tree, cache, size, dpr, camera, focusMode, allocatedSet: al, ws1Set: w1, ws2Set: w2, ws3Set: w3 = EMPTY_ID_SET,
     effectiveAllocForHover: ef, anointedNodeId: anoId, hoverPathSet: hp, searchMatches: sm,
-    powerHighlightIds: pw, heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelMap, cls,
+    powerHighlightIds: pw, proposalAddedIds: pAdd = EMPTY_ID_SET, proposalRemovedIds: pRem = EMPTY_ID_SET,
+    proposalMovedIds: pMove = EMPTY_ID_SET,
+    proposalRentTempIds: pRent = EMPTY_ID_SET,
+    heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelItems: ji, jewelMap, cls,
   } = a;
 
   const w = size.width, h = size.height, hw = w * 0.5, hh = h * 0.5, cx = camera.x, cy = camera.y, z = camera.zoom;
@@ -211,7 +240,6 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     }
   }
 
-  // Batched cluster backdrop plates
   const discs = cache.discs;
   if (discs.length > 0) {
     ctx.beginPath();
@@ -225,28 +253,38 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     if (any) { ctx.fillStyle = 'rgba(20,26,37,0.62)'; ctx.fill(); ctx.lineWidth = 0.85; ctx.strokeStyle = 'rgba(84,98,124,0.16)'; ctx.stroke(); }
   }
 
-  // Jewel radius rings
-  for (const sockId in sj) {
-    const jId = sj[sockId];
-    if (!jId || !al.has(sockId) || !cache.visibleNodeSet.has(sockId)) continue;
-    const jw = jewelMap.get(jId), sock = tree.nodes[sockId];
-    if (!jw || !sock || jw.radius <= 0) continue;
-    const tl = jw.rarity === 'timelost';
-    ctx.save(); ctx.beginPath(); ctx.arc(sxOf(sock.x), syOf(sock.y), jw.radius * z, 0, PI2);
+  const drawnRadiusSockets = new Set<string>();
+  const drawJewelRadius = (sockId: string, radius: number, tl: boolean) => {
+    if (drawnRadiusSockets.has(sockId) || radius <= 0 || !al.has(sockId) || !cache.visibleNodeSet.has(sockId)) return;
+    const sock = tree.nodes[sockId];
+    if (!sock) return;
+    drawnRadiusSockets.add(sockId);
+    ctx.save(); ctx.beginPath(); ctx.arc(sxOf(sock.x), syOf(sock.y), radius * z, 0, PI2);
     ctx.fillStyle = tl ? 'rgba(71,201,148,0.085)' : 'rgba(212,168,83,0.085)'; ctx.fill();
     ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]);
     ctx.strokeStyle = tl ? 'rgba(71,201,148,0.68)' : 'rgba(224,180,92,0.7)'; ctx.stroke(); ctx.restore();
+  };
+  for (const sockId in sj) {
+    const jId = sj[sockId];
+    if (!jId) continue;
+    const jw = jewelMap.get(jId);
+    if (jw && jw.radius > 0) drawJewelRadius(sockId, jw.radius, jw.rarity === 'timelost');
+  }
+  if (ji) {
+    for (const sockId in ji) {
+      const inferred = inferRawJewelRadius(ji[sockId]);
+      if (inferred) drawJewelRadius(sockId, inferred.radius, inferred.isTimelost);
+    }
   }
 
-  // Batched edges
   const { eGeo, eBnd, eType, eAId, eBId } = cache;
   const addE = (i: number) => {
     const g = i * 7, t = eType[i];
     if (t > 0) { ctx.moveTo(sxOf(eGeo[g + 5]), syOf(eGeo[g + 6])); ctx.arc(sxOf(eGeo[g]), syOf(eGeo[g + 1]), eGeo[g + 2] * z, eGeo[g + 3], eGeo[g + 4], t === 2); }
     else { ctx.moveTo(sxOf(eGeo[g]), syOf(eGeo[g + 1])); ctx.lineTo(sxOf(eGeo[g + 2]), syOf(eGeo[g + 3])); }
   };
-  const hiE: number[][] = [[], [], [], []];
-  const h1 = w1.size > 0, h2 = w2.size > 0, hh0 = hp.size > 0;
+  const hiE: number[][] = [[], [], [], [], [], []];
+  const h1 = w1.size > 0, h2 = w2.size > 0, h3 = w3.size > 0, hh0 = hp.size > 0, hasPAdd = pAdd.size > 0;
   ctx.lineCap = 'round'; ctx.beginPath();
   let anyBase = false;
   for (let i = 0; i < cache.edgeCount; i++) {
@@ -254,22 +292,28 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     if (eBnd[b + 1] < vMinX || eBnd[b] > vMaxX || eBnd[b + 3] < vMinY || eBnd[b + 2] > vMaxY) continue;
     const u = eAId[i], v = eBId[i], uA = al.has(u), vA = al.has(v);
     if (uA && vA) hiE[3].push(i);
+    else if (hasPAdd && (uA || pAdd.has(u)) && (vA || pAdd.has(v)) && (pAdd.has(u) || pAdd.has(v))) hiE[4].push(i);
     else if (h1 && (w1.has(u) || uA) && (w1.has(v) || vA) && (w1.has(u) || w1.has(v))) hiE[1].push(i);
     else if (h2 && (w2.has(u) || uA) && (w2.has(v) || vA) && (w2.has(u) || w2.has(v))) hiE[2].push(i);
+    else if (h3 && (w3.has(u) || uA) && (w3.has(v) || vA) && (w3.has(u) || w3.has(v))) hiE[5].push(i);
     else if (hh0 && (ef.has(u) || hp.has(u)) && (ef.has(v) || hp.has(v)) && (hp.has(u) || hp.has(v))) hiE[0].push(i);
     else { addE(i); anyBase = true; }
   }
   if (anyBase) { ctx.strokeStyle = 'rgba(78,92,118,0.36)'; ctx.lineWidth = Math.max(1.05, 18 * z); ctx.stroke(); }
-  for (let g = 0; g < 4; g++) {
+  for (let g = 0; g < 6; g++) {
     const list = hiE[g];
     if (list.length === 0) continue;
     const [bl, bMin, bMul, cr, cMin, cMul] = EDGE_STYLES[g];
+    ctx.save();
+    if (g === 1) ctx.setLineDash([9, 4]);
+    else if (g === 2) ctx.setLineDash([2.5, 4]);
+    else if (g === 5) ctx.setLineDash([7, 3, 2, 3]);
     ctx.beginPath(); for (let i = 0; i < list.length; i++) addE(list[i]);
     ctx.strokeStyle = bl; ctx.lineWidth = Math.max(bMin, bMul * z); ctx.stroke();
     ctx.strokeStyle = cr; ctx.lineWidth = Math.max(cMin, cMul * z); ctx.stroke();
+    ctx.restore();
   }
 
-  // Batched 4-band real-time heatmap glow
   const nodes = cache.visibleNodes, dIdx = cache.denseIdx;
   const rSm = Math.max(2.5, 42 * z), rNb = Math.max(4.8, 76 * z), rAscNb = Math.max(6.0, 76 * z), rKs = Math.max(6.0, 102 * z);
   if (heatmap) {
@@ -292,7 +336,6 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     }
   }
 
-  // Batched unallocated smalls & notables + crisp special/allocated medallions
   const labels: Array<[number, number, string, number, boolean, number]> = [];
   const plainNb: Pob2TreeNode[] = [], specUn: Pob2TreeNode[] = [], allocL: Pob2TreeNode[] = [];
   ctx.beginPath();
@@ -300,8 +343,8 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i], id = n.id;
     if (n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
-    if (al.has(id) || w1.has(id) || w2.has(id) || anoId === id || (n.kind === 'start' && id === cls?.startNodeId)) { allocL.push(n); continue; }
-    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id);
+    if (al.has(id) || w1.has(id) || w2.has(id) || w3.has(id) || anoId === id || (n.kind === 'start' && id === cls?.startNodeId)) { allocL.push(n); continue; }
+    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id) || pMove.has(id) || pRent.has(id);
     if (n.kind === 'small' || n.kind === 'ascSmall') {
       if (spec) specUn.push(n); else { const sx = sxOf(n.x), sy = syOf(n.y); ctx.moveTo(sx + rSm, sy); ctx.arc(sx, sy, rSm, 0, PI2); anySm = true; }
     } else if (!spec && n.kind === 'notable') plainNb.push(n);
@@ -321,17 +364,20 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     const list = pass === 0 ? specUn : allocL;
     for (let li = 0; li < list.length; li++) {
       const n = list[li], sx = sxOf(n.x), sy = syOf(n.y), id = n.id, k = n.kind;
-      const alloc = al.has(id), in1 = w1.has(id), in2 = w2.has(id), ano = anoId === id;
+      const alloc = al.has(id), in1 = w1.has(id), in2 = w2.has(id), in3 = w3.has(id), ano = anoId === id;
       const mat = sm.has(id), pow = pw.has(id), sel = selId === id, hov = hovId === id;
+      const propAdd = pAdd.has(id), propRem = pRem.has(id), propMove = pMove.has(id), propRent = pRent.has(id);
       const actS = k === 'start' && id === cls?.startNodeId, hasJ = k === 'jewel' && Boolean(sj[id]);
       const isNb = k === 'notable' || k === 'ascNotable';
       const r = Math.max(k === 'small' || k === 'ascSmall' ? 2.5 : k === 'notable' ? 4.8 : 6.0,
         (k === 'start' ? 140 : k === 'keystone' ? 102 : k === 'jewel' ? 88 : isNb || k === 'ascStart' ? 76 : 42) * z);
 
-      if (ano || in1 || in2 || mat || pow || sel || hov || hasJ || actS || (alloc && k !== 'small')) {
-        ctx.beginPath(); ctx.arc(sx, sy, r + (ano ? 9 : mat ? 8 : actS ? 7 : 4.5), 0, PI2);
-        ctx.fillStyle = ano ? 'rgba(192,132,252,0.36)' : mat ? 'rgba(71,201,148,0.34)' : in1 ? 'rgba(226,109,90,0.28)'
-          : in2 ? 'rgba(79,209,165,0.28)' : hasJ ? 'rgba(71,201,148,0.28)' : pow ? 'rgba(228,189,110,0.34)'
+      if (ano || in1 || in2 || in3 || mat || pow || sel || hov || hasJ || actS || propRent || propAdd || propRem || propMove || (alloc && k !== 'small')) {
+        ctx.beginPath(); ctx.arc(sx, sy, r + (ano ? 9 : propRent || propAdd || propRem || propMove ? 9 : mat ? 8 : actS ? 7 : 4.5), 0, PI2);
+        ctx.fillStyle = ano ? 'rgba(192,132,252,0.36)' : propRent ? 'rgba(245,158,11,0.44)' : propAdd ? 'rgba(88,196,255,0.40)' : propRem ? 'rgba(240,104,104,0.40)'
+          : propMove ? 'rgba(192,132,252,0.42)'
+          : mat ? 'rgba(71,201,148,0.34)' : in1 ? 'rgba(226,109,90,0.28)'
+          : in2 ? 'rgba(79,209,165,0.28)' : in3 ? 'rgba(167,139,250,0.28)' : hasJ ? 'rgba(71,201,148,0.28)' : pow ? 'rgba(228,189,110,0.34)'
           : hov || sel ? 'rgba(245,242,236,0.26)' : 'rgba(224,180,92,0.22)';
         ctx.fill();
       }
@@ -349,15 +395,47 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
         ctx.closePath();
       } else ctx.arc(sx, sy, r, 0, PI2);
 
-      ctx.fillStyle = ano ? '#b983ff' : in1 ? '#e26d5a' : in2 ? '#4fd1a5'
+      // Ownership remains the fill colour; proposal add/remove is carried by the halo/outline.
+      ctx.fillStyle = ano ? '#b983ff' : in1 ? '#e26d5a' : in2 ? '#4fd1a5' : in3 ? '#a78bfa' : propRent ? '#f59e0b' : propAdd ? '#38bdf8' : propRem ? '#e05a5a'
         : alloc || actS ? (k === 'jewel' ? (hasJ ? '#3ec28d' : '#d4a853') : k === 'keystone' || actS ? '#e8c272' : isNb ? '#d8ae58' : '#cfa34e')
         : hp.has(id) ? '#39a77a' : k === 'keystone' ? '#1b202c' : isNb || k === 'jewel' ? '#161b26' : '#10141d';
       ctx.fill();
-      ctx.lineWidth = hov || sel ? 2.2 : k === 'keystone' || actS ? 2.0 : alloc ? 1.55 : 1.1;
-      ctx.strokeStyle = hov || sel ? '#f5f2ec' : mat ? '#5ee0a9'
+      ctx.lineWidth = hov || sel || propRent || propAdd || propRem || propMove ? 2.2 : k === 'keystone' || actS ? 2.0 : alloc ? 1.55 : 1.1;
+      ctx.strokeStyle = hov || sel ? '#f5f2ec' : propRent ? '#fef08a' : propAdd ? '#bae6fd' : propRem ? '#fecaca' : propMove ? '#e9d5ff' : mat ? '#5ee0a9'
         : k === 'jewel' ? (hasJ ? '#7ff3c3' : alloc ? '#f3d89b' : '#578779')
         : alloc || actS ? '#fae5b4' : k === 'keystone' ? '#9c824e' : isNb ? '#65728b' : '#313a4d';
       ctx.stroke();
+
+      if (propMove) {
+        ctx.save();
+        ctx.font = `800 ${Math.max(8, Math.min(13, r * 0.8))}px Inter,"Noto Sans KR",sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#f5f2ec';
+        ctx.fillText('→', sx, sy - r - 5);
+        ctx.restore();
+      }
+
+      if ((in1 || in2 || in3) && r >= 5) {
+        ctx.save();
+        ctx.font = `700 ${Math.max(7, Math.min(12, r * 0.72))}px Inter,"Noto Sans KR",sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#081018';
+        ctx.fillText(in1 ? 'I' : in2 ? 'II' : 'III', sx, sy + 0.5);
+        ctx.restore();
+      }
+
+      if (propRent) {
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 5.5, 0, PI2);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (r >= 4.5 && (isNb || k === 'keystone' || k === 'start')) {
         ctx.beginPath(); ctx.arc(sx, sy, r * 0.56, 0, PI2); ctx.fillStyle = alloc || actS ? '#231b0e' : '#0b0e14'; ctx.fill();
@@ -371,10 +449,13 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       if (hov || sel) labels.push([sx, sy, actS && cls ? `${cls.nameKo} 시작점` : localizePoe2NodeNameKo(n), 100, true, r]);
       else if (actS && cls) labels.push([sx, sy, `${cls.nameKo} 시작점`, 95, true, r]);
       else if (ano) labels.push([sx, sy, `성유: ${localizePoe2NodeNameKo(n)}`, 92, true, r]);
+      else if (propRent && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `임시임대 +${localizePoe2NodeNameKo(n)}`, 94, true, r]);
+      else if (propAdd && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `AI +${localizePoe2NodeNameKo(n)}`, 93, true, r]);
+      else if (propRem && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `AI -${localizePoe2NodeNameKo(n)}`, 91, true, r]);
       else if (k === 'jewel' && (hasJ || alloc)) labels.push([sx, sy, hasJ ? jewelMap.get(sj[id])?.nameKo.split('(')[0]?.trim() || '주얼 장착됨' : '주얼 소켓', 90, true, r]);
       else if (mat) labels.push([sx, sy, localizePoe2NodeNameKo(n), 85, true, r]);
-      else if (z >= 0.085 && alloc && (isNb || k === 'keystone')) labels.push([sx, sy, localizePoe2NodeNameKo(n), 70, true, r]);
-      else if (z >= 0.095 && k === 'keystone') labels.push([sx, sy, localizePoe2NodeNameKo(n), 50, false, r]);
+      else if (z >= 0.065 && alloc && (isNb || k === 'keystone')) labels.push([sx, sy, localizePoe2NodeNameKo(n), 70, true, r]);
+      else if (z >= 0.070 && k === 'keystone') labels.push([sx, sy, localizePoe2NodeNameKo(n), 50, false, r]);
     }
   }
 

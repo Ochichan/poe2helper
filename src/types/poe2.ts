@@ -1,6 +1,6 @@
 export type Locale = 'ko' | 'en';
 
-export type ViewId = 'command' | 'reforge' | 'campaign' | 'cheatsheet' | 'build' | 'ai' | 'regex' | 'squad' | 'hud';
+export type ViewId = 'shop' | 'command' | 'reforge' | 'campaign' | 'cheatsheet' | 'build' | 'ai' | 'regex' | 'squad' | 'hud';
 
 export interface SquadUser {
   id: string;
@@ -9,8 +9,116 @@ export interface SquadUser {
   starterBuild: string;
   currentAct: number;
   currentLevel: number;
+  squadId?: string;
   createdAt: string;
   lastSeenAt: string;
+}
+
+export interface SquadRoomInfo {
+  id: string;
+  name: string;
+  inviteCode: string;
+  ownerUserId: string | null;
+  maxMembers: number;
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface PublicShareRecord {
+  id: string;
+  kind: 'build' | 'regex' | 'craft_recipe' | 'cheat';
+  title: string;
+  subtitle: string;
+  authorName: string;
+  payload: Record<string, unknown>;
+  views: number;
+  createdAt: string;
+}
+
+export type CommunityEntryKind = 'build' | 'craft_recipe' | 'regex' | 'cheat_note';
+export type CommunityBudgetTier = 'starter' | 'budget' | 'mid' | 'endgame';
+
+export interface CommunityEntryMetrics {
+  dps?: number | null;
+  ehp?: number | null;
+  life?: number | null;
+  es?: number | null;
+  eleResPct?: number | null;
+  chaosResPct?: number | null;
+  physMaxHit?: number | null;
+  eleMaxHit?: number | null;
+  spirit?: number | null;
+  completeDpsAvailable?: boolean;
+}
+
+export interface CommunityEntryRecord {
+  id: string;
+  kind: CommunityEntryKind;
+  league: string;
+  patch: string;
+  title: string;
+  subtitle: string;
+  authorId: string | null;
+  authorName: string;
+  classId: string;
+  ascendancyId: string;
+  mainSkill: string;
+  tags: string[];
+  budgetTier: CommunityBudgetTier;
+  metrics: CommunityEntryMetrics;
+  payload: Record<string, unknown>;
+  forkedFromId: string | null;
+  votesCount: number;
+  views: number;
+  createdAt: string;
+  updatedAt: string;
+  isCurated?: boolean;
+}
+
+export interface CommunityCommentRecord {
+  id: string;
+  entryId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface CommunityMetaMedianMetrics {
+  dps: number | null;
+  ehp: number | null;
+  life: number | null;
+  es: number | null;
+  eleResPct: number | null;
+}
+
+export interface CommunityAscendancyShare {
+  ascendancyId: string;
+  classId: string;
+  count: number;
+  sharePct: number;
+  medianMetrics: CommunityMetaMedianMetrics;
+}
+
+export interface CommunitySkillShare {
+  mainSkill: string;
+  count: number;
+  sharePct: number;
+}
+
+export interface CommunityTagShare {
+  tag: string;
+  count: number;
+  sharePct: number;
+}
+
+export interface CommunityMetaSummary {
+  league: string;
+  totalBuilds: number;
+  totalEntries: number;
+  ascendancyShares: CommunityAscendancyShare[];
+  skillShares: CommunitySkillShare[];
+  tagDistribution: CommunityTagShare[];
+  overallMedianMetrics: CommunityMetaMedianMetrics;
 }
 
 export interface SquadDatasetRecord {
@@ -37,17 +145,21 @@ export type MarketCategory =
   | 'conquest'
   | 'essence_rune'
   | 'omen_frag'
-  | 'unique';
+  | 'unique'
+  | 'verisium'
+  | 'tablets'
+  | 'relics';
 
 export interface MarketRateEntry {
   id: string;
   nameKo: string;
   nameEn?: string;
   priceEx: number;
-  change24h: number;
-  volumeLevel: '높음' | '보통' | '낮음';
+  change24h?: number;
+  volumeLevel?: '높음' | '보통' | '낮음';
   trend: number[];
   category: MarketCategory;
+  source?: string;
 }
 
 export interface MarketPriceAlert {
@@ -59,18 +171,36 @@ export interface MarketPriceAlert {
 }
 
 export interface MarketRatesPayload {
+  craftPrices?: Record<string, number>;
+  missingMarkets?: string[];
   league: string;
   source: string;
   updatedAt: string;
+  isLive?: boolean;
+  awaitingQuotes?: boolean;
   items: MarketRateEntry[];
+}
+
+export interface LeagueOption {
+  slug: string;
+  labelKo: string;
+  hardcore?: boolean;
+  isLive?: boolean;
+  divineExRate?: number | null;
 }
 
 export interface SavedRegexSlot {
   id: string;
   nameKo: string;
-  mode: 'waystone' | 'vendor' | 'tablet';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic' | 'stash';
   clientLang: 'ko' | 'en';
   regex: string;
+  selectedIds?: string[];
+  minPackSize?: number;
+  minRarity?: number;
+  minWaystoneDrop?: number;
+  customInclude?: string;
+  customExclude?: string;
 }
 
 export type FactionId = 'karui' | 'ezomyte' | 'maraketh';
@@ -124,19 +254,34 @@ export interface TroopCounterRule {
 export type ItemCategory =
   | 'bow'
   | 'crossbow'
+  | 'claw'
+  | 'axe'
+  | 'sword'
+  | 'flail'
+  | 'talisman'
+  | 'trap'
   | 'spear'
   | 'quarterstaff'
   | 'wand'
+  | 'mace'
+  | 'staff'
+  | 'dagger'
+  | 'sceptre'
+  | 'quiver'
   | 'body_armour'
+  | 'helmet'
   | 'gloves'
   | 'boots'
+  | 'belt'
+  | 'shield'
+  | 'focus'
   | 'ring'
   | 'amulet'
   | 'unknown';
 
 export type ForgemarkMaterialId = 'crimson_iron' | 'scarlet_hide' | 'vermilion_gold';
 
-export type BloodvialId = 'none' | 'komaki' | 'eldra' | 'rithva';
+export type BloodvialId = 'none' | 'komaki' | 'eldra' | 'rithva' | 'sevira';
 
 export interface ParsedModLine {
   id: string;
@@ -157,6 +302,8 @@ export interface ParsedItem {
   name: string;
   baseType: string;
   itemLevel: number;
+  /** False when the pasted item omitted Item Level or did not contain a positive integer. */
+  itemLevelKnown?: boolean;
   quality: number;
   corrupted: boolean;
   hasFractured: boolean;
@@ -196,7 +343,8 @@ export interface BuildReforgePreset {
 
 export interface ReforgeCandidateOdd {
   mod: ModPoolEntry;
-  probability: number;
+  /** Client spawn flags are eligibility data, not an observed outcome probability. */
+  probability: null;
   isDesired: boolean;
   isHighValue: boolean;
 }
@@ -206,13 +354,16 @@ export interface ReforgeEvaluation {
   materialNameKo: string;
   materialNameEn: string;
   eligible: boolean;
+  /** False when the available item data cannot establish eligibility either way. */
+  eligibilityKnown: boolean;
   ineligibleReasonKo?: string;
   ineligibleReasonEn?: string;
   targetSlot: 'prefix' | 'suffix' | 'any';
-  hitProbability: number;
-  highValueProbability: number;
-  expectedAttempts: number;
-  totalWeight: number;
+  probabilityKnown: false;
+  hitProbability: number | null;
+  highValueProbability: number | null;
+  expectedAttempts: number | null;
+  totalWeight: number | null;
   verdict: 'GO' | 'RISKY' | 'SKIP';
   candidates: ReforgeCandidateOdd[];
 }
@@ -241,11 +392,99 @@ export interface MapRunRecord {
   hideoutBeforeSec: number;
   deaths: number;
   completed: boolean;
+  sessionId?: string;
+  character?: string;
+  league?: string;
+  endedAt?: string;
+  strategyTags?: string[];
+  note?: string;
+  costs?: MapRunCost[];
+  loot?: MapRunLoot[];
+}
+
+export interface MapRunCost {
+  id: string;
+  name: string;
+  kind: 'waystone' | 'tablet' | 'material' | 'special' | 'other';
+  quantity: number;
+  unitPriceEx: number;
+  priceSource: 'manual' | 'market';
+  marketUpdatedAt?: string;
+  marketItemId?: string;
+}
+
+export interface MapRunLoot {
+  id: string;
+  name: string;
+  quantity: number;
+  snapshotUnitPriceEx: number | null;
+  currentUnitPriceEx: number | null;
+  soldTotalEx: number | null;
+  priceUpdatedAt?: string;
+  marketItemId?: string;
+}
+
+export interface MapRunPlan {
+  id: string;
+  name: string;
+  costs: MapRunCost[];
+  strategyTags: string[];
+  note: string;
+  updatedAt: string;
+}
+
+export interface CampaignSessionSplit {
+  id: string;
+  zone: string;
+  enteredAt: number;
+  elapsedSec: number;
+  correctedElapsedSec?: number;
+  kind: 'campaign' | 'town' | 'hideout' | 'map' | 'other';
+  sourceKey?: string;
+}
+
+export interface CampaignSessionRecord {
+  id: string;
+  character: string;
+  league: string;
+  startedAt: number;
+  endedAt: number | null;
+  splits: CampaignSessionSplit[];
+}
+
+export type TradeWhisperCurrency = 'exalted' | 'divine' | 'chaos' | 'mirror' | 'regal' | 'alchemy';
+
+export interface TradeWhisperMeta {
+  direction: 'incoming' | 'outgoing';
+  counterparty: string;
+  itemName: string;
+  priceAmount: number;
+  priceCurrency: TradeWhisperCurrency;
+  league?: string;
+  body: string;
+}
+
+export interface TradeLedgerEntry {
+  id: string;
+  timestamp: string;
+  loggedAt: number;
+  direction: 'incoming' | 'outgoing';
+  counterparty: string;
+  itemName: string;
+  priceAmount: number;
+  priceCurrency: TradeWhisperCurrency;
+  priceEx: number;
+  priceDiv: number | null;
+  status: 'confirmed' | 'excluded';
+  league?: string;
+  rawLine?: string;
 }
 
 export interface ClientLogEvent {
   id: string;
   timestamp: string;
+  loggedAt?: number;
+  generatedArea?: boolean;
   type: 'zone_enter' | 'level_up' | 'death' | 'whisper' | 'system';
   zone?: string;
   isHideout?: boolean;
@@ -253,6 +492,7 @@ export interface ClientLogEvent {
   isMap?: boolean;
   level?: number;
   character?: string;
+  whisper?: TradeWhisperMeta;
   raw: string;
 }
 
@@ -299,18 +539,9 @@ export interface TradeWatchItem {
   tradeUrl: string;
 }
 
-export interface RateLimitBudget {
-  ruleLabel: string;
-  remaining: number;
-  limit: number;
-  windowSec: number;
-  retryAfterSec: number;
-  lastCheckedAt: string | null;
-}
-
 export interface RegexPreset {
   id: string;
-  mode: 'waystone' | 'vendor' | 'tablet';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic' | 'stash';
   nameKo: string;
   nameEn: string;
   selectedIds: string[];

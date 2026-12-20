@@ -4,6 +4,10 @@ import {
   mergeBuildConfig,
   sameBuildConfig,
 } from '../engine/buildConfigEngine';
+import { gearTextSignature } from '../engine/gearTextSignature';
+import { itemCopyForParsing } from '../engine/itemCopyText';
+import { readWeaponDamageProperties } from '../engine/weaponDamageProperties';
+import { DEFAULT_PATCH_05_ESTIMATE_RULES } from './pob2Defaults';
 import type {
   EquippedGearSlot,
   GearSlotId,
@@ -11,6 +15,7 @@ import type {
   Pob2CharmSlot,
   Pob2FlaskSlot,
   Pob2PatchMode,
+  Pob2PatchModeProfile,
 } from '../types/pob2';
 
 export interface Poe2ItemBaseTemplate {
@@ -82,7 +87,6 @@ export const GEAR_SLOT_LABELS_KO: Record<GearSlotId, string> = {
 };
 
 export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
-  // Weapons
   {
     id: 'base-attuned-wand',
     slotId: 'weapon',
@@ -160,7 +164,7 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     slotId: 'weapon',
     nameKo: '광신도 대형 철퇴',
     nameEn: 'Cultist Greathammer',
-    runeSlotKeys: ['mace', 'martial weapon', 'weapon'],
+    runeSlotKeys: ['two hand mace', 'martial weapon', 'weapon'],
     itemLevel: 82,
     maxSockets: 2,
     physMin: 145,
@@ -212,7 +216,6 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     weaponCritPct: 12,
     implicitMods: ['치명타 피해 보너스 +25%'],
   },
-  // Offhand
   {
     id: 'base-tasalian-focus',
     slotId: 'offhand',
@@ -257,7 +260,6 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     maxSockets: 0,
     implicitMods: ['공격 속도 10% 증가'],
   },
-  // Armour
   {
     id: 'base-kamasan-tiara',
     slotId: 'helmet',
@@ -371,7 +373,6 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     armour: 540,
     implicitMods: [],
   },
-  // Jewellery
   {
     id: 'base-solar-amulet',
     slotId: 'amulet',
@@ -925,24 +926,19 @@ export function equipUniqueToSlot(unique: Poe2UniqueItemDef, targetSlot: GearSlo
   };
 }
 
-/** Extracts base weapon/armour numbers from raw PoE 2 Ctrl+C item text (EN or KO). */
 export function extractPoe2ItemNumbers(rawText: string): Partial<EquippedGearSlot> {
   const patch: Partial<EquippedGearSlot> = {};
-  const lines = rawText.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim());
+  const lines = itemCopyForParsing(rawText).split('\n').map((l) => l.trim());
+  const { physical, elemental } = readWeaponDamageProperties(lines);
+  if (physical) {
+    patch.physMin = physical.min;
+    patch.physMax = physical.max;
+  }
+  if (elemental) {
+    patch.eleMin = elemental.min;
+    patch.eleMax = elemental.max;
+  }
   for (const line of lines) {
-    const physM = line.match(/^(?:Physical Damage|물리 피해)\s*:\s*(\d+)\s*[-~]\s*(\d+)/i);
-    if (physM) {
-      patch.physMin = Number(physM[1]);
-      patch.physMax = Number(physM[2]);
-    }
-    const eleM = line.match(/^(?:Elemental Damage|원소 피해)\s*:\s*(.+)/i);
-    if (eleM) {
-      const ranges = [...eleM[1].matchAll(/(\d+)\s*[-~]\s*(\d+)/g)];
-      if (ranges.length > 0) {
-        patch.eleMin = ranges.reduce((sum, m) => sum + Number(m[1]), 0);
-        patch.eleMax = ranges.reduce((sum, m) => sum + Number(m[2]), 0);
-      }
-    }
     const apsM = line.match(/^(?:Attacks per Second|초당 공격 횟수)\s*:\s*(\d+(?:\.\d+)?)/i);
     if (apsM) patch.attacksPerSec = Number(apsM[1]);
     const critM = line.match(/^(?:Critical Hit Chance|치명타 명중 확률)\s*:\s*(\d+(?:\.\d+)?)%/i);
@@ -974,26 +970,65 @@ const DEFAULT_RUNE_SLOT_KEYS: Record<GearSlotId, string[]> = {
   belt: ['belt'],
 };
 
-function inferRuneSlotKeysFromText(slotId: GearSlotId, rawText: string): string[] {
+function inferItemClassFromText(
+  rawText: string,
+  baseType = '',
+  releaseWeaponClasses?: Readonly<Record<string, string>>,
+): string | undefined {
   const lower = rawText.toLowerCase();
+  const classes: Array<[RegExp, string]> = [
+    [/(?:item class:\s*two hand maces?|아이템 종류:\s*양손 철퇴)/i, 'Two Hand Mace'],
+    [/(?:item class:\s*one hand maces?|아이템 종류:\s*한손 철퇴)/i, 'One Hand Mace'],
+    [/(?:item class:\s*two hand swords?|아이템 종류:\s*양손 검)/i, 'Two Hand Sword'],
+    [/(?:item class:\s*one hand swords?|아이템 종류:\s*한손 검)/i, 'One Hand Sword'],
+    [/(?:item class:\s*(?:quarterstaff|quarterstaves|warstaff|warstaves)|아이템 종류:\s*육척봉)/i, 'Warstaff'],
+    [/(?:item class:\s*(?:staff|staves)|아이템 종류:\s*지팡이)/i, 'Staff'],
+    [/(?:item class:\s*wands?|아이템 종류:\s*마법봉)/i, 'Wand'],
+    [/(?:item class:\s*sceptres?|아이템 종류:\s*셉터)/i, 'Sceptre'],
+    [/(?:item class:\s*crossbows?|아이템 종류:\s*석궁)/i, 'Crossbow'],
+    [/(?:item class:\s*bows?|아이템 종류:\s*활)/i, 'Bow'],
+    [/(?:item class:\s*spears?|아이템 종류:\s*창)/i, 'Spear'],
+    [/(?:item class:\s*(?:traps?|trap\s*tools?)|아이템 종류:\s*덫(?: 도구)?)\s*$/im, 'TrapTool'],
+    [/(?:item class:\s*daggers?|아이템 종류:\s*단검)/i, 'Dagger'],
+    [/(?:item class:\s*(?:focus|foci)|아이템 종류:\s*집중구)/i, 'Focus'],
+    [/(?:item class:\s*bucklers?|아이템 종류:\s*버클러)/i, 'Buckler'],
+    [/(?:item class:\s*targes?|아이템 종류:\s*타지)/i, 'Targe'],
+    [/(?:item class:\s*tower shields?|아이템 종류:\s*대형 방패)/i, 'TowerShield'],
+    [/(?:item class:\s*shields?|아이템 종류:\s*방패)/i, 'CrestShield'],
+    [/(?:item class:\s*quivers?|아이템 종류:\s*화살통)/i, 'Quiver'],
+    [/(?:item class:\s*body armours?|아이템 종류:\s*갑옷)/i, 'Body Armour'],
+    [/(?:item class:\s*helmets?|아이템 종류:\s*투구)/i, 'Helmet'],
+    [/(?:item class:\s*gloves|아이템 종류:\s*장갑)/i, 'Gloves'],
+    [/(?:item class:\s*boots|아이템 종류:\s*장화)/i, 'Boots'],
+    [/(?:item class:\s*amulets|아이템 종류:\s*목걸이)/i, 'Amulet'],
+    [/(?:item class:\s*rings|아이템 종류:\s*반지)/i, 'Ring'],
+    [/(?:item class:\s*belts|아이템 종류:\s*허리띠)/i, 'Belt'],
+  ];
+  return classes.find(([pattern]) => pattern.test(lower))?.[1]
+    ?? releaseWeaponClasses?.[baseType.trim().toLowerCase()];
+}
+
+function inferRuneSlotKeysFromText(slotId: GearSlotId, itemClass?: string): string[] {
   if (slotId === 'weapon') {
-    if (/(?:wand|staff|staves|sceptre|마법봉|지팡이|셉터)/i.test(lower)) {
-      return ['wand', 'caster', 'weapon', 'staff'];
-    }
+    if (itemClass === 'Wand') return ['wand', 'caster', 'weapon'];
+    if (itemClass === 'Staff') return ['staff', 'caster', 'weapon'];
+    if (itemClass === 'Sceptre') return ['sceptre', 'caster', 'weapon'];
+    if (itemClass === 'Warstaff') return ['quarterstaff', 'martial weapon', 'weapon'];
+    if (itemClass) return [itemClass.toLowerCase(), 'martial weapon', 'weapon'];
     return ['martial weapon', 'weapon'];
   }
   if (slotId === 'offhand') {
-    if (/(?:focus|foci|집중구)/i.test(lower)) return ['focus', 'armour'];
-    if (/(?:quiver|화살통)/i.test(lower)) return ['quiver'];
+    if (itemClass === 'Focus') return ['focus', 'armour'];
+    if (itemClass === 'Quiver') return ['quiver'];
+    if (itemClass === 'Buckler') return ['buckler', 'shield', 'armour'];
+    if (itemClass === 'Targe') return ['targe', 'shield', 'armour'];
+    if (itemClass === 'TowerShield') return ['tower shield', 'shield', 'armour'];
+    if (itemClass === 'CrestShield') return ['crest shield', 'shield', 'armour'];
     return ['shield', 'armour'];
   }
   return [...DEFAULT_RUNE_SLOT_KEYS[slotId]];
 }
 
-/**
- * Builds a clean EquippedGearSlot strictly from pasted PoE 2 Ctrl+C item text,
- * without inheriting stats, sockets, or runes from whatever is currently equipped.
- */
 export function createGearSlotFromPastedItem(
   slotId: GearSlotId,
   rawText: string,
@@ -1004,12 +1039,21 @@ export function createGearSlotFromPastedItem(
     sockets: number;
     mods: Array<{ text: string }>;
   },
+  releaseWeaponClasses?: Readonly<Record<string, string>>,
 ): EquippedGearSlot {
   const nums = extractPoe2ItemNumbers(rawText);
-  return {
+  const itemClass = inferItemClassFromText(rawText, parsed.baseType, releaseWeaponClasses);
+  const slot: EquippedGearSlot = {
     slotId,
     slotKo: GEAR_SLOT_LABELS_KO[slotId],
-    runeSlotKeys: inferRuneSlotKeysFromText(slotId, rawText),
+    runeSlotKeys: inferRuneSlotKeysFromText(slotId, itemClass),
+    itemClass,
+    rarity: /(?:rarity:\s*unique|(?:아이템 )?희귀도:\s*고유)/i.test(rawText)
+      ? 'unique'
+      : /(?:rarity:\s*magic|(?:아이템 )?희귀도:\s*마법)/i.test(rawText)
+        ? 'magic'
+        : /(?:rarity:\s*normal|(?:아이템 )?희귀도:\s*일반)/i.test(rawText) ? 'normal' : 'rare',
+    corruptedSanctified: /corrupted sanctified|타락[^\n]*성화/i.test(rawText),
     nameKo: parsed.name || GEAR_SLOT_LABELS_KO[slotId],
     baseType: parsed.baseType || '',
     itemLevel: parsed.itemLevel || 80,
@@ -1037,77 +1081,190 @@ export function createGearSlotFromPastedItem(
     socketedIds: [],
     modLines: parsed.mods.map((m) => m.text),
   };
+  if (isEnglishItemText(rawText)) {
+    slot.rawText = rawText;
+    slot.rawTextKey = gearTextSignature(slot);
+  }
+  return slot;
 }
 
-/**
- * Restores a saved gear set snapshot onto build state, resetting weaponSet2,
- * flasks, and charms to undefined if the saved set omitted them.
- */
+function isEnglishItemText(rawText: string): boolean {
+  return /^\s*(?:Item Class|Rarity):\s*[A-Za-z]/m.test(rawText) && !/[\uAC00-\uD7A3]/.test(rawText);
+}
+
 export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob2BuildState {
   const found = (prev.gearSets ?? []).find((gs) => gs.id === setId);
   if (!found) return prev;
   return {
     ...prev,
     gear: structuredClone(found.gear),
+    weaponSet2Shared: found.weaponSet2Shared ? { ...found.weaponSet2Shared } : undefined,
+    weaponSet3: found.weaponSet3 ? structuredClone(found.weaponSet3) : undefined,
     weaponSet2: found.weaponSet2 ? structuredClone(found.weaponSet2) : undefined,
     flasks: found.flasks ? structuredClone(found.flasks) : undefined,
     charms: found.charms ? structuredClone(found.charms) : undefined,
-    activeWeaponSet: found.weaponSet2 ? prev.activeWeaponSet : 1,
+    activeWeaponSet: prev.activeWeaponSet === 3 ? (found.weaponSet3 ? 3 : 1) : found.weaponSet2 ? prev.activeWeaponSet : 1,
     activeGearSetId: found.id,
   };
 }
 
-/**
- * Shared 0.5 <-> 1.0 patch-mode transition used by both GUI and CLI.
- * - Switching to 1.0 preserves existing configured charms while appending defaults up to 6 slots,
- *   and applies 1.0 rules (6-act resist penalty, 1.0 quest rewards, tree crit / dup support flags).
- * - Switching back to 0.5 reverts 1.0-only assumptions (resist penalty -> auto, quest rewards -> 0.5
- *   defaults, charms trimmed to the 3 slots valid in 0.5) while preserving other user settings.
- */
+export function legacyModeUnavailable(state: Pob2BuildState): boolean {
+  return state.treeVersion === '1_0' && !state.patchModeProfiles?.['0.5'] && !state.patch05EstimateRules;
+}
+
+function cloneOptional<T>(value: T | undefined): T | undefined {
+  return value === undefined ? undefined : structuredClone(value);
+}
+
+function patchModeProfile(state: Pob2BuildState): Pob2PatchModeProfile {
+  return {
+    treeVersion: state.treeVersion,
+    classId: state.classId,
+    ascendancyId: state.ascendancyId,
+    rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
+    rule10AllowDupSupports: state.rule10AllowDupSupports,
+    allocatedNodeIds: structuredClone(state.allocatedNodeIds),
+    socketedJewels: structuredClone(state.socketedJewels),
+    config: cloneOptional(state.config),
+    charms: cloneOptional(state.charms),
+    activeWeaponSet: state.activeWeaponSet,
+    weaponSetNodes: cloneOptional(state.weaponSetNodes),
+    anointedNodeId: state.anointedNodeId,
+    treeSpecs: cloneOptional(state.treeSpecs),
+    activeTreeSpecId: state.activeTreeSpecId,
+    atlasNodeIds: cloneOptional(state.atlasNodeIds),
+    attributeNodeChoices: cloneOptional(state.attributeNodeChoices),
+    variantOverrides: cloneOptional(state.variantOverrides),
+    jewelItems: cloneOptional(state.jewelItems),
+    customModifierBlocks: cloneOptional(state.customModifierBlocks),
+    grantedSkills: cloneOptional(state.grantedSkills),
+    activeGrantedSkillId: state.activeGrantedSkillId,
+    pobConfig: cloneOptional(state.pobConfig),
+    pobMappedAtImport: cloneOptional(state.pobMappedAtImport),
+    formatDiagnostics: cloneOptional(state.formatDiagnostics),
+    passivePointBudget: cloneOptional(state.passivePointBudget),
+    ascendancyPointBudget: state.ascendancyPointBudget,
+  };
+}
+
+function freshReleaseProfile(state: Pob2BuildState): Pob2PatchModeProfile {
+  const existingCharms = state.charms ? structuredClone(state.charms) : createDefaultCharms(3);
+  const existingIds = new Set(existingCharms.map((charm) => charm.id));
+  const charms = [
+    ...existingCharms,
+    ...createDefaultCharms(6).filter((charm) => !existingIds.has(charm.id)),
+  ].slice(0, 6);
+  return {
+    treeVersion: '1_0',
+    classId: state.classId,
+    ascendancyId: state.ascendancyId,
+    rule10ZeroTreeCrit: true,
+    rule10AllowDupSupports: false,
+    allocatedNodeIds: [],
+    socketedJewels: {},
+    config: mergeBuildConfig(state.config, {
+      resistPenaltyActs: 6,
+      quest: { ...QUEST_REWARDS_ALL_DONE, life: 40 },
+    }),
+    charms,
+    activeWeaponSet: state.activeWeaponSet,
+  };
+}
+
+function applyPatchModeProfile(
+  state: Pob2BuildState,
+  mode: Pob2PatchMode,
+  profile: Pob2PatchModeProfile,
+  profiles: NonNullable<Pob2BuildState['patchModeProfiles']>,
+): Pob2BuildState {
+  return {
+    ...state,
+    patchMode: mode,
+    treeVersion: mode === '1.0' ? '1_0' : profile.treeVersion === '1_0' ? undefined : profile.treeVersion,
+    classId: profile.classId,
+    ascendancyId: profile.ascendancyId,
+    rule10ZeroTreeCrit: profile.rule10ZeroTreeCrit,
+    rule10AllowDupSupports: profile.rule10AllowDupSupports,
+    allocatedNodeIds: structuredClone(profile.allocatedNodeIds),
+    socketedJewels: structuredClone(profile.socketedJewels),
+    config: cloneOptional(profile.config),
+    charms: cloneOptional(profile.charms),
+    activeWeaponSet: profile.activeWeaponSet,
+    weaponSetNodes: cloneOptional(profile.weaponSetNodes),
+    anointedNodeId: profile.anointedNodeId,
+    treeSpecs: cloneOptional(profile.treeSpecs),
+    activeTreeSpecId: profile.activeTreeSpecId,
+    atlasNodeIds: cloneOptional(profile.atlasNodeIds),
+    attributeNodeChoices: cloneOptional(profile.attributeNodeChoices),
+    variantOverrides: cloneOptional(profile.variantOverrides),
+    jewelItems: cloneOptional(profile.jewelItems),
+    customModifierBlocks: cloneOptional(profile.customModifierBlocks),
+    grantedSkills: cloneOptional(profile.grantedSkills),
+    activeGrantedSkillId: profile.activeGrantedSkillId,
+    pobConfig: cloneOptional(profile.pobConfig),
+    pobMappedAtImport: cloneOptional(profile.pobMappedAtImport),
+    formatDiagnostics: cloneOptional(profile.formatDiagnostics),
+    passivePointBudget: cloneOptional(profile.passivePointBudget),
+    ascendancyPointBudget: profile.ascendancyPointBudget,
+    patchModeProfiles: structuredClone(profiles),
+  };
+}
+
 export function applyPob2PatchModeTransition(
   prev: Pob2BuildState,
   nextMode: Pob2PatchMode,
 ): Pob2BuildState {
-  const currentMode: Pob2PatchMode = prev.patchMode ?? '0.5';
-  if (currentMode === nextMode) return prev;
+  const currentMode: Pob2PatchMode = prev.treeVersion === '1_0' ? '1.0' : prev.patchMode ?? '0.5';
+  if (currentMode === nextMode || (nextMode === '0.5' && legacyModeUnavailable(prev))) return prev;
 
   if (nextMode === '1.0') {
-    const existing = prev.charms ? structuredClone(prev.charms) : createDefaultCharms(3);
-    const existingIds = new Set(existing.map((c) => c.id));
-    const extras = createDefaultCharms(6).filter((c) => !existingIds.has(c.id));
-    const expandedCharms = [...existing, ...extras].slice(0, 6);
-
-    const nextConfig = mergeBuildConfig(prev.config, {
-      resistPenaltyActs: 6,
-      quest: { ...QUEST_REWARDS_ALL_DONE, life: 40 },
-    });
-
+    const profiles = structuredClone(prev.patchModeProfiles ?? {});
+    const legacyProfile = patchModeProfile(prev);
+    legacyProfile.charms ??= createDefaultCharms(3);
+    profiles['0.5'] = legacyProfile;
+    const target = profiles['1.0'] ?? freshReleaseProfile(prev);
+    const next = applyPatchModeProfile(prev, '1.0', target, profiles);
     return {
-      ...prev,
-      patchMode: '1.0',
-      rule10ZeroTreeCrit: true,
-      rule10AllowDupSupports: true,
-      charms: expandedCharms,
-      config: sameBuildConfig(nextConfig, DEFAULT_BUILD_CONFIG) ? undefined : nextConfig,
+      ...next,
+      patch05EstimateRules: {
+        treeVersion: prev.treeVersion,
+        quest: { ...(prev.config?.quest ?? DEFAULT_BUILD_CONFIG.quest) },
+        resistPenaltyActs: prev.config?.resistPenaltyActs ?? null,
+        rule10ZeroTreeCrit: prev.rule10ZeroTreeCrit,
+        rule10AllowDupSupports: prev.rule10AllowDupSupports,
+      },
     };
   }
 
-  // Switching back to 0.5: revert 1.0-only resist penalty, quest rewards, and extra charm slots 4..6
-  const revertedConfig = mergeBuildConfig(prev.config, {
-    resistPenaltyActs: null,
-    quest: { ...DEFAULT_BUILD_CONFIG.quest },
-  });
-  const trimmedCharms = prev.charms ? structuredClone(prev.charms.slice(0, 3)) : undefined;
-
-  return {
-    ...prev,
-    patchMode: '0.5',
-    charms: trimmedCharms,
-    config: sameBuildConfig(revertedConfig, DEFAULT_BUILD_CONFIG) ? undefined : revertedConfig,
-  };
+  const profiles = structuredClone(prev.patchModeProfiles ?? {});
+  let target = profiles['0.5'];
+  if (target) {
+    profiles['1.0'] = patchModeProfile(prev);
+  } else {
+    const legacyRules: NonNullable<Pob2BuildState['patch05EstimateRules']> = {
+      ...DEFAULT_PATCH_05_ESTIMATE_RULES,
+      ...prev.patch05EstimateRules,
+    };
+    const revertedConfig = mergeBuildConfig(prev.config, {
+      resistPenaltyActs: legacyRules.resistPenaltyActs ?? null,
+      quest: { ...(legacyRules.quest ?? DEFAULT_BUILD_CONFIG.quest) },
+    });
+    target = {
+      ...patchModeProfile(prev),
+      treeVersion: legacyRules.treeVersion === '1_0' ? undefined : legacyRules.treeVersion,
+      rule10ZeroTreeCrit: legacyRules.rule10ZeroTreeCrit,
+      rule10AllowDupSupports: legacyRules.rule10AllowDupSupports,
+      charms: prev.charms ? structuredClone(prev.charms.slice(0, 3)) : undefined,
+      config: sameBuildConfig(revertedConfig, DEFAULT_BUILD_CONFIG) ? undefined : revertedConfig,
+      activeWeaponSet: prev.activeWeaponSet === 3 ? 1 : prev.activeWeaponSet,
+    };
+    profiles['0.5'] = target;
+  }
+  const restored = applyPatchModeProfile(prev, '0.5', target, profiles);
+  const { patch05EstimateRules: _legacyRules, ...result } = restored;
+  return result;
 }
 
-/** Maps a PoE 2 ItemCategory from parsePoe2ItemText to a concrete GearSlotId. */
 export function guessGearSlotFromItemText(rawText: string): GearSlotId {
   const lower = rawText.toLowerCase();
   if (/item class:\s*.*(?:helmet|투구)|아이템 종류:\s*.*투구/i.test(lower)) return 'helmet';

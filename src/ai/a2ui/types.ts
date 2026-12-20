@@ -1,12 +1,6 @@
-/**
- * A2UI v1.0 Protocol Types (with v0.8 / v0.9 backward-compatible envelope shapes).
- * Declarative, schema-validated streaming UI from AI agents to native React components.
- */
-
 export type A2uiCatalogId = 'basic' | 'wraeclast-poe2';
 
 export type A2uiComponentType =
-  // basic/v1 catalog
   | 'Column'
   | 'Row'
   | 'Card'
@@ -22,8 +16,8 @@ export type A2uiComponentType =
   | 'ChoiceChips'
   | 'Toggle'
   | 'Slider'
-  // wraeclast-poe2/v1 domain catalog
   | 'BuildDiffCard'
+  | 'BuildAuditCard'
   | 'PassiveNodeCard'
   | 'SkillLinkCard'
   | 'TradeSearchCard'
@@ -33,6 +27,10 @@ export type A2uiComponentType =
 export type A2uiActionFunction =
   | 'applyProposal'
   | 'rejectProposal'
+  | 'deleteProposal'
+  | 'rebaseProposal'
+  | 'compareProposal'
+  | 'previewProposalOnTree'
   | 'undoLastBuildChange'
   | 'jumpToTreeNode'
   | 'navigateView'
@@ -65,12 +63,13 @@ export interface A2uiSurfaceState {
   ready: boolean;
 }
 
-/** A2UI v1.0 agent_to_renderer envelope */
 export type A2uiV1Payload =
   | {
       type: 'createSurface';
       surfaceId: string;
       rootId?: string;
+      root?: string;
+      catalogId?: string;
       supportedCatalogIds?: A2uiCatalogId[];
       dataModel?: Record<string, unknown>;
       components?: A2uiComponentNode[];
@@ -78,6 +77,8 @@ export type A2uiV1Payload =
   | {
       type: 'updateComponents';
       surfaceId: string;
+      rootId?: string;
+      root?: string;
       components: A2uiComponentNode[];
     }
   | {
@@ -86,6 +87,7 @@ export type A2uiV1Payload =
       path?: string;
       value?: unknown;
       dataModel?: Record<string, unknown>;
+      contents?: Record<string, unknown> | unknown[];
     }
   | {
       type: 'deleteSurface';
@@ -94,28 +96,58 @@ export type A2uiV1Payload =
 
 export interface A2uiEnvelope {
   protocolVersion?: string;
+  version?: string;
+  type?: A2uiV1Payload['type'];
+  surfaceId?: string;
+  rootId?: string;
+  root?: string;
+  catalogId?: string;
+  supportedCatalogIds?: A2uiCatalogId[];
+  dataModel?: Record<string, unknown>;
+  components?: unknown[];
+  path?: string;
+  value?: unknown;
+  contents?: Record<string, unknown> | unknown[];
   agent_to_renderer?: A2uiV1Payload;
-  // v0.8 / v0.9 backward compatibility fields
+  createSurface?: {
+    surfaceId: string;
+    rootId?: string;
+    root?: string;
+    catalogId?: string;
+    supportedCatalogIds?: A2uiCatalogId[];
+    dataModel?: Record<string, unknown>;
+    components?: unknown[];
+  };
+  updateComponents?: {
+    surfaceId: string;
+    rootId?: string;
+    root?: string;
+    components: unknown[];
+  };
+  updateDataModel?: {
+    surfaceId: string;
+    path?: string;
+    value?: unknown;
+    dataModel?: Record<string, unknown>;
+    contents?: Record<string, unknown> | unknown[];
+  };
   surfaceUpdate?: {
     surfaceId: string;
-    components: Array<{
-      id: string;
-      component?: string;
-      componentType?: string;
-      children?: string[];
-      properties?: Record<string, unknown>;
-      props?: Record<string, unknown>;
-    }>;
+    root?: string;
+    rootId?: string;
+    components: Array<Record<string, unknown>>;
   };
   dataModelUpdate?: {
     surfaceId: string;
     path?: string;
-    contents?: Record<string, unknown>;
+    contents?: Record<string, unknown> | unknown[];
+    dataModel?: Record<string, unknown>;
     value?: unknown;
   };
   beginRendering?: {
     surfaceId: string;
-    root: string;
+    root?: string;
+    rootId?: string;
   };
   deleteSurface?: {
     surfaceId: string;

@@ -1,0 +1,14 @@
+{
+  "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+  "branch": "dev",
+  "commit": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "files": 1278,
+  "rawBytes": 47487975,
+  "calculation": {
+    "treeVersion": "1_0",
+    "gamePatch": null,
+    "coverage": "pob2-generated-data-at-commit"
+  },
+  "bundleSha256": "1b828db752ed7da6c489556d3552c103905d4f391d24024549d72e1c8a61bda5",
+  "containerSha256": "6633e5f325d2fdf1832901edcc19c2d9531a4b5289cdcd8d85ef5f64e84551a1"
+}

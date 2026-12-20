@@ -1,3 +1,5 @@
+import * as authoringBridge from '../src/services/nativeBridge';
+import { gearSlotFromPobItemText, socketableNames } from '../src/engine/pobItemText';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +8,7 @@ import { createAgentRuntime } from '../src/agent/runtime';
 import { STATE_SECTIONS } from '../src/agent/snapshot';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { runAiTurn } from '../src/ai/orchestrator';
-import { applyBuildProposal } from '../src/ai/proposalEngine';
+import { applyBuildProposal, previewProposalOnState, rebaseBuildProposal } from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
@@ -152,7 +154,6 @@ function createStatefulMockStore() {
     tradePresets: structuredClone(INITIAL_TRADE_PRESETS),
     selectedTradePresetId: 'all',
     watchlist: INITIAL_TRADE_WATCHLIST,
-    rateLimit: { ruleLabel: '12회/6초', remaining: 12, limit: 12, windowSec: 6, retryAfterSec: 0, lastCheckedAt: '12:00:00' },
     selectedBuildId: BUILD_REFORGE_PRESETS[0].id,
     selectedBuild: BUILD_REFORGE_PRESETS[0],
     selectedBloodvial: 'none',
@@ -223,6 +224,7 @@ function createStatefulMockStore() {
     importSharedItem: () => true,
     setClientLogPath: (p: string) => { store.clientLogPath = p; },
     setBuildPlannerDir: (p: string) => { store.buildPlannerDir = p; },
+    refreshLocalBuildFiles: async () => {},
     toggleLogWatcher: async () => { store.logWatchActive = !store.logWatchActive; },
     setHideoutSoundEnabled: (e: boolean) => { store.hideoutSoundEnabled = e; },
     dismissToast: () => { store.toastMessage = null; },
@@ -250,6 +252,7 @@ function createStatefulMockStore() {
     setSelectedBuildId: (id: string) => { store.selectedBuildId = id; },
     setSelectedBloodvial: (v: string) => { store.selectedBloodvial = v; },
     setMarkedModId: (id: string | null) => { store.markedModId = id; },
+    setCraftExchange: (value: any) => { store.craftExchange = value; },
     refreshMarketRates: async (league?: string) => {
       store.marketRates = { ...store.marketRates, league: league ?? store.marketRates.league, items: [...store.marketRates.items] };
     },
@@ -461,6 +464,52 @@ function createStatefulMockStore() {
     clearPob2Compare: () => { store.pob2CompareRef = null; recompute(); },
     setPob2Notes: (t: string) => { store.pob2State = { ...store.pob2State, notes: t }; },
     updatePob2Config: (patch: Pob2BuildConfigPatch) => setPob((prev) => ({ ...prev, config: mergeBuildConfig(prev.config, patch) })),
+    setPobConfigValues: (values: Record<string, number | boolean | string | null>) =>
+      setPob((prev) => {
+        const next = { ...prev.pobConfig };
+        for (const [key, value] of Object.entries(values)) {
+          if (value === null || value === '') delete next[key];
+          else next[key] = value;
+        }
+        return { ...prev, pobConfig: next };
+      }),
+    setPob2AttributeNodeChoice: (nodeIds: string | string[], attr: 'str' | 'dex' | 'int' | null) =>
+      setPob((prev) => {
+        const next = { ...prev.attributeNodeChoices };
+        for (const id of Array.isArray(nodeIds) ? nodeIds : [nodeIds]) {
+          if (attr === null) delete next[id];
+          else next[id] = attr;
+        }
+        return { ...prev, attributeNodeChoices: next };
+      }),
+    equipPobItemText: (slotId: GearSlotId, rawText: string) => {
+      const names = socketableNames(bundle.socketables);
+      const item = gearSlotFromPobItemText(slotId, rawText, names);
+      setPob((prev) => {
+        if (prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+          const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
+          return { ...prev, weaponSet2: { ...ws2, [slotId]: { ...item, slotKo: ws2[slotId].slotKo } } };
+        }
+        return { ...prev, gear: { ...prev.gear, [slotId]: { ...item, slotKo: prev.gear[slotId].slotKo } } };
+      });
+    },
+    // The test process has no PoB2 engine, which is also what the web build reports.
+    pobPrecise: {
+      view: {
+        engine: 'pob2',
+        state: 'unavailable',
+        available: false,
+        stale: false,
+        outputs: null,
+        summary: null,
+        loadWarnings: [],
+        error: null,
+        calcMs: null,
+        pobCommit: null,
+        epoch: 0,
+      },
+      refresh: () => {},
+    },
     saveCurrentBuildToVault: (nameKo: string, tags: string[] = []) => {
       const id = `bld-${Date.now()}-${store.savedBuilds.length}`;
       store.savedBuilds = [{ id, nameKo, tags, updatedAt: Date.now(), state: structuredClone(store.pob2State) }, ...store.savedBuilds];
@@ -505,7 +554,6 @@ function createStatefulMockStore() {
     saveRegexQuickslot: (slot: any) => { store.savedRegexSlots = [{ ...slot, id: `slot-${Date.now()}` }, ...store.savedRegexSlots]; },
     deleteRegexQuickslot: (id: string) => { store.savedRegexSlots = store.savedRegexSlots.filter((s: any) => s.id !== id); },
     toggleLaunchCheck: (id: string) => { store.launchChecklist = store.launchChecklist.map((c: any) => (c.id === id ? { ...c, completed: !c.completed } : c)); },
-    // AI Build Coach mock state & actions
     aiThreads: [{ id: 'aith-1', titleKo: '기본 상담', buildNameTag: '테스트 빌드', createdAt: Date.now(), updatedAt: Date.now(), messages: [] }] as AiChatThread[],
     activeAiThreadId: 'aith-1',
     aiDrawerOpen: false,
@@ -537,6 +585,7 @@ function createStatefulMockStore() {
     saveAiProviderApiKey: async () => store.aiAuthStatus,
     disconnectAiProviderAccount: async () => store.aiAuthStatus,
     aiProposals: [] as BuildProposal[],
+    previewAiProposalId: null as string | null,
     aiStreaming: false,
     aiTreeJumpRequest: null as { nodeId: string; nonce: number } | null,
     createAiThread: (titleKo?: string) => {
@@ -581,6 +630,43 @@ function createStatefulMockStore() {
     rejectAiProposal: (id: string) => {
       store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p));
     },
+    deleteAiProposal: (id: string) => {
+      const proposal = store.aiProposals.find((p: BuildProposal) => p.id === id);
+      if (!proposal) return { ok: false, errorKo: 'not found' };
+      store.aiProposals = store.aiProposals.filter((p: BuildProposal) => p.id !== id);
+      store.aiThreads = store.aiThreads.map((thread: AiChatThread) => ({
+        ...thread,
+        messages: thread.messages.map(message => ({
+          ...message,
+          proposalIds: message.proposalIds.filter(proposalId => proposalId !== id),
+          surfaces: message.surfaces.filter(surface =>
+            !Object.values(surface.components).some(component => component.properties?.proposalId === id)),
+        })),
+      }));
+      if (store.previewAiProposalId === id) store.previewAiProposalId = null;
+      if (store.pob2CompareRef?.proposalId === id) store.pob2CompareRef = null;
+      if (store.canUndoProposalId === id) store.canUndoProposalId = null;
+      return { ok: true };
+    },
+    rebaseAiProposal: (id: string) => {
+      const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
+      if (!prop) return { ok: false, errorKo: 'not found' };
+      const res = rebaseBuildProposal(bundle, store.pob2State, prop);
+      if (!res.ok || !res.proposal) return { ok: false, errorKo: res.errorKo };
+      store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? res.proposal! : p));
+      return { ok: true };
+    },
+    setPreviewAiProposalId: (id: string | null) => {
+      store.previewAiProposalId = id;
+    },
+    setPob2CompareFromProposal: (id: string) => {
+      const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
+      if (!prop) return false;
+      const preview = previewProposalOnState(bundle, store.pob2State, prop);
+      store.pob2CompareRef = { labelKo: `AI 제안 · ${prop.titleKo}`, state: preview.simulatedState, proposalId: prop.id };
+      store.pob2CompareReport = preview.afterReport;
+      return true;
+    },
     executeAiToolCommand: (name: string, args: Record<string, unknown>) => {
       if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
         return { ok: false, labelKo: name, summaryKo: 'blocked', data: { error: 'not allowed' } };
@@ -603,6 +689,7 @@ function createStatefulMockStore() {
     dispatchA2uiAction: async (dispatch: A2uiActionDispatch) => {
       if (dispatch.call.function === 'applyProposal') return store.applyAiProposal(String(dispatch.resolvedArgs.proposalId));
       if (dispatch.call.function === 'rejectProposal') { store.rejectAiProposal(String(dispatch.resolvedArgs.proposalId)); return { ok: true }; }
+      if (dispatch.call.function === 'deleteProposal') return store.deleteAiProposal(String(dispatch.resolvedArgs.proposalId));
       if (dispatch.call.function === 'jumpToTreeNode') { store.activeView = 'build'; store.buildSubTab = 'tree'; return { ok: true }; }
       return { ok: true };
     },
@@ -611,9 +698,8 @@ function createStatefulMockStore() {
   return store;
 }
 
-describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () => {
-  it('executes every single registered CLI command cleanly with real PoE 2 data', async () => {
-    // Mock navigator clipboard for clipboard.copy
+describe('wl CLI command registry coverage', () => {
+  it('executes every registered CLI command against the mock store', async () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async () => {}) } });
     const store = createStatefulMockStore();
     const runtime = createAgentRuntime(() => store as unknown as AppStore);
@@ -666,7 +752,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('trade.select', { preset: INITIAL_TRADE_PRESETS[0].id });
     await call('trade.preset.update', { preset: INITIAL_TRADE_PRESETS[0].id, patch: { maxExaltPrice: 55 } });
     const tUrl = await call('trade.url', { preset: INITIAL_TRADE_PRESETS[0].id, site: 'kr' });
-    expect(tUrl.url).toContain('poe.game.daum.net');
+    expect(tUrl.url).toContain('poe2.kakaogames.com/trade/search/poe2/');
 
     // 6. Reforge & Market
     await call('item.appraise', { text: SAMPLE_CLIPBOARD_ITEMS[0].text });
@@ -675,6 +761,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('reforge.mod.mark', { mod: 'none' });
     await call('market.refresh', { league: 'Conquerors of Wraeclast' });
     await call('market.rates', { query: '신성', limit: 5 });
+    expect(await call('market.craft-prices', { source: 'current' })).toMatchObject({ source: 'current', hour: null });
     const al = await call('market.alert.add', { item: 'divine', direction: 'below', target: 100 });
     await call('market.alert.delete', { alert: al.alerts[0].id });
 
@@ -698,21 +785,25 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     // 9. Build Core, Tree, Weapon Set Passives, Anoint, Specs, Atlas
     await call('build.class.list');
     await call('build.class.set', { class: 'Sorceress', ascendancy: 'Disciple of Varashta' });
+    const legacyNodeIds = [...store.pob2State.allocatedNodeIds];
     await call('build.set', { patch: { level: 92, patchMode: '1.0', activeWeaponSet: 1 } });
-    // Verify CLI build.set applies the exact same 1.0 transition as the UI
     expect(store.pob2State.patchMode).toBe('1.0');
     expect(store.pob2State.config?.resistPenaltyActs).toBe(6);
     expect(store.pob2State.config?.quest.life).toBe(40);
     expect(store.pob2State.charms?.length).toBe(6);
-    // And switching back to 0.5 via CLI reverts 1.0-only assumptions, then restore 1.0 for subsequent 6-charm tests
+    expect(store.pob2State.allocatedNodeIds).toEqual([]);
     await call('build.set', { patch: { patchMode: '0.5' } });
     expect(store.pob2State.config).toBeUndefined();
     expect(store.pob2State.charms?.length).toBe(3);
+    expect(store.pob2State.allocatedNodeIds).toEqual(legacyNodeIds);
     await call('build.set', { patch: { patchMode: '1.0' } });
+    expect(store.pob2State.charms?.length).toBe(6);
+    expect(store.pob2State.allocatedNodeIds).toEqual([]);
+    await call('build.set', { patch: { patchMode: '0.5' } });
+    expect(store.pob2State.allocatedNodeIds).toEqual(legacyNodeIds);
     const nodes = await call('build.node.search', { query: 'Spell', limit: 5 });
     expect(nodes.length).toBeGreaterThan(0);
 
-    // Find an unallocated neighbor for allocate / unallocate & weapon set allocate
     const mainSet = new Set(store.pob2State.allocatedNodeIds);
     const neighbors = store.pob2State.allocatedNodeIds
       .flatMap((id: string) => bundle.tree.nodes[id]?.adj ?? [])
@@ -739,12 +830,10 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
 
     await call('build.atlas.list');
     await call('build.atlas.toggle', { node: POE2_ATLAS_NODES[0].id });
-    // Exhaust boss branch (10P cap) and confirm CLI surfaces a bad_state error on overflow
-    await call('build.atlas.toggle', { node: 'at-boss-pinnacle' });
-    await call('build.atlas.toggle', { node: 'at-boss-tablet' });
-    const atlasOverflow = await runtime.handle({ command: 'build.atlas.toggle', args: { node: 'at-boss-arbiter' } });
-    expect(atlasOverflow.ok).toBe(false);
-    if (!atlasOverflow.ok) expect(atlasOverflow.error.code).toBe('bad_state');
+    await call('build.atlas.toggle', { node: POE2_ATLAS_NODES[1].id });
+    const unsupportedAtlas = await runtime.handle({ command: 'build.atlas.toggle', args: { node: 'at-boss-arbiter' } });
+    expect(unsupportedAtlas.ok).toBe(false);
+    if (!unsupportedAtlas.ok) expect(unsupportedAtlas.error.code).toBe('not_found');
     await call('build.atlas.reset');
 
     await call('build.node.power', { limit: 4, metric: 'ehp' });
@@ -755,20 +844,24 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
       exercised.add('build.jewel.socket');
     }
 
-    // 10. Build Skills (P6)
+    // 10. Build Skills
     await call('build.skill.search', { query: 'Arc', kind: 'active', limit: 5 });
     const addedSkill = await call('build.skill.add', { skill: 'ArcPlayer', group: '보스', grantedBySlot: 'weapon' });
     await call('build.skill.update', {
       setup: addedSkill.setup.id,
       patch: { includeInFullDps: true, count: 2, weaponSet: 1, disabledSupportIndices: [0] },
     });
+    const linked = { linkSockets: 3, supportIds: ['SupportPiercePlayer', 'SupportBrutalityPlayer'], supportLevels: [9, 13], supportQualities: [0, 7], disabledSupportIndices: [0] };
+    await call('build.skill.update', { setup: addedSkill.setup.id, patch: linked });
+    await call('build.skill.update', { setup: addedSkill.setup.id, patch: { supportIds: [...linked.supportIds].reverse() } });
+    expect(store.pob2State.skills.find((s: SkillLinkSetup) => s.id === addedSkill.setup.id)).toMatchObject({ supportLevels: [13, 9], supportQualities: [7, 0], disabledSupportIndices: [1] });
     const dup = await call('build.skill.duplicate', { setup: addedSkill.setup.id });
     await call('build.skill.reorder', { setup: dup.activeSkillSetupId, direction: 'up' });
     const skillSum = await call('build.skill.summary');
     expect(skillSum.rows.length).toBeGreaterThanOrEqual(2);
     await call('build.skill.delete', { setup: dup.activeSkillSetupId });
 
-    // 11. Build Gear, Flasks, Charms, Stash, Gear Sets, Uniques, Crafter (P4)
+    // 11. Build Gear, Flasks, Charms, Stash, Gear Sets, Uniques, Crafter
     await call('build.gear.weaponset.set', { set: 2 });
     await call('build.gear.update', { slot: 'weapon', patch: { nameKo: '세트2 완드', modLines: ['+4 to Level of all Spell Skills'] } });
     await call('build.gear.weaponset.set', { set: 1 });
@@ -792,17 +885,21 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     const charms = await call('build.charm.list');
     await call('build.charm.update', { charm: charms[0].id, patch: { enabled: true } });
 
-    // 12. Build Trade (P7)
+    // 12. Build Trade
     const weights = await call('build.trade.weights', { slot: 'amulet', objective: 'balanced', maxExalt: 60 });
-    expect(weights.tradeUrlKr).toContain('poe.game.daum.net');
+    expect(weights.tradeUrlKr).toContain('poe2.kakaogames.com/trade/search/poe2/');
     const cmpItem = await call('build.trade.compare', { text: SAMPLE_CLIPBOARD_ITEMS[0].text, slot: 'weapon' });
     expect(cmpItem.rows.length).toBeGreaterThan(5);
     const bRegex = await call('build.trade.regex', { lang: 'ko', save: true });
     expect(bRegex.charCount).toBeLessThanOrEqual(250);
 
-    // 13. Build Vault, Code, XML, Preset, History, Notes, Config, Calcs, Compare, Guide (P1-P3, P8-P9)
+    // 13. Build Vault, Code, XML, Preset, History, Notes, Config, Calcs, Compare, Guide
     const exportedCode = await call('build.code.export');
     await call('build.code.import', { code: exportedCode.code });
+    // This mock intentionally exposes only the pinned 0.5 bundle. Keep the compressed XML
+    // round-trip on the same calculation version instead of asking the importer to fetch 1.0.
+    await call('build.set', { patch: { patchMode: '0.5' } });
+    await call('build.class.set', { class: 'Sorceress', ascendancy: 'Stormweaver' });
     const xmlExport = await call('build.xml.export', { raw: false });
     await call('build.xml.import', { code: xmlExport.code });
     const savedV = await call('build.vault.save', { name: '1호기 저장', tags: ['테스트'] });
@@ -825,12 +922,47 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('build.notes.set', { text: 'CLI 메모 테스트' });
     await call('build.config.get');
     await call('build.config.set', { patch: { resistPenaltyActs: 6, quest: { life: 40 } } });
+    const pobCfg = await call('build.pob.config.set', { values: { enemyLevel: 82, conditionEnemyShocked: true, enemyIsBoss: 'Pinnacle' } });
+    expect(pobCfg.pobConfig).toEqual({ enemyLevel: 82, conditionEnemyShocked: true, enemyIsBoss: 'Pinnacle' });
+    expect((await call('build.pob.config.set', { values: { enemyLevel: null } })).pobConfig).toEqual({
+      conditionEnemyShocked: true,
+      enemyIsBoss: 'Pinnacle',
+    });
+    const attrNodeId = Object.values(bundle.tree.nodes).find((n) => n.stats.includes('+5 to any Attribute'))!.id;
+    const attr = await call('build.node.attribute', { nodes: attrNodeId, attr: 'int' });
+    expect(attr.changed).toBe(1);
+    expect(attr.count.int).toBe(1);
+    expect(store.pob2State.attributeNodeChoices[attrNodeId]).toBe('int');
+    expect((await call('build.node.attribute', { nodes: attrNodeId, attr: 'none' })).count.int).toBe(0);
+    const badAttr = await runtime.handle({ command: 'build.node.attribute', args: { nodes: 'not-a-node', attr: 'str' } });
+    expect(badAttr.ok).toBe(false);
+    const protoAttr = await runtime.handle({ command: 'build.node.attribute', args: { nodes: 'constructor', attr: 'str' } });
+    expect(protoAttr.ok).toBe(false);
+    if (!protoAttr.ok) expect(protoAttr.error.code).toBe('bad_argument');
+    const protoCfg = await runtime.handle({ command: 'build.pob.config.set', args: { values: { constructor: 1 } } });
+    expect(protoCfg.ok).toBe(false);
+    if (!protoCfg.ok) expect(protoCfg.error.code).toBe('bad_argument');
+    const pobItem = await call('build.gear.equip-text', {
+      slot: 'helmet',
+      text: 'Rarity: RARE\nDoom Crown\nAncestral Tiara\nQuality: 20\nImplicits: 0\n+80 to maximum Life\n+30% to Fire Resistance',
+    });
+    expect(pobItem.slot.rawText).toContain('Ancestral Tiara');
+    const badItem = await runtime.handle({ command: 'build.gear.equip-text', args: { slot: 'helmet', text: 'not an item' } });
+    expect(badItem.ok).toBe(false);
+    const preciseView = await call('build.precise.get');
+    expect(preciseView).toMatchObject({ available: false, engine: 'pob2' });
     await call('build.calcs', { section: 'all' });
     await call('build.tree.reset');
     const guide = await call('build.guide.get');
     await call('build.guide.set', { guide });
+    expect((await call('build.workspace.get')).classId).toBe(store.pob2State.classId);
+    const downloads = vi.spyOn(authoringBridge, 'downloadBuildFiles').mockResolvedValue({ destination: 'downloads', files: ['guide.build'] });
+    expect((await call('build.guide.export', { file: 'guide' })).files).toEqual(['guide.build']);
+    expect(JSON.parse(downloads.mock.calls[0][0][0].content).name).toBe(guide.name);
+    downloads.mockRestore();
     await call('build.guide.dir.set', { path: '/tmp/BuildPlanner' });
     const savedGuide = await call('build.guide.save', { file: 'parity-test.build' });
+    expect((await call('build.file.list')).files).toContain(savedGuide.file);
     await call('build.file.read', { path: savedGuide.file });
 
     // 14. Regex & Squad & Checklist
@@ -849,7 +981,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('squad.import', { item: pub.id });
     await call('checklist.set', { item: INITIAL_LAUNCH_CHECKLIST[0].id, completed: true });
 
-    // 15. AI Build Coach, A2UI v1.0 & Stage 2 MCP Tool Bridge (21 ai.* commands)
+    // 15. AI Build Coach, A2UI, and MCP Tool Bridge
     await call('ai.status');
     await call('ai.provider.list');
     const toolList = await call('ai.tool.list');
@@ -879,12 +1011,22 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('ai.cancel');
     const propList = await call('ai.proposal.list', { status: 'pending' });
     expect(propList.count).toBeGreaterThan(0);
-    await call('ai.proposal.apply', { id: propList.proposals[0].id });
+    await call('ai.proposal.preview', { id: propList.proposals[0].id });
+    await call('build.compare.set', { proposal: propList.proposals[0].id });
+    await call('ai.proposal.rebase', { id: propList.proposals[0].id });
+    await call('ai.proposal.preview', {});
+    const appliedProposalId = propList.proposals[0].id;
+    await call('ai.proposal.apply', { id: appliedProposalId });
+    const appliedBuildState = structuredClone(store.pob2State);
+    const deletedProposal = await call('ai.proposal.delete', { id: appliedProposalId });
+    expect(deletedProposal).toMatchObject({ deleted: appliedProposalId, status: 'applied', buildChangesPreserved: true });
+    expect(store.pob2State).toEqual(appliedBuildState);
+    expect(store.aiProposals.some((proposal: BuildProposal) => proposal.id === appliedProposalId)).toBe(false);
+    expect(store.pob2CompareRef).toBeNull();
     const ask2 = await call('ai.ask', { prompt: '생존 EHP 효율 패시브 제안해 줘' });
     if (ask2.proposals.length > 0) {
       const rejectedId = ask2.proposals[0].id;
       await call('ai.proposal.reject', { id: rejectedId });
-      // Verify rejected proposals cannot be applied
       const rejectedApply = await runtime.handle({ command: 'ai.proposal.apply', args: { id: rejectedId } });
       expect(rejectedApply.ok).toBe(false);
     } else {
@@ -893,7 +1035,6 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('ai.a2ui.dispatch', { surfaceId: 'cli-test', fn: 'jumpToTreeNode', args: { nodeId: '1' } });
     await call('ai.thread.delete', { id: newTh.id });
 
-    // Verify 100% of AGENT_COMMANDS were executed — ZERO untested commands!
     const allNames = AGENT_COMMANDS.map((c) => c.name);
     const missing = allNames.filter((name) => !exercised.has(name));
     expect(missing).toEqual([]);

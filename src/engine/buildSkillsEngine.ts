@@ -6,7 +6,9 @@ import type {
   Pob2SocketablesData,
   Pob2TreeData,
 } from '../types/pob2';
+import { skillAvailableInSet } from './weaponSetScenario';
 import { calculatePob2Build, resolveEffectiveGear } from './pob2Engine';
+import { activeGearSet, type ActiveGearSet } from './activeGear';
 
 export interface DetectedGrantedSkill {
   slotId: GearSlotId;
@@ -25,8 +27,9 @@ export interface EvaluatedSkillRow {
   enabled: boolean;
   includeInFullDps: boolean;
   count: number;
-  weaponSet: 'both' | 1 | 2;
+  weaponSet: 'both' | ActiveGearSet;
   activeInCurrentWeaponSet: boolean;
+  castSet: ActiveGearSet | null;
   grantedBySlot: GearSlotId | null;
   linkSockets: number;
   activeSupportCount: number;
@@ -55,7 +58,6 @@ function normalizeSkillName(value: string): string {
     .toLowerCase();
 }
 
-/** Scans equipped gear (of the active weapon set) for "Grants Skill: ..." or Korean equivalent lines. */
 export function detectGrantedSkillsFromGear(
   state: Pob2BuildState,
   gemsData: Pob2GemsData,
@@ -87,10 +89,7 @@ export function detectGrantedSkillsFromGear(
   return found;
 }
 
-/**
- * Estimates DoT / Ailment DPS (Chaos DoT, Ignite, Poison, Bleed) for skills carrying DoT/ailment tags.
- * Kept strictly separate from `report.effectiveDps` so legacy golden numbers remain untouched.
- */
+/** Estimates DoT/ailment DPS separately from report.effectiveDps. */
 export function estimateSkillDotDps(
   skill: Pob2ActiveSkill | null,
   avgHit: number,
@@ -101,7 +100,6 @@ export function estimateSkillDotDps(
   if (!skill || effectiveDps <= 0) return { estimatedDotDps: 0, dotKindKo: null };
   const tagText = `${skill.name} ${skill.tagString} ${skill.tags.join(' ')}`.toLowerCase();
 
-  // Pure Chaos DoT / Essence Drain / Contagion / Dark Effigy
   if (
     /essence\s*drain|contagion|despair|blight|hexblast|soulrend/i.test(skill.name) ||
     (tagText.includes('chaos') && (tagText.includes('duration') || tagText.includes('degen') || tagText.includes('damage over time')))
@@ -109,17 +107,14 @@ export function estimateSkillDotDps(
     const dot = Math.round(avgHit * 1.45 * (1 + Math.max(0, totalIncDmgPct) / 220) * Math.min(3.5, Math.max(1, totalMoreMult * 0.65)));
     return { estimatedDotDps: dot, dotKindKo: '카오스 지속 피해' };
   }
-  // Poison / Toxic / Concoction
   if (/poison|toxic|gas\s*arrow|plague|concoction/i.test(skill.name) || tagText.includes('poison')) {
     const dot = Math.round(effectiveDps * 0.42);
     return { estimatedDotDps: dot, dotKindKo: '중독 지속 피해' };
   }
-  // Fire / Ignite
   if (tagText.includes('fire') && !skill.isBuff) {
     const dot = Math.round(avgHit * 0.25);
     return { estimatedDotDps: dot, dotKindKo: '점화 화상 피해' };
   }
-  // Physical / Bleed
   if (tagText.includes('physical') && skill.isAttack && /bleed|rake|rend|lacerate|blood/i.test(tagText)) {
     const dot = Math.round(avgHit * 0.35);
     return { estimatedDotDps: dot, dotKindKo: '출혈 지속 피해' };
@@ -127,17 +122,13 @@ export function estimateSkillDotDps(
   return { estimatedDotDps: 0, dotKindKo: null };
 }
 
-/**
- * Evaluates every skill setup in the build (individual DPS, Full DPS contribution, weapon-set status,
- * disabled supports count, spirit cost, and DoT preview).
- */
 export function evaluateAllSkillSetups(
   tree: Pob2TreeData,
   gemsData: Pob2GemsData,
   socketablesData: Pob2SocketablesData,
   state: Pob2BuildState,
 ): BuildSkillsSummary {
-  const activeWeaponSet: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
+  const activeWeaponSet = activeGearSet(state);
   const skillMap = new Map(gemsData.activeSkills.map((g) => [g.id, g]));
   const supportMap = new Map(gemsData.supportGems.map((g) => [g.id, g]));
 
@@ -148,8 +139,11 @@ export function evaluateAllSkillSetups(
 
   for (const setup of state.skills) {
     const skill = skillMap.get(setup.activeSkillId) ?? null;
-    const weaponSet: 'both' | 1 | 2 = setup.weaponSet ?? 'both';
-    const activeInCurrentWeaponSet = weaponSet === 'both' || weaponSet === activeWeaponSet;
+    const weaponSet: 'both' | ActiveGearSet = setup.weaponSet ?? 'both';
+    const activeInCurrentWeaponSet = skillAvailableInSet(setup, activeWeaponSet, state);
+    const castSet = activeInCurrentWeaponSet
+      ? activeWeaponSet
+      : ([1, 2, 3] as const).find((set) => set !== activeWeaponSet && skillAvailableInSet(setup, set, state)) ?? null;
     const maxSlots = Math.max(0, setup.linkSockets - 1);
     const disabledSet = new Set(setup.disabledSupportIndices ?? []);
 
@@ -176,10 +170,11 @@ export function evaluateAllSkillSetups(
     let estimatedDotDps = 0;
     let dotKindKo: string | null = null;
 
-    if (!isPureBuff && skill) {
+    if (!isPureBuff && skill && castSet) {
       const subReport = calculatePob2Build(tree, gemsData, socketablesData, {
         ...state,
         activeSkillSetupId: setup.id,
+        activeWeaponSet: castSet,
       });
       effectiveDps = subReport.effectiveDps;
       manaCostPerCast = subReport.manaCostPerCast;
@@ -226,6 +221,7 @@ export function evaluateAllSkillSetups(
       count,
       weaponSet,
       activeInCurrentWeaponSet,
+      castSet,
       grantedBySlot: setup.grantedBySlot ?? null,
       linkSockets: setup.linkSockets,
       activeSupportCount,

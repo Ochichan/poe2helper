@@ -1,0 +1,11 @@
+{
+  "browser": "160.0.8195.19",
+  "commit": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "wasmBytes": 206406,
+  "bundleBytes": 5798894,
+  "result": {
+    "stage": "bridge.lua",
+    "error": "Error: ?:?: _SimpleGraphic.def.lua:497: PLoadModule() error loading 'Modules/Main.lua': Modules/Main.lua:340: '=' expected near '+'",
+    "ms": 255
+  }
+}

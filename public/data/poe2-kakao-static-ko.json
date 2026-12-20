@@ -1,0 +1,4654 @@
+{
+  "source": "pathofexile.com + poe.kakaogames.com (/api/trade2/data/static)",
+  "count": 772,
+  "categories": [
+    "Abyss",
+    "Breach",
+    "Currency",
+    "Delirium",
+    "Essences",
+    "Expedition",
+    "Fragments",
+    "LineageSupportGems",
+    "Ritual",
+    "Runes",
+    "UncutGems",
+    "Vaal",
+    "Verisium",
+    "Waystones"
+  ],
+  "items": [
+    {
+      "id": "altered-collarbone",
+      "category": "Abyss",
+      "nameKo": "뒤바뀐 빗장뼈",
+      "nameEn": "Altered Collarbone"
+    },
+    {
+      "id": "amanamus-gaze",
+      "category": "Abyss",
+      "nameKo": "아마나무의 응시",
+      "nameEn": "Amanamu's Gaze"
+    },
+    {
+      "id": "ancient-collarbone",
+      "category": "Abyss",
+      "nameKo": "고대 빗장뼈",
+      "nameEn": "Ancient Collarbone"
+    },
+    {
+      "id": "ancient-jawbone",
+      "category": "Abyss",
+      "nameKo": "고대 턱뼈",
+      "nameEn": "Ancient Jawbone"
+    },
+    {
+      "id": "ancient-rib",
+      "category": "Abyss",
+      "nameKo": "고대 갈비뼈",
+      "nameEn": "Ancient Rib"
+    },
+    {
+      "id": "gnawed-collarbone",
+      "category": "Abyss",
+      "nameKo": "갉힌 빗장뼈",
+      "nameEn": "Gnawed Collarbone"
+    },
+    {
+      "id": "gnawed-jawbone",
+      "category": "Abyss",
+      "nameKo": "갉힌 턱뼈",
+      "nameEn": "Gnawed Jawbone"
+    },
+    {
+      "id": "gnawed-rib",
+      "category": "Abyss",
+      "nameKo": "갉힌 갈비뼈",
+      "nameEn": "Gnawed Rib"
+    },
+    {
+      "id": "kurgals-gaze",
+      "category": "Abyss",
+      "nameKo": "쿠르갈의 응시",
+      "nameEn": "Kurgal's Gaze"
+    },
+    {
+      "id": "preserved-collarbone",
+      "category": "Abyss",
+      "nameKo": "보존된 빗장뼈",
+      "nameEn": "Preserved Collarbone"
+    },
+    {
+      "id": "preserved-cranium",
+      "category": "Abyss",
+      "nameKo": "보존된 두개골",
+      "nameEn": "Preserved Cranium"
+    },
+    {
+      "id": "preserved-jawbone",
+      "category": "Abyss",
+      "nameKo": "보존된 턱뼈",
+      "nameEn": "Preserved Jawbone"
+    },
+    {
+      "id": "preserved-rib",
+      "category": "Abyss",
+      "nameKo": "보존된 갈비뼈",
+      "nameEn": "Preserved Rib"
+    },
+    {
+      "id": "preserved-vertebrae",
+      "category": "Abyss",
+      "nameKo": "보존된 등골",
+      "nameEn": "Preserved Vertebrae"
+    },
+    {
+      "id": "tecrods-gaze",
+      "category": "Abyss",
+      "nameKo": "테크로드의 응시",
+      "nameEn": "Tecrod's Gaze"
+    },
+    {
+      "id": "ulamans-gaze",
+      "category": "Abyss",
+      "nameKo": "울라만의 응시",
+      "nameEn": "Ulaman's Gaze"
+    },
+    {
+      "id": "adaptive-catalyst",
+      "category": "Breach",
+      "nameKo": "적응형 기폭제",
+      "nameEn": "Adaptive Catalyst"
+    },
+    {
+      "id": "banded-wombgift",
+      "category": "Breach",
+      "nameKo": "줄로 묶인 생명의 결실",
+      "nameEn": "Banded Wombgift"
+    },
+    {
+      "id": "breach-splinter",
+      "category": "Breach",
+      "nameKo": "균열 파편",
+      "nameEn": "Breach Splinter"
+    },
+    {
+      "id": "breachstone",
+      "category": "Breach",
+      "nameKo": "균열석",
+      "nameEn": "Breachstone"
+    },
+    {
+      "id": "carapace-catalyst",
+      "category": "Breach",
+      "nameKo": "갑각 기폭제",
+      "nameEn": "Carapace Catalyst"
+    },
+    {
+      "id": "chayulas-catalyst",
+      "category": "Breach",
+      "nameKo": "차율라의 기폭제",
+      "nameEn": "Chayula's Catalyst"
+    },
+    {
+      "id": "eshs-catalyst",
+      "category": "Breach",
+      "nameKo": "에쉬의 기폭제",
+      "nameEn": "Esh's Catalyst"
+    },
+    {
+      "id": "flesh-catalyst",
+      "category": "Breach",
+      "nameKo": "육체 기폭제",
+      "nameEn": "Flesh Catalyst"
+    },
+    {
+      "id": "lavish-wombgift",
+      "category": "Breach",
+      "nameKo": "화려한 생명의 결실",
+      "nameEn": "Lavish Wombgift"
+    },
+    {
+      "id": "necrotic-catalyst",
+      "category": "Breach",
+      "nameKo": "괴사의 기폭제",
+      "nameEn": "Necrotic Catalyst"
+    },
+    {
+      "id": "neural-catalyst",
+      "category": "Breach",
+      "nameKo": "신경 기폭제",
+      "nameEn": "Neural Catalyst"
+    },
+    {
+      "id": "ornate-wombgift",
+      "category": "Breach",
+      "nameKo": "현란한 생명의 결실",
+      "nameEn": "Ornate Wombgift"
+    },
+    {
+      "id": "reaver-catalyst",
+      "category": "Breach",
+      "nameKo": "강탈자 기폭제",
+      "nameEn": "Reaver Catalyst"
+    },
+    {
+      "id": "refined-adaptive-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 적응형 기폭제",
+      "nameEn": "Refined Adaptive Catalyst"
+    },
+    {
+      "id": "refined-carapace-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 갑각 기폭제",
+      "nameEn": "Refined Carapace Catalyst"
+    },
+    {
+      "id": "refined-chayulas-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 차율라의 기폭제",
+      "nameEn": "Refined Chayula's Catalyst"
+    },
+    {
+      "id": "refined-eshs-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 에쉬의 기폭제",
+      "nameEn": "Refined Esh's Catalyst"
+    },
+    {
+      "id": "refined-flesh-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 육체 기폭제",
+      "nameEn": "Refined Flesh Catalyst"
+    },
+    {
+      "id": "refined-necrotic-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 괴사의 기폭제",
+      "nameEn": "Refined Necrotic Catalyst"
+    },
+    {
+      "id": "refined-neural-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 신경 기폭제",
+      "nameEn": "Refined Neural Catalyst"
+    },
+    {
+      "id": "refined-reaver-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 강탈자 기폭제",
+      "nameEn": "Refined Reaver Catalyst"
+    },
+    {
+      "id": "refined-sibilant-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 쇳소리 기폭제",
+      "nameEn": "Refined Sibilant Catalyst"
+    },
+    {
+      "id": "refined-skittering-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 달리는 기폭제",
+      "nameEn": "Refined Skittering Catalyst"
+    },
+    {
+      "id": "refined-tuls-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 툴의 기폭제",
+      "nameEn": "Refined Tul's Catalyst"
+    },
+    {
+      "id": "refined-uul-netols-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 울네톨의 기폭제",
+      "nameEn": "Refined Uul-Netol's Catalyst"
+    },
+    {
+      "id": "refined-xophs-catalyst",
+      "category": "Breach",
+      "nameKo": "제련된 조프의 기폭제",
+      "nameEn": "Refined Xoph's Catalyst"
+    },
+    {
+      "id": "revelatory-wombgift",
+      "category": "Breach",
+      "nameKo": "드러내는 생명의 결실",
+      "nameEn": "Revelatory Wombgift"
+    },
+    {
+      "id": "sibilant-catalyst",
+      "category": "Breach",
+      "nameKo": "쇳소리 기폭제",
+      "nameEn": "Sibilant Catalyst"
+    },
+    {
+      "id": "signet-wombgift",
+      "category": "Breach",
+      "nameKo": "인장 생명의 결실",
+      "nameEn": "Signet Wombgift"
+    },
+    {
+      "id": "skittering-catalyst",
+      "category": "Breach",
+      "nameKo": "달리는 기폭제",
+      "nameEn": "Skittering Catalyst"
+    },
+    {
+      "id": "tuls-catalyst",
+      "category": "Breach",
+      "nameKo": "툴의 기폭제",
+      "nameEn": "Tul's Catalyst"
+    },
+    {
+      "id": "uul-netols-catalyst",
+      "category": "Breach",
+      "nameKo": "울네톨의 기폭제",
+      "nameEn": "Uul-Netol's Catalyst"
+    },
+    {
+      "id": "xophs-catalyst",
+      "category": "Breach",
+      "nameKo": "조프의 기폭제",
+      "nameEn": "Xoph's Catalyst"
+    },
+    {
+      "id": "alch",
+      "category": "Currency",
+      "nameKo": "연금술의 오브",
+      "nameEn": "Orb of Alchemy"
+    },
+    {
+      "id": "annul",
+      "category": "Currency",
+      "nameKo": "소멸의 오브",
+      "nameEn": "Orb of Annulment"
+    },
+    {
+      "id": "artificers",
+      "category": "Currency",
+      "nameKo": "숙련공의 오브",
+      "nameEn": "Artificer's Orb"
+    },
+    {
+      "id": "artificers-shard",
+      "category": "Currency",
+      "nameKo": "숙련공의 파편",
+      "nameEn": "Artificer's Shard"
+    },
+    {
+      "id": "aug",
+      "category": "Currency",
+      "nameKo": "확장의 오브",
+      "nameEn": "Orb of Augmentation"
+    },
+    {
+      "id": "bauble",
+      "category": "Currency",
+      "nameKo": "유리직공의 방울",
+      "nameEn": "Glassblower's Bauble"
+    },
+    {
+      "id": "chance",
+      "category": "Currency",
+      "nameKo": "기회의 오브",
+      "nameEn": "Orb of Chance"
+    },
+    {
+      "id": "chance-shard",
+      "category": "Currency",
+      "nameKo": "기회의 파편",
+      "nameEn": "Chance Shard"
+    },
+    {
+      "id": "chaos",
+      "category": "Currency",
+      "nameKo": "카오스 오브",
+      "nameEn": "Chaos Orb"
+    },
+    {
+      "id": "cryptic-key",
+      "category": "Currency",
+      "nameKo": "난해한 열쇠",
+      "nameEn": "Cryptic Key"
+    },
+    {
+      "id": "divine",
+      "category": "Currency",
+      "nameKo": "신성한 오브",
+      "nameEn": "Divine Orb"
+    },
+    {
+      "id": "etcher",
+      "category": "Currency",
+      "nameKo": "신비학자의 식각기",
+      "nameEn": "Arcanist's Etcher"
+    },
+    {
+      "id": "exalted",
+      "category": "Currency",
+      "nameKo": "엑잘티드 오브",
+      "nameEn": "Exalted Orb"
+    },
+    {
+      "id": "fracturing-orb",
+      "category": "Currency",
+      "nameKo": "분열의 오브",
+      "nameEn": "Fracturing Orb"
+    },
+    {
+      "id": "gcp",
+      "category": "Currency",
+      "nameKo": "세공사의 프리즘",
+      "nameEn": "Gemcutter's Prism"
+    },
+    {
+      "id": "greater-chaos-orb",
+      "category": "Currency",
+      "nameKo": "상위 카오스 오브",
+      "nameEn": "Greater Chaos Orb"
+    },
+    {
+      "id": "greater-exalted-orb",
+      "category": "Currency",
+      "nameKo": "상위 엑잘티드 오브",
+      "nameEn": "Greater Exalted Orb"
+    },
+    {
+      "id": "greater-jewellers-orb",
+      "category": "Currency",
+      "nameKo": "상위 쥬얼러 오브",
+      "nameEn": "Greater Jeweller's Orb"
+    },
+    {
+      "id": "greater-orb-of-augmentation",
+      "category": "Currency",
+      "nameKo": "상위 확장의 오브",
+      "nameEn": "Greater Orb of Augmentation"
+    },
+    {
+      "id": "greater-orb-of-transmutation",
+      "category": "Currency",
+      "nameKo": "상위 진화의 오브",
+      "nameEn": "Greater Orb of Transmutation"
+    },
+    {
+      "id": "greater-regal-orb",
+      "category": "Currency",
+      "nameKo": "상위 제왕의 오브",
+      "nameEn": "Greater Regal Orb"
+    },
+    {
+      "id": "hinekoras-lock",
+      "category": "Currency",
+      "nameKo": "히네코라의 머리카락",
+      "nameEn": "Hinekora's Lock"
+    },
+    {
+      "id": "lesser-jewellers-orb",
+      "category": "Currency",
+      "nameKo": "하위 쥬얼러 오브",
+      "nameEn": "Lesser Jeweller's Orb"
+    },
+    {
+      "id": "mirror",
+      "category": "Currency",
+      "nameKo": "칼란드라의 거울",
+      "nameEn": "Mirror of Kalandra"
+    },
+    {
+      "id": "perfect-chaos-orb",
+      "category": "Currency",
+      "nameKo": "완벽한 카오스 오브",
+      "nameEn": "Perfect Chaos Orb"
+    },
+    {
+      "id": "perfect-exalted-orb",
+      "category": "Currency",
+      "nameKo": "완벽한 엑잘티드 오브",
+      "nameEn": "Perfect Exalted Orb"
+    },
+    {
+      "id": "perfect-jewellers-orb",
+      "category": "Currency",
+      "nameKo": "완벽한 쥬얼러 오브",
+      "nameEn": "Perfect Jeweller's Orb"
+    },
+    {
+      "id": "perfect-orb-of-augmentation",
+      "category": "Currency",
+      "nameKo": "완벽한 확장의 오브",
+      "nameEn": "Perfect Orb of Augmentation"
+    },
+    {
+      "id": "perfect-orb-of-transmutation",
+      "category": "Currency",
+      "nameKo": "완벽한 진화의 오브",
+      "nameEn": "Perfect Orb of Transmutation"
+    },
+    {
+      "id": "perfect-regal-orb",
+      "category": "Currency",
+      "nameKo": "완벽한 제왕의 오브",
+      "nameEn": "Perfect Regal Orb"
+    },
+    {
+      "id": "regal",
+      "category": "Currency",
+      "nameKo": "제왕의 오브",
+      "nameEn": "Regal Orb"
+    },
+    {
+      "id": "regal-shard",
+      "category": "Currency",
+      "nameKo": "제왕의 파편",
+      "nameEn": "Regal Shard"
+    },
+    {
+      "id": "scrap",
+      "category": "Currency",
+      "nameKo": "방어구 장인의 고철",
+      "nameEn": "Armourer's Scrap"
+    },
+    {
+      "id": "transmutation-shard",
+      "category": "Currency",
+      "nameKo": "진화의 파편",
+      "nameEn": "Transmutation Shard"
+    },
+    {
+      "id": "transmute",
+      "category": "Currency",
+      "nameKo": "진화의 오브",
+      "nameEn": "Orb of Transmutation"
+    },
+    {
+      "id": "vaal",
+      "category": "Currency",
+      "nameKo": "바알 오브",
+      "nameEn": "Vaal Orb"
+    },
+    {
+      "id": "whetstone",
+      "category": "Currency",
+      "nameKo": "대장장이의 숫돌",
+      "nameEn": "Blacksmith's Whetstone"
+    },
+    {
+      "id": "wisdom",
+      "category": "Currency",
+      "nameKo": "감정 주문서",
+      "nameEn": "Scroll of Wisdom"
+    },
+    {
+      "id": "ancient-concentrated-liquid-fear",
+      "category": "Delirium",
+      "nameKo": "고대 농축된 액체 두려움",
+      "nameEn": "Ancient Concentrated Liquid Fear"
+    },
+    {
+      "id": "ancient-concentrated-liquid-isolation",
+      "category": "Delirium",
+      "nameKo": "고대 농축된 액체 고립",
+      "nameEn": "Ancient Concentrated Liquid Isolation"
+    },
+    {
+      "id": "ancient-concentrated-liquid-suffering",
+      "category": "Delirium",
+      "nameKo": "고대 농축된 액체 고통",
+      "nameEn": "Ancient Concentrated Liquid Suffering"
+    },
+    {
+      "id": "ancient-diluted-liquid-greed",
+      "category": "Delirium",
+      "nameKo": "고대 희석된 액체 탐욕",
+      "nameEn": "Ancient Diluted Liquid Greed"
+    },
+    {
+      "id": "ancient-diluted-liquid-guilt",
+      "category": "Delirium",
+      "nameKo": "고대 희석된 액체 죄책감",
+      "nameEn": "Ancient Diluted Liquid Guilt"
+    },
+    {
+      "id": "ancient-diluted-liquid-ire",
+      "category": "Delirium",
+      "nameKo": "고대 희석된 액체 진노",
+      "nameEn": "Ancient Diluted Liquid Ire"
+    },
+    {
+      "id": "ancient-liquid-despair",
+      "category": "Delirium",
+      "nameKo": "고대 액체 절망",
+      "nameEn": "Ancient Liquid Despair"
+    },
+    {
+      "id": "ancient-liquid-disgust",
+      "category": "Delirium",
+      "nameKo": "고대 액체 혐오",
+      "nameEn": "Ancient Liquid Disgust"
+    },
+    {
+      "id": "ancient-liquid-envy",
+      "category": "Delirium",
+      "nameKo": "고대 액체 선망",
+      "nameEn": "Ancient Liquid Envy"
+    },
+    {
+      "id": "ancient-liquid-paranoia",
+      "category": "Delirium",
+      "nameKo": "고대 액체 집착",
+      "nameEn": "Ancient Liquid Paranoia"
+    },
+    {
+      "id": "ancient-potent-liquid-contempt",
+      "category": "Delirium",
+      "nameKo": "고대 위력적인 액체 경멸",
+      "nameEn": "Ancient Potent Liquid Contempt"
+    },
+    {
+      "id": "ancient-potent-liquid-ferocity",
+      "category": "Delirium",
+      "nameKo": "고대 위력적인 액체 흉포함",
+      "nameEn": "Ancient Potent Liquid Ferocity"
+    },
+    {
+      "id": "ancient-potent-liquid-melancholy",
+      "category": "Delirium",
+      "nameKo": "고대 위력적인 액체 우울",
+      "nameEn": "Ancient Potent Liquid Melancholy"
+    },
+    {
+      "id": "concentrated-liquid-fear",
+      "category": "Delirium",
+      "nameKo": "농축된 액체 두려움",
+      "nameEn": "Concentrated Liquid Fear"
+    },
+    {
+      "id": "concentrated-liquid-isolation",
+      "category": "Delirium",
+      "nameKo": "농축된 액체 고립",
+      "nameEn": "Concentrated Liquid Isolation"
+    },
+    {
+      "id": "concentrated-liquid-suffering",
+      "category": "Delirium",
+      "nameKo": "농축된 액체 고통",
+      "nameEn": "Concentrated Liquid Suffering"
+    },
+    {
+      "id": "diluted-liquid-greed",
+      "category": "Delirium",
+      "nameKo": "희석된 액체 탐욕",
+      "nameEn": "Diluted Liquid Greed"
+    },
+    {
+      "id": "diluted-liquid-guilt",
+      "category": "Delirium",
+      "nameKo": "희석된 액체 죄책감",
+      "nameEn": "Diluted Liquid Guilt"
+    },
+    {
+      "id": "diluted-liquid-ire",
+      "category": "Delirium",
+      "nameKo": "희석된 액체 진노",
+      "nameEn": "Diluted Liquid Ire"
+    },
+    {
+      "id": "liquid-despair",
+      "category": "Delirium",
+      "nameKo": "액체 절망",
+      "nameEn": "Liquid Despair"
+    },
+    {
+      "id": "liquid-disgust",
+      "category": "Delirium",
+      "nameKo": "액체 혐오",
+      "nameEn": "Liquid Disgust"
+    },
+    {
+      "id": "liquid-envy",
+      "category": "Delirium",
+      "nameKo": "액체 선망",
+      "nameEn": "Liquid Envy"
+    },
+    {
+      "id": "liquid-paranoia",
+      "category": "Delirium",
+      "nameKo": "액체 집착",
+      "nameEn": "Liquid Paranoia"
+    },
+    {
+      "id": "potent-liquid-contempt",
+      "category": "Delirium",
+      "nameKo": "위력적인 액체 경멸",
+      "nameEn": "Potent Liquid Contempt"
+    },
+    {
+      "id": "potent-liquid-ferocity",
+      "category": "Delirium",
+      "nameKo": "위력적인 액체 흉포함",
+      "nameEn": "Potent Liquid Ferocity"
+    },
+    {
+      "id": "potent-liquid-melancholy",
+      "category": "Delirium",
+      "nameKo": "위력적인 액체 우울",
+      "nameEn": "Potent Liquid Melancholy"
+    },
+    {
+      "id": "simulacrum",
+      "category": "Delirium",
+      "nameKo": "복제된 영토",
+      "nameEn": "Simulacrum"
+    },
+    {
+      "id": "simulacrum-splinter",
+      "category": "Delirium",
+      "nameKo": "복제된 영토 파편",
+      "nameEn": "Simulacrum Splinter"
+    },
+    {
+      "id": "essence-of-abrasion",
+      "category": "Essences",
+      "nameKo": "마모의 에센스",
+      "nameEn": "Essence of Abrasion"
+    },
+    {
+      "id": "essence-of-alacrity",
+      "category": "Essences",
+      "nameKo": "기민성의 에센스",
+      "nameEn": "Essence of Alacrity"
+    },
+    {
+      "id": "essence-of-battle",
+      "category": "Essences",
+      "nameKo": "전투의 에센스",
+      "nameEn": "Essence of Battle"
+    },
+    {
+      "id": "essence-of-command",
+      "category": "Essences",
+      "nameKo": "지휘의 에센스",
+      "nameEn": "Essence of Command"
+    },
+    {
+      "id": "essence-of-delirium",
+      "category": "Essences",
+      "nameKo": "섬망의 에센스",
+      "nameEn": "Essence of Delirium"
+    },
+    {
+      "id": "essence-of-electricity",
+      "category": "Essences",
+      "nameKo": "전기의 에센스",
+      "nameEn": "Essence of Electricity"
+    },
+    {
+      "id": "essence-of-enhancement",
+      "category": "Essences",
+      "nameKo": "강화의 에센스",
+      "nameEn": "Essence of Enhancement"
+    },
+    {
+      "id": "essence-of-flames",
+      "category": "Essences",
+      "nameKo": "화염의 에센스",
+      "nameEn": "Essence of Flames"
+    },
+    {
+      "id": "essence-of-grounding",
+      "category": "Essences",
+      "nameKo": "접지의 에센스",
+      "nameEn": "Essence of Grounding"
+    },
+    {
+      "id": "essence-of-haste",
+      "category": "Essences",
+      "nameKo": "가속의 에센스",
+      "nameEn": "Essence of Haste"
+    },
+    {
+      "id": "essence-of-horror",
+      "category": "Essences",
+      "nameKo": "경악의 에센스",
+      "nameEn": "Essence of Horror"
+    },
+    {
+      "id": "essence-of-hysteria",
+      "category": "Essences",
+      "nameKo": "발작의 에센스",
+      "nameEn": "Essence of Hysteria"
+    },
+    {
+      "id": "essence-of-ice",
+      "category": "Essences",
+      "nameKo": "얼음의 에센스",
+      "nameEn": "Essence of Ice"
+    },
+    {
+      "id": "essence-of-insanity",
+      "category": "Essences",
+      "nameKo": "광기의 에센스",
+      "nameEn": "Essence of Insanity"
+    },
+    {
+      "id": "essence-of-insulation",
+      "category": "Essences",
+      "nameKo": "절연의 에센스",
+      "nameEn": "Essence of Insulation"
+    },
+    {
+      "id": "essence-of-opulence",
+      "category": "Essences",
+      "nameKo": "풍요의 에센스",
+      "nameEn": "Essence of Opulence"
+    },
+    {
+      "id": "essence-of-ruin",
+      "category": "Essences",
+      "nameKo": "폐허의 에센스",
+      "nameEn": "Essence of Ruin"
+    },
+    {
+      "id": "essence-of-seeking",
+      "category": "Essences",
+      "nameKo": "추구의 에센스",
+      "nameEn": "Essence of Seeking"
+    },
+    {
+      "id": "essence-of-sorcery",
+      "category": "Essences",
+      "nameKo": "마술의 에센스",
+      "nameEn": "Essence of Sorcery"
+    },
+    {
+      "id": "essence-of-thawing",
+      "category": "Essences",
+      "nameKo": "해동의 에센스",
+      "nameEn": "Essence of Thawing"
+    },
+    {
+      "id": "essence-of-the-abyss",
+      "category": "Essences",
+      "nameKo": "심연의 에센스",
+      "nameEn": "Essence of the Abyss"
+    },
+    {
+      "id": "essence-of-the-body",
+      "category": "Essences",
+      "nameKo": "육신의 에센스",
+      "nameEn": "Essence of the Body"
+    },
+    {
+      "id": "essence-of-the-breach",
+      "category": "Essences",
+      "nameKo": "균열의 에센스",
+      "nameEn": "Essence of the Breach"
+    },
+    {
+      "id": "essence-of-the-infinite",
+      "category": "Essences",
+      "nameKo": "무한의 에센스",
+      "nameEn": "Essence of the Infinite"
+    },
+    {
+      "id": "essence-of-the-mind",
+      "category": "Essences",
+      "nameKo": "정신의 에센스",
+      "nameEn": "Essence of the Mind"
+    },
+    {
+      "id": "greater-essence-of-abrasion",
+      "category": "Essences",
+      "nameKo": "상위 마모의 에센스",
+      "nameEn": "Greater Essence of Abrasion"
+    },
+    {
+      "id": "greater-essence-of-alacrity",
+      "category": "Essences",
+      "nameKo": "상위 기민성의 에센스",
+      "nameEn": "Greater Essence of Alacrity"
+    },
+    {
+      "id": "greater-essence-of-battle",
+      "category": "Essences",
+      "nameKo": "상위 전투의 에센스",
+      "nameEn": "Greater Essence of Battle"
+    },
+    {
+      "id": "greater-essence-of-command",
+      "category": "Essences",
+      "nameKo": "상위 지휘의 에센스",
+      "nameEn": "Greater Essence of Command"
+    },
+    {
+      "id": "greater-essence-of-electricity",
+      "category": "Essences",
+      "nameKo": "상위 전기의 에센스",
+      "nameEn": "Greater Essence of Electricity"
+    },
+    {
+      "id": "greater-essence-of-enhancement",
+      "category": "Essences",
+      "nameKo": "상위 강화의 에센스",
+      "nameEn": "Greater Essence of Enhancement"
+    },
+    {
+      "id": "greater-essence-of-flames",
+      "category": "Essences",
+      "nameKo": "상위 화염의 에센스",
+      "nameEn": "Greater Essence of Flames"
+    },
+    {
+      "id": "greater-essence-of-grounding",
+      "category": "Essences",
+      "nameKo": "상위 접지의 에센스",
+      "nameEn": "Greater Essence of Grounding"
+    },
+    {
+      "id": "greater-essence-of-haste",
+      "category": "Essences",
+      "nameKo": "상위 가속의 에센스",
+      "nameEn": "Greater Essence of Haste"
+    },
+    {
+      "id": "greater-essence-of-ice",
+      "category": "Essences",
+      "nameKo": "상위 얼음의 에센스",
+      "nameEn": "Greater Essence of Ice"
+    },
+    {
+      "id": "greater-essence-of-insulation",
+      "category": "Essences",
+      "nameKo": "상위 절연의 에센스",
+      "nameEn": "Greater Essence of Insulation"
+    },
+    {
+      "id": "greater-essence-of-opulence",
+      "category": "Essences",
+      "nameKo": "상위 풍요의 에센스",
+      "nameEn": "Greater Essence of Opulence"
+    },
+    {
+      "id": "greater-essence-of-ruin",
+      "category": "Essences",
+      "nameKo": "상위 폐허의 에센스",
+      "nameEn": "Greater Essence of Ruin"
+    },
+    {
+      "id": "greater-essence-of-seeking",
+      "category": "Essences",
+      "nameKo": "상위 추구의 에센스",
+      "nameEn": "Greater Essence of Seeking"
+    },
+    {
+      "id": "greater-essence-of-sorcery",
+      "category": "Essences",
+      "nameKo": "상위 마술의 에센스",
+      "nameEn": "Greater Essence of Sorcery"
+    },
+    {
+      "id": "greater-essence-of-thawing",
+      "category": "Essences",
+      "nameKo": "상위 해동의 에센스",
+      "nameEn": "Greater Essence of Thawing"
+    },
+    {
+      "id": "greater-essence-of-the-body",
+      "category": "Essences",
+      "nameKo": "상위 육신의 에센스",
+      "nameEn": "Greater Essence of the Body"
+    },
+    {
+      "id": "greater-essence-of-the-infinite",
+      "category": "Essences",
+      "nameKo": "상위 무한의 에센스",
+      "nameEn": "Greater Essence of the Infinite"
+    },
+    {
+      "id": "greater-essence-of-the-mind",
+      "category": "Essences",
+      "nameKo": "상위 정신의 에센스",
+      "nameEn": "Greater Essence of the Mind"
+    },
+    {
+      "id": "lesser-essence-of-abrasion",
+      "category": "Essences",
+      "nameKo": "하위 마모의 에센스",
+      "nameEn": "Lesser Essence of Abrasion"
+    },
+    {
+      "id": "lesser-essence-of-alacrity",
+      "category": "Essences",
+      "nameKo": "하위 기민성의 에센스",
+      "nameEn": "Lesser Essence of Alacrity"
+    },
+    {
+      "id": "lesser-essence-of-battle",
+      "category": "Essences",
+      "nameKo": "하위 전투의 에센스",
+      "nameEn": "Lesser Essence of Battle"
+    },
+    {
+      "id": "lesser-essence-of-command",
+      "category": "Essences",
+      "nameKo": "하위 지휘의 에센스",
+      "nameEn": "Lesser Essence of Command"
+    },
+    {
+      "id": "lesser-essence-of-electricity",
+      "category": "Essences",
+      "nameKo": "하위 전기의 에센스",
+      "nameEn": "Lesser Essence of Electricity"
+    },
+    {
+      "id": "lesser-essence-of-enhancement",
+      "category": "Essences",
+      "nameKo": "하위 강화의 에센스",
+      "nameEn": "Lesser Essence of Enhancement"
+    },
+    {
+      "id": "lesser-essence-of-flames",
+      "category": "Essences",
+      "nameKo": "하위 화염의 에센스",
+      "nameEn": "Lesser Essence of Flames"
+    },
+    {
+      "id": "lesser-essence-of-grounding",
+      "category": "Essences",
+      "nameKo": "하위 접지의 에센스",
+      "nameEn": "Lesser Essence of Grounding"
+    },
+    {
+      "id": "lesser-essence-of-haste",
+      "category": "Essences",
+      "nameKo": "하위 가속의 에센스",
+      "nameEn": "Lesser Essence of Haste"
+    },
+    {
+      "id": "lesser-essence-of-ice",
+      "category": "Essences",
+      "nameKo": "하위 얼음의 에센스",
+      "nameEn": "Lesser Essence of Ice"
+    },
+    {
+      "id": "lesser-essence-of-insulation",
+      "category": "Essences",
+      "nameKo": "하위 절연의 에센스",
+      "nameEn": "Lesser Essence of Insulation"
+    },
+    {
+      "id": "lesser-essence-of-opulence",
+      "category": "Essences",
+      "nameKo": "하위 풍요의 에센스",
+      "nameEn": "Lesser Essence of Opulence"
+    },
+    {
+      "id": "lesser-essence-of-ruin",
+      "category": "Essences",
+      "nameKo": "하위 폐허의 에센스",
+      "nameEn": "Lesser Essence of Ruin"
+    },
+    {
+      "id": "lesser-essence-of-seeking",
+      "category": "Essences",
+      "nameKo": "하위 추구의 에센스",
+      "nameEn": "Lesser Essence of Seeking"
+    },
+    {
+      "id": "lesser-essence-of-sorcery",
+      "category": "Essences",
+      "nameKo": "하위 마술의 에센스",
+      "nameEn": "Lesser Essence of Sorcery"
+    },
+    {
+      "id": "lesser-essence-of-thawing",
+      "category": "Essences",
+      "nameKo": "하위 해동의 에센스",
+      "nameEn": "Lesser Essence of Thawing"
+    },
+    {
+      "id": "lesser-essence-of-the-body",
+      "category": "Essences",
+      "nameKo": "하위 육신의 에센스",
+      "nameEn": "Lesser Essence of the Body"
+    },
+    {
+      "id": "lesser-essence-of-the-infinite",
+      "category": "Essences",
+      "nameKo": "하위 무한의 에센스",
+      "nameEn": "Lesser Essence of the Infinite"
+    },
+    {
+      "id": "lesser-essence-of-the-mind",
+      "category": "Essences",
+      "nameKo": "하위 정신의 에센스",
+      "nameEn": "Lesser Essence of the Mind"
+    },
+    {
+      "id": "perfect-essence-of-abrasion",
+      "category": "Essences",
+      "nameKo": "완벽한 마모의 에센스",
+      "nameEn": "Perfect Essence of Abrasion"
+    },
+    {
+      "id": "perfect-essence-of-alacrity",
+      "category": "Essences",
+      "nameKo": "완벽한 기민성의 에센스",
+      "nameEn": "Perfect Essence of Alacrity"
+    },
+    {
+      "id": "perfect-essence-of-battle",
+      "category": "Essences",
+      "nameKo": "완벽한 전투의 에센스",
+      "nameEn": "Perfect Essence of Battle"
+    },
+    {
+      "id": "perfect-essence-of-command",
+      "category": "Essences",
+      "nameKo": "완벽한 지휘의 에센스",
+      "nameEn": "Perfect Essence of Command"
+    },
+    {
+      "id": "perfect-essence-of-electricity",
+      "category": "Essences",
+      "nameKo": "완벽한 전기의 에센스",
+      "nameEn": "Perfect Essence of Electricity"
+    },
+    {
+      "id": "perfect-essence-of-enhancement",
+      "category": "Essences",
+      "nameKo": "완벽한 강화의 에센스",
+      "nameEn": "Perfect Essence of Enhancement"
+    },
+    {
+      "id": "perfect-essence-of-flames",
+      "category": "Essences",
+      "nameKo": "완벽한 화염의 에센스",
+      "nameEn": "Perfect Essence of Flames"
+    },
+    {
+      "id": "perfect-essence-of-grounding",
+      "category": "Essences",
+      "nameKo": "완벽한 접지의 에센스",
+      "nameEn": "Perfect Essence of Grounding"
+    },
+    {
+      "id": "perfect-essence-of-haste",
+      "category": "Essences",
+      "nameKo": "완벽한 가속의 에센스",
+      "nameEn": "Perfect Essence of Haste"
+    },
+    {
+      "id": "perfect-essence-of-ice",
+      "category": "Essences",
+      "nameKo": "완벽한 얼음의 에센스",
+      "nameEn": "Perfect Essence of Ice"
+    },
+    {
+      "id": "perfect-essence-of-insulation",
+      "category": "Essences",
+      "nameKo": "완벽한 절연의 에센스",
+      "nameEn": "Perfect Essence of Insulation"
+    },
+    {
+      "id": "perfect-essence-of-opulence",
+      "category": "Essences",
+      "nameKo": "완벽한 풍요의 에센스",
+      "nameEn": "Perfect Essence of Opulence"
+    },
+    {
+      "id": "perfect-essence-of-ruin",
+      "category": "Essences",
+      "nameKo": "완벽한 폐허의 에센스",
+      "nameEn": "Perfect Essence of Ruin"
+    },
+    {
+      "id": "perfect-essence-of-seeking",
+      "category": "Essences",
+      "nameKo": "완벽한 추구의 에센스",
+      "nameEn": "Perfect Essence of Seeking"
+    },
+    {
+      "id": "perfect-essence-of-sorcery",
+      "category": "Essences",
+      "nameKo": "완벽한 마술의 에센스",
+      "nameEn": "Perfect Essence of Sorcery"
+    },
+    {
+      "id": "perfect-essence-of-thawing",
+      "category": "Essences",
+      "nameKo": "완벽한 해동의 에센스",
+      "nameEn": "Perfect Essence of Thawing"
+    },
+    {
+      "id": "perfect-essence-of-the-body",
+      "category": "Essences",
+      "nameKo": "완벽한 육신의 에센스",
+      "nameEn": "Perfect Essence of the Body"
+    },
+    {
+      "id": "perfect-essence-of-the-infinite",
+      "category": "Essences",
+      "nameKo": "완벽한 무한의 에센스",
+      "nameEn": "Perfect Essence of the Infinite"
+    },
+    {
+      "id": "perfect-essence-of-the-mind",
+      "category": "Essences",
+      "nameKo": "완벽한 정신의 에센스",
+      "nameEn": "Perfect Essence of the Mind"
+    },
+    {
+      "id": "aldurs-saga",
+      "category": "Expedition",
+      "nameKo": "알두르의 영웅담",
+      "nameEn": "Aldur's Saga"
+    },
+    {
+      "id": "blazing-flux",
+      "category": "Expedition",
+      "nameKo": "맹렬한 유동체",
+      "nameEn": "Blazing Flux"
+    },
+    {
+      "id": "carved-cunning",
+      "category": "Expedition",
+      "nameKo": "조각된 교활함",
+      "nameEn": "Carved Cunning"
+    },
+    {
+      "id": "carved-majesty",
+      "category": "Expedition",
+      "nameKo": "조각된 위엄",
+      "nameEn": "Carved Majesty"
+    },
+    {
+      "id": "carved-mischief",
+      "category": "Expedition",
+      "nameKo": "조각된 장난기",
+      "nameEn": "Carved Mischief"
+    },
+    {
+      "id": "carved-tenacity",
+      "category": "Expedition",
+      "nameKo": "조각된 참을성",
+      "nameEn": "Carved Tenacity"
+    },
+    {
+      "id": "chilling-flux",
+      "category": "Expedition",
+      "nameKo": "오싹한 유동체",
+      "nameEn": "Chilling Flux"
+    },
+    {
+      "id": "crackling-flux",
+      "category": "Expedition",
+      "nameKo": "치직대는 유동체",
+      "nameEn": "Crackling Flux"
+    },
+    {
+      "id": "emergent-instinct",
+      "category": "Expedition",
+      "nameKo": "발현된 본능",
+      "nameEn": "Emergent Instinct"
+    },
+    {
+      "id": "emergent-possibility",
+      "category": "Expedition",
+      "nameKo": "발현된 가능성",
+      "nameEn": "Emergent Possibility"
+    },
+    {
+      "id": "emergent-protection",
+      "category": "Expedition",
+      "nameKo": "발현된 보호",
+      "nameEn": "Emergent Protection"
+    },
+    {
+      "id": "emergent-vigour",
+      "category": "Expedition",
+      "nameKo": "발현된 활력",
+      "nameEn": "Emergent Vigour"
+    },
+    {
+      "id": "expedition-logbook",
+      "category": "Expedition",
+      "nameKo": "탐험 일지",
+      "nameEn": "Expedition Logbook"
+    },
+    {
+      "id": "medveds-saga",
+      "category": "Expedition",
+      "nameKo": "메드베드의 영웅담",
+      "nameEn": "Medved's Saga"
+    },
+    {
+      "id": "olroths-saga",
+      "category": "Expedition",
+      "nameKo": "올로스의 영웅담",
+      "nameEn": "Olroth's Saga"
+    },
+    {
+      "id": "perfect-flux",
+      "category": "Expedition",
+      "nameKo": "완벽한 유동체",
+      "nameEn": "Perfect Flux"
+    },
+    {
+      "id": "thaumaturgic-flux-10",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (10레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 10)"
+    },
+    {
+      "id": "thaumaturgic-flux-11",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (11레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 11)"
+    },
+    {
+      "id": "thaumaturgic-flux-12",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (12레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 12)"
+    },
+    {
+      "id": "thaumaturgic-flux-13",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (13레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 13)"
+    },
+    {
+      "id": "thaumaturgic-flux-14",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (14레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 14)"
+    },
+    {
+      "id": "thaumaturgic-flux-15",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (15레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 15)"
+    },
+    {
+      "id": "thaumaturgic-flux-16",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (16레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 16)"
+    },
+    {
+      "id": "thaumaturgic-flux-17",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (17레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 17)"
+    },
+    {
+      "id": "thaumaturgic-flux-18",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (18레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 18)"
+    },
+    {
+      "id": "thaumaturgic-flux-19",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (19레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 19)"
+    },
+    {
+      "id": "thaumaturgic-flux-2",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (2레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 2)"
+    },
+    {
+      "id": "thaumaturgic-flux-20",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (20레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 20)"
+    },
+    {
+      "id": "thaumaturgic-flux-3",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (3레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 3)"
+    },
+    {
+      "id": "thaumaturgic-flux-4",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (4레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 4)"
+    },
+    {
+      "id": "thaumaturgic-flux-5",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (5레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 5)"
+    },
+    {
+      "id": "thaumaturgic-flux-6",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (6레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 6)"
+    },
+    {
+      "id": "thaumaturgic-flux-7",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (7레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 7)"
+    },
+    {
+      "id": "thaumaturgic-flux-8",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (8레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 8)"
+    },
+    {
+      "id": "thaumaturgic-flux-9",
+      "category": "Expedition",
+      "nameKo": "마석학 유동체 (9레벨)",
+      "nameEn": "Thaumaturgic Flux (Level 9)"
+    },
+    {
+      "id": "uhtreds-saga",
+      "category": "Expedition",
+      "nameKo": "우트레드의 영웅담",
+      "nameEn": "Uhtred's Saga"
+    },
+    {
+      "id": "void-flux",
+      "category": "Expedition",
+      "nameKo": "공허 유동체",
+      "nameEn": "Void Flux"
+    },
+    {
+      "id": "voranas-saga",
+      "category": "Expedition",
+      "nameKo": "보라나의 영웅담",
+      "nameEn": "Vorana's Saga"
+    },
+    {
+      "id": "against-the-darkness",
+      "category": "Fragments",
+      "nameKo": "자로크의 성유물 보관실 열쇠: 어둠 저항",
+      "nameEn": "Zarokh's Reliquary Key: Against the Darkness"
+    },
+    {
+      "id": "ancient-crisis-fragment",
+      "category": "Fragments",
+      "nameKo": "고대 위기 조각",
+      "nameEn": "Ancient Crisis Fragment"
+    },
+    {
+      "id": "azmeri-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "아즈메리 성유물 보관실 열쇠",
+      "nameEn": "Azmeri Reliquary Key"
+    },
+    {
+      "id": "blessed-bonds",
+      "category": "Fragments",
+      "nameKo": "자로크의 성유물 보관실 열쇠: 축복받은 유대",
+      "nameEn": "Zarokh's Reliquary Key: Blessed Bonds"
+    },
+    {
+      "id": "breachlord-sac",
+      "category": "Fragments",
+      "nameKo": "균열 군주 낭",
+      "nameEn": "Breachlord Sac"
+    },
+    {
+      "id": "cowardly-fate",
+      "category": "Fragments",
+      "nameKo": "비겁한 운명",
+      "nameEn": "Cowardly Fate"
+    },
+    {
+      "id": "deadly-fate",
+      "category": "Fragments",
+      "nameKo": "치명적인 운명",
+      "nameEn": "Deadly Fate"
+    },
+    {
+      "id": "faded-crisis-fragment",
+      "category": "Fragments",
+      "nameKo": "빛바랜 위기 조각",
+      "nameEn": "Faded Crisis Fragment"
+    },
+    {
+      "id": "idol-of-estazunti",
+      "category": "Fragments",
+      "nameKo": "에스타준티의 우상",
+      "nameEn": "Idol of Estazunti"
+    },
+    {
+      "id": "kulemaks-invitation",
+      "category": "Fragments",
+      "nameKo": "쿨레막의 초대",
+      "nameEn": "Kulemak's Invitation"
+    },
+    {
+      "id": "olroths-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "올로스의 성유물 보관실 열쇠",
+      "nameEn": "Olroth's Reliquary Key"
+    },
+    {
+      "id": "origin-core",
+      "category": "Fragments",
+      "nameKo": "기원 핵",
+      "nameEn": "Origin Core"
+    },
+    {
+      "id": "origin-cradle",
+      "category": "Fragments",
+      "nameKo": "기원 요람",
+      "nameEn": "Origin Cradle"
+    },
+    {
+      "id": "origin-spark",
+      "category": "Fragments",
+      "nameKo": "기원 전기불꽃",
+      "nameEn": "Origin Spark"
+    },
+    {
+      "id": "primary-calamity-fragment",
+      "category": "Fragments",
+      "nameKo": "1차 대재난 조각",
+      "nameEn": "Primary Calamity Fragment"
+    },
+    {
+      "id": "ritualistic-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "의식의 성유물 보관실 열쇠",
+      "nameEn": "Ritualistic Reliquary Key"
+    },
+    {
+      "id": "runic-splinter",
+      "category": "Fragments",
+      "nameKo": "룬 파편",
+      "nameEn": "Runic Splinter"
+    },
+    {
+      "id": "sandstorm-visage",
+      "category": "Fragments",
+      "nameKo": "자로크의 성유물 보관실 열쇠: 모래 폭풍의 얼굴",
+      "nameEn": "Zarokh's Reliquary Key: Sandstorm Visage"
+    },
+    {
+      "id": "secondary-calamity-fragment",
+      "category": "Fragments",
+      "nameKo": "2차 대재난 조각",
+      "nameEn": "Secondary Calamity Fragment"
+    },
+    {
+      "id": "sekhemas-resolve",
+      "category": "Fragments",
+      "nameKo": "자로크의 성유물 보관실 열쇠: 세케마의 결의",
+      "nameEn": "Zarokh's Reliquary Key: Sekhema's Resolve"
+    },
+    {
+      "id": "sep",
+      "category": "Fragments",
+      "nameKo": "결전 조각",
+      "nameEn": "Ultimatum Fragments"
+    },
+    {
+      "id": "tangmazus-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "탕마주의 성유물 보관실 열쇠",
+      "nameEn": "Tangmazu's Reliquary Key"
+    },
+    {
+      "id": "temporalis",
+      "category": "Fragments",
+      "nameKo": "자로크의 성유물 보관실 열쇠: 템포랄리스",
+      "nameEn": "Zarokh's Reliquary Key: Temporalis"
+    },
+    {
+      "id": "tertiary-calamity-fragment",
+      "category": "Fragments",
+      "nameKo": "3차 대재난 조각",
+      "nameEn": "Tertiary Calamity Fragment"
+    },
+    {
+      "id": "the-arbiters-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "중재자의 성유물 보관실 열쇠",
+      "nameEn": "The Arbiter's Reliquary Key"
+    },
+    {
+      "id": "the-trialmasters-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "시련의 대가의 성유물 보관실 열쇠",
+      "nameEn": "The Trialmaster's Reliquary Key"
+    },
+    {
+      "id": "twilight-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "황혼 성유물 보관실 열쇠",
+      "nameEn": "Twilight Reliquary Key"
+    },
+    {
+      "id": "victorious-fate",
+      "category": "Fragments",
+      "nameKo": "승리의 운명",
+      "nameEn": "Victorious Fate"
+    },
+    {
+      "id": "weathered-crisis-fragment",
+      "category": "Fragments",
+      "nameKo": "풍화된 위기 조각",
+      "nameEn": "Weathered Crisis Fragment"
+    },
+    {
+      "id": "xeshts-reliquary-key",
+      "category": "Fragments",
+      "nameKo": "제쉬트의 성유물 보관실 열쇠",
+      "nameEn": "Xesht's Reliquary Key"
+    },
+    {
+      "id": "ahns-citadel",
+      "category": "LineageSupportGems",
+      "nameKo": "안의 성채",
+      "nameEn": "Ahn's Citadel"
+    },
+    {
+      "id": "ailiths-chimes",
+      "category": "LineageSupportGems",
+      "nameKo": "아일리트의 종",
+      "nameEn": "Ailith's Chimes"
+    },
+    {
+      "id": "amanamus-tithe",
+      "category": "LineageSupportGems",
+      "nameKo": "아마나무의 십일조",
+      "nameEn": "Amanamu's Tithe"
+    },
+    {
+      "id": "arakaalis-lust",
+      "category": "LineageSupportGems",
+      "nameKo": "아라칼리의 욕망",
+      "nameEn": "Arakaali's Lust"
+    },
+    {
+      "id": "arbiters-ignition",
+      "category": "LineageSupportGems",
+      "nameKo": "중재자의 점화",
+      "nameEn": "Arbiter's Ignition"
+    },
+    {
+      "id": "arbiters-reach",
+      "category": "LineageSupportGems",
+      "nameKo": "중재자의 역량",
+      "nameEn": "Arbiter's Reach"
+    },
+    {
+      "id": "arjuns-medal",
+      "category": "LineageSupportGems",
+      "nameKo": "아르준의 메달",
+      "nameEn": "Arjun's Medal"
+    },
+    {
+      "id": "ataluis-bloodletting",
+      "category": "LineageSupportGems",
+      "nameKo": "아탈루이의 사혈",
+      "nameEn": "Atalui's Bloodletting"
+    },
+    {
+      "id": "atziris-allure",
+      "category": "LineageSupportGems",
+      "nameKo": "앗지리의 매혹",
+      "nameEn": "Atziri's Allure"
+    },
+    {
+      "id": "atziris-communion",
+      "category": "LineageSupportGems",
+      "nameKo": "앗지리의 성찬식",
+      "nameEn": "Atziri's Communion"
+    },
+    {
+      "id": "atziris-impatience",
+      "category": "LineageSupportGems",
+      "nameKo": "앗지리의 조바심",
+      "nameEn": "Atziri's Impatience"
+    },
+    {
+      "id": "bhatairs-vengeance",
+      "category": "LineageSupportGems",
+      "nameKo": "바타이르의 복수",
+      "nameEn": "Bhatair's Vengeance"
+    },
+    {
+      "id": "breachlords-amalgam",
+      "category": "LineageSupportGems",
+      "nameKo": "균열 군주의 융합체",
+      "nameEn": "Breachlord's Amalgam"
+    },
+    {
+      "id": "breachlords-rift",
+      "category": "LineageSupportGems",
+      "nameKo": "균열 군주의 틈새",
+      "nameEn": "Breachlord's Rift"
+    },
+    {
+      "id": "brutus-brain",
+      "category": "LineageSupportGems",
+      "nameKo": "브루투스의 두뇌",
+      "nameEn": "Brutus' Brain"
+    },
+    {
+      "id": "cathas-brilliance",
+      "category": "LineageSupportGems",
+      "nameKo": "캐사의 광채",
+      "nameEn": "Catha's Brilliance"
+    },
+    {
+      "id": "cirels-cultivation",
+      "category": "LineageSupportGems",
+      "nameKo": "키렐의 함양",
+      "nameEn": "Cirel's Cultivation"
+    },
+    {
+      "id": "daressos-passion",
+      "category": "LineageSupportGems",
+      "nameKo": "다레소의 열정",
+      "nameEn": "Daresso's Passion"
+    },
+    {
+      "id": "diallas-desire",
+      "category": "LineageSupportGems",
+      "nameKo": "디알라의 갈망",
+      "nameEn": "Dialla's Desire"
+    },
+    {
+      "id": "doedres-undoing",
+      "category": "LineageSupportGems",
+      "nameKo": "도이드리의 파멸",
+      "nameEn": "Doedre's Undoing"
+    },
+    {
+      "id": "dominus-grasp",
+      "category": "LineageSupportGems",
+      "nameKo": "도미누스의 장악",
+      "nameEn": "Dominus' Grasp"
+    },
+    {
+      "id": "einhars-beastrite",
+      "category": "LineageSupportGems",
+      "nameKo": "아인하르의 야수의식",
+      "nameEn": "Einhar's Beastrite"
+    },
+    {
+      "id": "eshs-prowess",
+      "category": "LineageSupportGems",
+      "nameKo": "에쉬의 기량",
+      "nameEn": "Esh's Prowess"
+    },
+    {
+      "id": "eshs-radiance",
+      "category": "LineageSupportGems",
+      "nameKo": "에쉬의 광휘",
+      "nameEn": "Esh's Radiance"
+    },
+    {
+      "id": "garukhans-resolve",
+      "category": "LineageSupportGems",
+      "nameKo": "가루칸의 투지",
+      "nameEn": "Garukhan's Resolve"
+    },
+    {
+      "id": "guatelitzis-ablation",
+      "category": "LineageSupportGems",
+      "nameKo": "과텔리치의 삭마",
+      "nameEn": "Guatelitzi's Ablation"
+    },
+    {
+      "id": "hayoxis-fulmination",
+      "category": "LineageSupportGems",
+      "nameKo": "하욕시의 뇌전",
+      "nameEn": "Hayoxi's Fulmination"
+    },
+    {
+      "id": "her-declaration",
+      "category": "LineageSupportGems",
+      "nameKo": "그녀의 선언",
+      "nameEn": "Her Declaration"
+    },
+    {
+      "id": "ixchels-torment",
+      "category": "LineageSupportGems",
+      "nameKo": "익스첼의 고통",
+      "nameEn": "Ixchel's Torment"
+    },
+    {
+      "id": "kalisas-crescendo",
+      "category": "LineageSupportGems",
+      "nameKo": "칼리사의 크레센도",
+      "nameEn": "Kalisa's Crescendo"
+    },
+    {
+      "id": "kaoms-madness",
+      "category": "LineageSupportGems",
+      "nameKo": "카옴의 광기",
+      "nameEn": "Kaom's Madness"
+    },
+    {
+      "id": "khatals-rejuvenation",
+      "category": "LineageSupportGems",
+      "nameKo": "카탈의 회춘",
+      "nameEn": "Khatal's Rejuvenation"
+    },
+    {
+      "id": "kulemaks-dominion",
+      "category": "LineageSupportGems",
+      "nameKo": "쿨레막의 지배",
+      "nameEn": "Kulemak's Dominion"
+    },
+    {
+      "id": "kurgals-leash",
+      "category": "LineageSupportGems",
+      "nameKo": "쿠르갈의 가죽끈",
+      "nameEn": "Kurgal's Leash"
+    },
+    {
+      "id": "medveds-felling",
+      "category": "LineageSupportGems",
+      "nameKo": "메드베드의 살상",
+      "nameEn": "Medved's Felling"
+    },
+    {
+      "id": "morganas-tempest",
+      "category": "LineageSupportGems",
+      "nameKo": "모르가나의 폭풍",
+      "nameEn": "Morgana's Tempest"
+    },
+    {
+      "id": "mórrigans-insight",
+      "category": "LineageSupportGems",
+      "nameKo": "모리건의 통찰",
+      "nameEn": "Mórrigan's Insight"
+    },
+    {
+      "id": "oisins-oath",
+      "category": "LineageSupportGems",
+      "nameKo": "오이신의 서약",
+      "nameEn": "Oisín's Oath"
+    },
+    {
+      "id": "olroths-conviction",
+      "category": "LineageSupportGems",
+      "nameKo": "올로스의 신념",
+      "nameEn": "Olroth's Conviction"
+    },
+    {
+      "id": "olroths-hubris",
+      "category": "LineageSupportGems",
+      "nameKo": "올로스의 오만",
+      "nameEn": "Olroth's Hubris"
+    },
+    {
+      "id": "paquates-pact",
+      "category": "LineageSupportGems",
+      "nameKo": "파콰테의 맹약",
+      "nameEn": "Paquate's Pact"
+    },
+    {
+      "id": "prototype-seventeen",
+      "category": "LineageSupportGems",
+      "nameKo": "프로토타입 17호",
+      "nameEn": "Prototype Seventeen"
+    },
+    {
+      "id": "rakiatas-flow",
+      "category": "LineageSupportGems",
+      "nameKo": "라키아타의 흐름",
+      "nameEn": "Rakiata's Flow"
+    },
+    {
+      "id": "rathas-assault",
+      "category": "LineageSupportGems",
+      "nameKo": "라타의 공격",
+      "nameEn": "Ratha's Assault"
+    },
+    {
+      "id": "rigwalds-ferocity",
+      "category": "LineageSupportGems",
+      "nameKo": "리그월드의 흉포함",
+      "nameEn": "Rigwald's Ferocity"
+    },
+    {
+      "id": "romiras-requital",
+      "category": "LineageSupportGems",
+      "nameKo": "로미라의 보답",
+      "nameEn": "Romira's Requital"
+    },
+    {
+      "id": "seraphs-heart",
+      "category": "LineageSupportGems",
+      "nameKo": "고위 천사의 심장",
+      "nameEn": "Seraph's Heart"
+    },
+    {
+      "id": "siones-temper",
+      "category": "LineageSupportGems",
+      "nameKo": "시온의 성미",
+      "nameEn": "Sione's Temper"
+    },
+    {
+      "id": "styrns-anthem",
+      "category": "LineageSupportGems",
+      "nameKo": "스티른의 찬가",
+      "nameEn": "Styrn's Anthem"
+    },
+    {
+      "id": "styrns-ferocity",
+      "category": "LineageSupportGems",
+      "nameKo": "스티른의 흉포함",
+      "nameEn": "Styrn's Ferocity"
+    },
+    {
+      "id": "styrns-mountain",
+      "category": "LineageSupportGems",
+      "nameKo": "스티른의 산",
+      "nameEn": "Styrn's Mountain"
+    },
+    {
+      "id": "tacatis-ire",
+      "category": "LineageSupportGems",
+      "nameKo": "타카티의 진노",
+      "nameEn": "Tacati's Ire"
+    },
+    {
+      "id": "tangmazus-thurible",
+      "category": "LineageSupportGems",
+      "nameKo": "탕마주의 향로",
+      "nameEn": "Tangmazu's Thurible"
+    },
+    {
+      "id": "tasalios-rhythm",
+      "category": "LineageSupportGems",
+      "nameKo": "타살리오의 리듬",
+      "nameEn": "Tasalio's Rhythm"
+    },
+    {
+      "id": "tawhoas-tending",
+      "category": "LineageSupportGems",
+      "nameKo": "타호아의 보살핌",
+      "nameEn": "Tawhoa's Tending"
+    },
+    {
+      "id": "tecrods-revenge",
+      "category": "LineageSupportGems",
+      "nameKo": "테크로드의 복수",
+      "nameEn": "Tecrod's Revenge"
+    },
+    {
+      "id": "tricksters-shard",
+      "category": "LineageSupportGems",
+      "nameKo": "협잡꾼의 파편",
+      "nameEn": "Trickster's Shard"
+    },
+    {
+      "id": "tuls-avalanche",
+      "category": "LineageSupportGems",
+      "nameKo": "툴의 산사태",
+      "nameEn": "Tul's Avalanche"
+    },
+    {
+      "id": "tuls-stillness",
+      "category": "LineageSupportGems",
+      "nameKo": "툴의 고요",
+      "nameEn": "Tul's Stillness"
+    },
+    {
+      "id": "uhtreds-augury",
+      "category": "LineageSupportGems",
+      "nameKo": "우트레드의 점술",
+      "nameEn": "Uhtred's Augury"
+    },
+    {
+      "id": "uhtreds-constellation",
+      "category": "LineageSupportGems",
+      "nameKo": "우트레드의 별자리",
+      "nameEn": "Uhtred's Constellation"
+    },
+    {
+      "id": "uhtreds-exodus",
+      "category": "LineageSupportGems",
+      "nameKo": "우트레드의 탈출",
+      "nameEn": "Uhtred's Exodus"
+    },
+    {
+      "id": "uhtreds-omen",
+      "category": "LineageSupportGems",
+      "nameKo": "우트레드의 징조",
+      "nameEn": "Uhtred's Omen"
+    },
+    {
+      "id": "uhtreds-rite",
+      "category": "LineageSupportGems",
+      "nameKo": "우트레드의 의례",
+      "nameEn": "Uhtred's Rite"
+    },
+    {
+      "id": "uruks-smelting",
+      "category": "LineageSupportGems",
+      "nameKo": "우루크의 제련",
+      "nameEn": "Uruk's Smelting"
+    },
+    {
+      "id": "uul-netols-embrace",
+      "category": "LineageSupportGems",
+      "nameKo": "울네톨의 포옹",
+      "nameEn": "Uul-Netol's Embrace"
+    },
+    {
+      "id": "varashtas-blessing",
+      "category": "LineageSupportGems",
+      "nameKo": "바라시타의 축복",
+      "nameEn": "Varashta's Blessing"
+    },
+    {
+      "id": "vilentas-propulsion",
+      "category": "LineageSupportGems",
+      "nameKo": "바일렌타의 추진",
+      "nameEn": "Vilenta's Propulsion"
+    },
+    {
+      "id": "voranas-siege",
+      "category": "LineageSupportGems",
+      "nameKo": "보라나의 공성",
+      "nameEn": "Vorana's Siege"
+    },
+    {
+      "id": "vruuns-aftermath",
+      "category": "LineageSupportGems",
+      "nameKo": "브룬의 여파",
+      "nameEn": "Vruun's Aftermath"
+    },
+    {
+      "id": "vruuns-inevitability",
+      "category": "LineageSupportGems",
+      "nameKo": "브룬의 필연",
+      "nameEn": "Vruun's Inevitability"
+    },
+    {
+      "id": "xibaquas-rending",
+      "category": "LineageSupportGems",
+      "nameKo": "지바콰의 분리",
+      "nameEn": "Xibaqua's Rending"
+    },
+    {
+      "id": "xophs-pyre",
+      "category": "LineageSupportGems",
+      "nameKo": "조프의 장작",
+      "nameEn": "Xoph's Pyre"
+    },
+    {
+      "id": "zarokhs-refrain",
+      "category": "LineageSupportGems",
+      "nameKo": "자로크의 절제",
+      "nameEn": "Zarokh's Refrain"
+    },
+    {
+      "id": "zarokhs-revolt",
+      "category": "LineageSupportGems",
+      "nameKo": "자로크의 봉기",
+      "nameEn": "Zarokh's Revolt"
+    },
+    {
+      "id": "zerphis-infamy",
+      "category": "LineageSupportGems",
+      "nameKo": "제르피의 악명",
+      "nameEn": "Zerphi's Infamy"
+    },
+    {
+      "id": "an-audience-with-the-king",
+      "category": "Ritual",
+      "nameKo": "왕 알현",
+      "nameEn": "An Audience with the King"
+    },
+    {
+      "id": "bear-idol",
+      "category": "Ritual",
+      "nameKo": "곰 우상",
+      "nameEn": "Bear Idol"
+    },
+    {
+      "id": "boar-idol",
+      "category": "Ritual",
+      "nameKo": "멧돼지 우상",
+      "nameEn": "Boar Idol"
+    },
+    {
+      "id": "call-of-the-shadows",
+      "category": "Ritual",
+      "nameKo": "그림자의 부름",
+      "nameEn": "Call of the Shadows"
+    },
+    {
+      "id": "cat-idol",
+      "category": "Ritual",
+      "nameKo": "고양이 우상",
+      "nameEn": "Cat Idol"
+    },
+    {
+      "id": "fox-idol",
+      "category": "Ritual",
+      "nameKo": "여우 우상",
+      "nameEn": "Fox Idol"
+    },
+    {
+      "id": "head-of-the-king",
+      "category": "Ritual",
+      "nameKo": "왕의 머리",
+      "nameEn": "Head of the King"
+    },
+    {
+      "id": "idol-of-alira",
+      "category": "Ritual",
+      "nameKo": "알리라의 우상",
+      "nameEn": "Idol of Alira"
+    },
+    {
+      "id": "idol-of-eeshta",
+      "category": "Ritual",
+      "nameKo": "이쉬타의 우상",
+      "nameEn": "Idol of Eeshta"
+    },
+    {
+      "id": "idol-of-egrin",
+      "category": "Ritual",
+      "nameKo": "에그린의 우상",
+      "nameEn": "Idol of Egrin"
+    },
+    {
+      "id": "idol-of-eramir",
+      "category": "Ritual",
+      "nameKo": "에라미어의 우상",
+      "nameEn": "Idol of Eramir"
+    },
+    {
+      "id": "idol-of-greust",
+      "category": "Ritual",
+      "nameKo": "그루스트의 우상",
+      "nameEn": "Idol of Greust"
+    },
+    {
+      "id": "idol-of-grold",
+      "category": "Ritual",
+      "nameKo": "그롤드의 우상",
+      "nameEn": "Idol of Grold"
+    },
+    {
+      "id": "idol-of-kraityn",
+      "category": "Ritual",
+      "nameKo": "크레이틴의 우상",
+      "nameEn": "Idol of Kraityn"
+    },
+    {
+      "id": "idol-of-maxarius",
+      "category": "Ritual",
+      "nameKo": "막사리우스의 우상",
+      "nameEn": "Idol of Maxarius"
+    },
+    {
+      "id": "idol-of-oak",
+      "category": "Ritual",
+      "nameKo": "오크의 우상",
+      "nameEn": "Idol of Oak"
+    },
+    {
+      "id": "idol-of-ralakesh",
+      "category": "Ritual",
+      "nameKo": "랄라케쉬의 우상",
+      "nameEn": "Idol of Ralakesh"
+    },
+    {
+      "id": "idol-of-silk",
+      "category": "Ritual",
+      "nameKo": "실크의 우상",
+      "nameEn": "Idol of Silk"
+    },
+    {
+      "id": "idol-of-sirrius",
+      "category": "Ritual",
+      "nameKo": "시리우스의 우상",
+      "nameEn": "Idol of Sirrius"
+    },
+    {
+      "id": "idol-of-the-martyr",
+      "category": "Ritual",
+      "nameKo": "순교자의 우상",
+      "nameEn": "Idol of the Martyr"
+    },
+    {
+      "id": "idol-of-the-pharisee",
+      "category": "Ritual",
+      "nameKo": "바리새인의 우상",
+      "nameEn": "Idol of the Pharisee"
+    },
+    {
+      "id": "idol-of-the-sycophant",
+      "category": "Ritual",
+      "nameKo": "아첨꾼의 우상",
+      "nameEn": "Idol of the Sycophant"
+    },
+    {
+      "id": "idol-of-thruldana",
+      "category": "Ritual",
+      "nameKo": "스룰다나의 우상",
+      "nameEn": "Idol of Thruldana"
+    },
+    {
+      "id": "idol-of-yeena",
+      "category": "Ritual",
+      "nameKo": "이이나의 우상",
+      "nameEn": "Idol of Yeena"
+    },
+    {
+      "id": "omen-of-abyssal-echoes",
+      "category": "Ritual",
+      "nameKo": "심연의 메아리의 징조",
+      "nameEn": "Omen of Abyssal Echoes"
+    },
+    {
+      "id": "omen-of-amelioration",
+      "category": "Ritual",
+      "nameKo": "개량의 징조",
+      "nameEn": "Omen of Amelioration"
+    },
+    {
+      "id": "omen-of-answered-prayers",
+      "category": "Ritual",
+      "nameKo": "응답받은 기도의 징조",
+      "nameEn": "Omen of Answered Prayers"
+    },
+    {
+      "id": "omen-of-bartering",
+      "category": "Ritual",
+      "nameKo": "물물교환의 징조",
+      "nameEn": "Omen of Bartering"
+    },
+    {
+      "id": "omen-of-catalysing-exaltation",
+      "category": "Ritual",
+      "nameKo": "촉진하는 찬미의 징조",
+      "nameEn": "Omen of Catalysing Exaltation"
+    },
+    {
+      "id": "omen-of-chance",
+      "category": "Ritual",
+      "nameKo": "기회의 징조",
+      "nameEn": "Omen of Chance"
+    },
+    {
+      "id": "omen-of-chaotic-effectiveness",
+      "category": "Ritual",
+      "nameKo": "혼란스러운 효율의 징조",
+      "nameEn": "Omen of Chaotic Effectiveness"
+    },
+    {
+      "id": "omen-of-chaotic-monsters",
+      "category": "Ritual",
+      "nameKo": "혼란스러운 괴물의 징조",
+      "nameEn": "Omen of Chaotic Monsters"
+    },
+    {
+      "id": "omen-of-chaotic-quantity",
+      "category": "Ritual",
+      "nameKo": "혼란스러운 수량의 징조",
+      "nameEn": "Omen of Chaotic Quantity"
+    },
+    {
+      "id": "omen-of-chaotic-rarity",
+      "category": "Ritual",
+      "nameKo": "혼란스러운 희귀도의 징조",
+      "nameEn": "Omen of Chaotic Rarity"
+    },
+    {
+      "id": "omen-of-corruption",
+      "category": "Ritual",
+      "nameKo": "타락의 징조",
+      "nameEn": "Omen of Corruption"
+    },
+    {
+      "id": "omen-of-dextral-annulment",
+      "category": "Ritual",
+      "nameKo": "우측 소멸의 징조",
+      "nameEn": "Omen of Dextral Annulment"
+    },
+    {
+      "id": "omen-of-dextral-crystallisation",
+      "category": "Ritual",
+      "nameKo": "우측 결정화의 징조",
+      "nameEn": "Omen of Dextral Crystallisation"
+    },
+    {
+      "id": "omen-of-dextral-erasure",
+      "category": "Ritual",
+      "nameKo": "우측 말소의 징조",
+      "nameEn": "Omen of Dextral Erasure"
+    },
+    {
+      "id": "omen-of-dextral-exaltation",
+      "category": "Ritual",
+      "nameKo": "우측 찬미의 징조",
+      "nameEn": "Omen of Dextral Exaltation"
+    },
+    {
+      "id": "omen-of-dextral-necromancy",
+      "category": "Ritual",
+      "nameKo": "우측 강령술의 징조",
+      "nameEn": "Omen of Dextral Necromancy"
+    },
+    {
+      "id": "omen-of-gambling",
+      "category": "Ritual",
+      "nameKo": "도박의 징조",
+      "nameEn": "Omen of Gambling"
+    },
+    {
+      "id": "omen-of-greater-exaltation",
+      "category": "Ritual",
+      "nameKo": "상위 찬미의 징조",
+      "nameEn": "Omen of Greater Exaltation"
+    },
+    {
+      "id": "omen-of-homogenising-coronation",
+      "category": "Ritual",
+      "nameKo": "동질화하는 대관식의 징조",
+      "nameEn": "Omen of Homogenising Coronation"
+    },
+    {
+      "id": "omen-of-homogenising-exaltation",
+      "category": "Ritual",
+      "nameKo": "동질화하는 찬미의 징조",
+      "nameEn": "Omen of Homogenising Exaltation"
+    },
+    {
+      "id": "omen-of-light",
+      "category": "Ritual",
+      "nameKo": "빛의 징조",
+      "nameEn": "Omen of Light"
+    },
+    {
+      "id": "omen-of-putrefaction",
+      "category": "Ritual",
+      "nameKo": "부패의 징조",
+      "nameEn": "Omen of Putrefaction"
+    },
+    {
+      "id": "omen-of-refreshment",
+      "category": "Ritual",
+      "nameKo": "원기 회복의 징조",
+      "nameEn": "Omen of Refreshment"
+    },
+    {
+      "id": "omen-of-reinforcements",
+      "category": "Ritual",
+      "nameKo": "보강의 징조",
+      "nameEn": "Omen of Reinforcements"
+    },
+    {
+      "id": "omen-of-resurgence",
+      "category": "Ritual",
+      "nameKo": "재기의 징조",
+      "nameEn": "Omen of Resurgence"
+    },
+    {
+      "id": "omen-of-sanctification",
+      "category": "Ritual",
+      "nameKo": "축성의 징조",
+      "nameEn": "Omen of Sanctification"
+    },
+    {
+      "id": "omen-of-secret-compartments",
+      "category": "Ritual",
+      "nameKo": "비밀 공간의 징조",
+      "nameEn": "Omen of Secret Compartments"
+    },
+    {
+      "id": "omen-of-sinistral-annulment",
+      "category": "Ritual",
+      "nameKo": "좌측 소멸의 징조",
+      "nameEn": "Omen of Sinistral Annulment"
+    },
+    {
+      "id": "omen-of-sinistral-crystallisation",
+      "category": "Ritual",
+      "nameKo": "좌측 결정화의 징조",
+      "nameEn": "Omen of Sinistral Crystallisation"
+    },
+    {
+      "id": "omen-of-sinistral-erasure",
+      "category": "Ritual",
+      "nameKo": "좌측 말소의 징조",
+      "nameEn": "Omen of Sinistral Erasure"
+    },
+    {
+      "id": "omen-of-sinistral-exaltation",
+      "category": "Ritual",
+      "nameKo": "좌측 찬미의 징조",
+      "nameEn": "Omen of Sinistral Exaltation"
+    },
+    {
+      "id": "omen-of-sinistral-necromancy",
+      "category": "Ritual",
+      "nameKo": "좌측 강령술의 징조",
+      "nameEn": "Omen of Sinistral Necromancy"
+    },
+    {
+      "id": "omen-of-the-ancients",
+      "category": "Ritual",
+      "nameKo": "고대인의 징조",
+      "nameEn": "Omen of the Ancients"
+    },
+    {
+      "id": "omen-of-the-blackblooded",
+      "category": "Ritual",
+      "nameKo": "검은 피의 징조",
+      "nameEn": "Omen of the Blackblooded"
+    },
+    {
+      "id": "omen-of-the-blessed",
+      "category": "Ritual",
+      "nameKo": "축복받은 자의 징조",
+      "nameEn": "Omen of the Blessed"
+    },
+    {
+      "id": "omen-of-the-hunt",
+      "category": "Ritual",
+      "nameKo": "사냥의 징조",
+      "nameEn": "Omen of the Hunt"
+    },
+    {
+      "id": "omen-of-the-liege",
+      "category": "Ritual",
+      "nameKo": "군왕의 징조",
+      "nameEn": "Omen of the Liege"
+    },
+    {
+      "id": "omen-of-the-sovereign",
+      "category": "Ritual",
+      "nameKo": "군주의 징조",
+      "nameEn": "Omen of the Sovereign"
+    },
+    {
+      "id": "omen-of-whittling",
+      "category": "Ritual",
+      "nameKo": "절사의 징조",
+      "nameEn": "Omen of Whittling"
+    },
+    {
+      "id": "owl-idol",
+      "category": "Ritual",
+      "nameKo": "올빼미 우상",
+      "nameEn": "Owl Idol"
+    },
+    {
+      "id": "ox-idol",
+      "category": "Ritual",
+      "nameKo": "소 우상",
+      "nameEn": "Ox Idol"
+    },
+    {
+      "id": "petition-splinter",
+      "category": "Ritual",
+      "nameKo": "탄원 파편",
+      "nameEn": "Petition Splinter"
+    },
+    {
+      "id": "primate-idol",
+      "category": "Ritual",
+      "nameKo": "영장류 우상",
+      "nameEn": "Primate Idol"
+    },
+    {
+      "id": "rabbit-idol",
+      "category": "Ritual",
+      "nameKo": "토끼 우상",
+      "nameEn": "Rabbit Idol"
+    },
+    {
+      "id": "raven-touched-shard",
+      "category": "Ritual",
+      "nameKo": "큰까마귀의 손길에 닿은 파편",
+      "nameEn": "Raven-Touched Shard"
+    },
+    {
+      "id": "sacred-bloom",
+      "category": "Ritual",
+      "nameKo": "신성한 꽃",
+      "nameEn": "Sacred Bloom"
+    },
+    {
+      "id": "snake-idol",
+      "category": "Ritual",
+      "nameKo": "독사 우상",
+      "nameEn": "Snake Idol"
+    },
+    {
+      "id": "stag-idol",
+      "category": "Ritual",
+      "nameKo": "수사슴 우상",
+      "nameEn": "Stag Idol"
+    },
+    {
+      "id": "wolf-idol",
+      "category": "Ritual",
+      "nameKo": "늑대 우상",
+      "nameEn": "Wolf Idol"
+    },
+    {
+      "id": "adept-rune",
+      "category": "Runes",
+      "nameKo": "숙달 룬",
+      "nameEn": "Adept Rune"
+    },
+    {
+      "id": "aldurs-legacy",
+      "category": "Runes",
+      "nameKo": "알두르의 유산",
+      "nameEn": "Aldur's Legacy"
+    },
+    {
+      "id": "ancient-rune-of-animosity",
+      "category": "Runes",
+      "nameKo": "적대감의 고대 룬",
+      "nameEn": "Ancient Rune of Animosity"
+    },
+    {
+      "id": "ancient-rune-of-control",
+      "category": "Runes",
+      "nameKo": "통제의 고대 룬",
+      "nameEn": "Ancient Rune of Control"
+    },
+    {
+      "id": "ancient-rune-of-decay",
+      "category": "Runes",
+      "nameKo": "부패의 고대 룬",
+      "nameEn": "Ancient Rune of Decay"
+    },
+    {
+      "id": "ancient-rune-of-detonation",
+      "category": "Runes",
+      "nameKo": "기폭의 고대 룬",
+      "nameEn": "Ancient Rune of Detonation"
+    },
+    {
+      "id": "ancient-rune-of-discovery",
+      "category": "Runes",
+      "nameKo": "발견의 고대 룬",
+      "nameEn": "Ancient Rune of Discovery"
+    },
+    {
+      "id": "ancient-rune-of-dueling",
+      "category": "Runes",
+      "nameKo": "결투의 고대 룬",
+      "nameEn": "Ancient Rune of Dueling"
+    },
+    {
+      "id": "ancient-rune-of-prowess",
+      "category": "Runes",
+      "nameKo": "기량의 고대 룬",
+      "nameEn": "Ancient Rune of Prowess"
+    },
+    {
+      "id": "ancient-rune-of-retaliation",
+      "category": "Runes",
+      "nameKo": "보복의 고대 룬",
+      "nameEn": "Ancient Rune of Retaliation"
+    },
+    {
+      "id": "ancient-rune-of-shattering",
+      "category": "Runes",
+      "nameKo": "산산조각의 고대 룬",
+      "nameEn": "Ancient Rune of Shattering"
+    },
+    {
+      "id": "ancient-rune-of-splinters",
+      "category": "Runes",
+      "nameKo": "파편의 고대 룬",
+      "nameEn": "Ancient Rune of Splinters"
+    },
+    {
+      "id": "ancient-rune-of-the-horde",
+      "category": "Runes",
+      "nameKo": "떼의 고대 룬",
+      "nameEn": "Ancient Rune of the Horde"
+    },
+    {
+      "id": "ancient-rune-of-the-titan",
+      "category": "Runes",
+      "nameKo": "거신의 고대 룬",
+      "nameEn": "Ancient Rune of the Titan"
+    },
+    {
+      "id": "ancient-rune-of-witchcraft",
+      "category": "Runes",
+      "nameKo": "마술의 고대 룬",
+      "nameEn": "Ancient Rune of Witchcraft"
+    },
+    {
+      "id": "astrids-creativity",
+      "category": "Runes",
+      "nameKo": "아스트리드의 창의성",
+      "nameEn": "Astrid's Creativity"
+    },
+    {
+      "id": "betrayal-of-aldur",
+      "category": "Runes",
+      "nameKo": "알두르의 배신",
+      "nameEn": "Betrayal of Aldur"
+    },
+    {
+      "id": "body-rune",
+      "category": "Runes",
+      "nameKo": "육신 룬",
+      "nameEn": "Body Rune"
+    },
+    {
+      "id": "breath-of-aldur",
+      "category": "Runes",
+      "nameKo": "알두르의 숨결",
+      "nameEn": "Breath of Aldur"
+    },
+    {
+      "id": "cadigans-epiphany",
+      "category": "Runes",
+      "nameKo": "캐디건의 통찰",
+      "nameEn": "Cadigan's Epiphany"
+    },
+    {
+      "id": "charging-rune",
+      "category": "Runes",
+      "nameKo": "충전 룬",
+      "nameEn": "Charging Rune"
+    },
+    {
+      "id": "countess-seskes-rune-of-archery",
+      "category": "Runes",
+      "nameKo": "세스케 백작 부인의 궁술의 룬",
+      "nameEn": "Countess Seske's Rune of Archery"
+    },
+    {
+      "id": "courtesan-mannans-rune-of-cruelty",
+      "category": "Runes",
+      "nameKo": "매춘부 마난의 잔혹의 룬",
+      "nameEn": "Courtesan Mannan's Rune of Cruelty"
+    },
+    {
+      "id": "craiceanns-rune-of-recovery",
+      "category": "Runes",
+      "nameKo": "크라칸의 회복의 룬",
+      "nameEn": "Craiceann's Rune of Recovery"
+    },
+    {
+      "id": "craiceanns-rune-of-warding",
+      "category": "Runes",
+      "nameKo": "크라칸의 수호의 룬",
+      "nameEn": "Craiceann's Rune of Warding"
+    },
+    {
+      "id": "desert-rune",
+      "category": "Runes",
+      "nameKo": "사막 룬",
+      "nameEn": "Desert Rune"
+    },
+    {
+      "id": "farruls-rune-of-grace",
+      "category": "Runes",
+      "nameKo": "페룰의 은총의 룬",
+      "nameEn": "Farrul's Rune of Grace"
+    },
+    {
+      "id": "farruls-rune-of-the-chase",
+      "category": "Runes",
+      "nameKo": "페룰의 추격의 룬",
+      "nameEn": "Farrul's Rune of the Chase"
+    },
+    {
+      "id": "farruls-rune-of-the-hunt",
+      "category": "Runes",
+      "nameKo": "페룰의 사냥의 룬",
+      "nameEn": "Farrul's Rune of the Hunt"
+    },
+    {
+      "id": "fenumus-rune-of-agony",
+      "category": "Runes",
+      "nameKo": "페누무스의 괴로움의 룬",
+      "nameEn": "Fenumus' Rune of Agony"
+    },
+    {
+      "id": "fenumus-rune-of-draining",
+      "category": "Runes",
+      "nameKo": "페누무스의 고갈의 룬",
+      "nameEn": "Fenumus' Rune of Draining"
+    },
+    {
+      "id": "fenumus-rune-of-spinning",
+      "category": "Runes",
+      "nameKo": "페누무스의 회전의 룬",
+      "nameEn": "Fenumus' Rune of Spinning"
+    },
+    {
+      "id": "glacial-rune",
+      "category": "Runes",
+      "nameKo": "빙하 룬",
+      "nameEn": "Glacial Rune"
+    },
+    {
+      "id": "greater-adept-rune",
+      "category": "Runes",
+      "nameKo": "상위 숙달 룬",
+      "nameEn": "Greater Adept Rune"
+    },
+    {
+      "id": "greater-body-rune",
+      "category": "Runes",
+      "nameKo": "상위 육신 룬",
+      "nameEn": "Greater Body Rune"
+    },
+    {
+      "id": "greater-charging-rune",
+      "category": "Runes",
+      "nameKo": "상위 충전 룬",
+      "nameEn": "Greater Charging Rune"
+    },
+    {
+      "id": "greater-desert-rune",
+      "category": "Runes",
+      "nameKo": "상위 사막 룬",
+      "nameEn": "Greater Desert Rune"
+    },
+    {
+      "id": "greater-glacial-rune",
+      "category": "Runes",
+      "nameKo": "상위 빙하 룬",
+      "nameEn": "Greater Glacial Rune"
+    },
+    {
+      "id": "greater-inspiration-rune",
+      "category": "Runes",
+      "nameKo": "상위 영감 룬",
+      "nameEn": "Greater Inspiration Rune"
+    },
+    {
+      "id": "greater-iron-rune",
+      "category": "Runes",
+      "nameKo": "상위 철 룬",
+      "nameEn": "Greater Iron Rune"
+    },
+    {
+      "id": "greater-mind-rune",
+      "category": "Runes",
+      "nameKo": "상위 정신 룬",
+      "nameEn": "Greater Mind Rune"
+    },
+    {
+      "id": "greater-rebirth-rune",
+      "category": "Runes",
+      "nameKo": "상위 부활 룬",
+      "nameEn": "Greater Rebirth Rune"
+    },
+    {
+      "id": "greater-resolve-rune",
+      "category": "Runes",
+      "nameKo": "상위 투지 룬",
+      "nameEn": "Greater Resolve Rune"
+    },
+    {
+      "id": "greater-robust-rune",
+      "category": "Runes",
+      "nameKo": "상위 왕성 룬",
+      "nameEn": "Greater Robust Rune"
+    },
+    {
+      "id": "greater-rune-of-alacrity",
+      "category": "Runes",
+      "nameKo": "기민성의 상위 룬",
+      "nameEn": "Greater Rune of Alacrity"
+    },
+    {
+      "id": "greater-rune-of-leadership",
+      "category": "Runes",
+      "nameKo": "통솔의 상위 룬",
+      "nameEn": "Greater Rune of Leadership"
+    },
+    {
+      "id": "greater-rune-of-nobility",
+      "category": "Runes",
+      "nameKo": "고결성의 상위 룬",
+      "nameEn": "Greater Rune of Nobility"
+    },
+    {
+      "id": "greater-rune-of-tithing",
+      "category": "Runes",
+      "nameKo": "십일조의 상위 룬",
+      "nameEn": "Greater Rune of Tithing"
+    },
+    {
+      "id": "greater-stone-rune",
+      "category": "Runes",
+      "nameKo": "상위 돌 룬",
+      "nameEn": "Greater Stone Rune"
+    },
+    {
+      "id": "greater-storm-rune",
+      "category": "Runes",
+      "nameKo": "상위 폭풍 룬",
+      "nameEn": "Greater Storm Rune"
+    },
+    {
+      "id": "greater-vision-rune",
+      "category": "Runes",
+      "nameKo": "상위 환영 룬",
+      "nameEn": "Greater Vision Rune"
+    },
+    {
+      "id": "greater-ward-rune",
+      "category": "Runes",
+      "nameKo": "상위 수호 룬",
+      "nameEn": "Greater Ward Rune"
+    },
+    {
+      "id": "hedgewitch-assandras-rune-of-wisdom",
+      "category": "Runes",
+      "nameKo": "산울마녀 아산드라의 지혜의 룬",
+      "nameEn": "Hedgewitch Assandra's Rune of Wisdom"
+    },
+    {
+      "id": "inspiration-rune",
+      "category": "Runes",
+      "nameKo": "영감 룬",
+      "nameEn": "Inspiration Rune"
+    },
+    {
+      "id": "ire-of-aldur",
+      "category": "Runes",
+      "nameKo": "알두르의 노여움",
+      "nameEn": "Ire of Aldur"
+    },
+    {
+      "id": "iron-rune",
+      "category": "Runes",
+      "nameKo": "철 룬",
+      "nameEn": "Iron Rune"
+    },
+    {
+      "id": "katlas-gloom",
+      "category": "Runes",
+      "nameKo": "카틀라의 순흑",
+      "nameEn": "Katla's Gloom"
+    },
+    {
+      "id": "kolrs-hunt",
+      "category": "Runes",
+      "nameKo": "콜르의 사냥",
+      "nameEn": "Kolr's Hunt"
+    },
+    {
+      "id": "lady-hestras-rune-of-winter",
+      "category": "Runes",
+      "nameKo": "헤스트라 부인의 겨울의 룬",
+      "nameEn": "Lady Hestra's Rune of Winter"
+    },
+    {
+      "id": "legacy-of-a-worthy-foe",
+      "category": "Runes",
+      "nameKo": "호적수의 유산",
+      "nameEn": "Legacy of A Worthy Foe"
+    },
+    {
+      "id": "legacy-of-adonias-ego",
+      "category": "Runes",
+      "nameKo": "아도니아의 자아의 유산",
+      "nameEn": "Legacy of Adonia's Ego"
+    },
+    {
+      "id": "legacy-of-alkem-eira",
+      "category": "Runes",
+      "nameKo": "알켐 에이라의 유산",
+      "nameEn": "Legacy of Alkem Eira"
+    },
+    {
+      "id": "legacy-of-amor-mandragora",
+      "category": "Runes",
+      "nameKo": "아모르 만드라고라의 유산",
+      "nameEn": "Legacy of Amor Mandragora"
+    },
+    {
+      "id": "legacy-of-ashrend",
+      "category": "Runes",
+      "nameKo": "부서진 잿더미의 유산",
+      "nameEn": "Legacy of Ashrend"
+    },
+    {
+      "id": "legacy-of-blackbraid",
+      "category": "Runes",
+      "nameKo": "검은끈의 유산",
+      "nameEn": "Legacy of Blackbraid"
+    },
+    {
+      "id": "legacy-of-brain-rattler",
+      "category": "Runes",
+      "nameKo": "요동치는 두뇌의 유산",
+      "nameEn": "Legacy of Brain Rattler"
+    },
+    {
+      "id": "legacy-of-bramblejack",
+      "category": "Runes",
+      "nameKo": "가시나무 갑옷의 유산",
+      "nameEn": "Legacy of Bramblejack"
+    },
+    {
+      "id": "legacy-of-briarpatch",
+      "category": "Runes",
+      "nameKo": "가시밭의 유산",
+      "nameEn": "Legacy of Briarpatch"
+    },
+    {
+      "id": "legacy-of-briskwrap",
+      "category": "Runes",
+      "nameKo": "활력의 겉옷의 유산",
+      "nameEn": "Legacy of Briskwrap"
+    },
+    {
+      "id": "legacy-of-bristleboar",
+      "category": "Runes",
+      "nameKo": "가시털멧돼지의 유산",
+      "nameEn": "Legacy of Bristleboar"
+    },
+    {
+      "id": "legacy-of-brynhands-mark",
+      "category": "Runes",
+      "nameKo": "브린핸드의 징표의 유산",
+      "nameEn": "Legacy of Brynhand's Mark"
+    },
+    {
+      "id": "legacy-of-bushwhack",
+      "category": "Runes",
+      "nameKo": "덤불 매복의 유산",
+      "nameEn": "Legacy of Bushwhack"
+    },
+    {
+      "id": "legacy-of-candlemaker",
+      "category": "Runes",
+      "nameKo": "양초 제작자의 유산",
+      "nameEn": "Legacy of Candlemaker"
+    },
+    {
+      "id": "legacy-of-chernobogs-pillar",
+      "category": "Runes",
+      "nameKo": "체르노보그의 기둥의 유산",
+      "nameEn": "Legacy of Chernobog's Pillar"
+    },
+    {
+      "id": "legacy-of-crown-of-thorns",
+      "category": "Runes",
+      "nameKo": "가시 왕관의 유산",
+      "nameEn": "Legacy of Crown of Thorns"
+    },
+    {
+      "id": "legacy-of-cursecarver",
+      "category": "Runes",
+      "nameKo": "저주난자의 유산",
+      "nameEn": "Legacy of Cursecarver"
+    },
+    {
+      "id": "legacy-of-deathblow",
+      "category": "Runes",
+      "nameKo": "죽음의 일격의 유산",
+      "nameEn": "Legacy of Deathblow"
+    },
+    {
+      "id": "legacy-of-deidbell",
+      "category": "Runes",
+      "nameKo": "죽음의 종의 유산",
+      "nameEn": "Legacy of Deidbell"
+    },
+    {
+      "id": "legacy-of-dionadair",
+      "category": "Runes",
+      "nameKo": "다이오나데어의 유산",
+      "nameEn": "Legacy of Dionadair"
+    },
+    {
+      "id": "legacy-of-duality",
+      "category": "Runes",
+      "nameKo": "이중성의 유산",
+      "nameEn": "Legacy of Duality"
+    },
+    {
+      "id": "legacy-of-dunkelhalt",
+      "category": "Runes",
+      "nameKo": "둥켈할트의 유산",
+      "nameEn": "Legacy of Dunkelhalt"
+    },
+    {
+      "id": "legacy-of-dusk-vigil",
+      "category": "Runes",
+      "nameKo": "황혼의 불침번의 유산",
+      "nameEn": "Legacy of Dusk Vigil"
+    },
+    {
+      "id": "legacy-of-edyrns-tusks",
+      "category": "Runes",
+      "nameKo": "에디른의 엄니의 유산",
+      "nameEn": "Legacy of Edyrn's Tusks"
+    },
+    {
+      "id": "legacy-of-elevore",
+      "category": "Runes",
+      "nameKo": "원소포식의 유산",
+      "nameEn": "Legacy of Elevore"
+    },
+    {
+      "id": "legacy-of-erians-cobble",
+      "category": "Runes",
+      "nameKo": "에리안의 수선의 유산",
+      "nameEn": "Legacy of Erian's Cobble"
+    },
+    {
+      "id": "legacy-of-ezomyte-peak",
+      "category": "Runes",
+      "nameKo": "에조미어의 면갑의 유산",
+      "nameEn": "Legacy of Ezomyte Peak"
+    },
+    {
+      "id": "legacy-of-facebreaker",
+      "category": "Runes",
+      "nameKo": "페이스브레이커의 유산",
+      "nameEn": "Legacy of Facebreaker"
+    },
+    {
+      "id": "legacy-of-foxshade",
+      "category": "Runes",
+      "nameKo": "여우 그림자의 유산",
+      "nameEn": "Legacy of Foxshade"
+    },
+    {
+      "id": "legacy-of-greymake",
+      "category": "Runes",
+      "nameKo": "회색작품의 유산",
+      "nameEn": "Legacy of Greymake"
+    },
+    {
+      "id": "legacy-of-hoghunt",
+      "category": "Runes",
+      "nameKo": "돼지사냥의 유산",
+      "nameEn": "Legacy of Hoghunt"
+    },
+    {
+      "id": "legacy-of-horns-of-bynden",
+      "category": "Runes",
+      "nameKo": "빈덴의 뿔의 유산",
+      "nameEn": "Legacy of Horns of Bynden"
+    },
+    {
+      "id": "legacy-of-hrimnors-hymn",
+      "category": "Runes",
+      "nameKo": "흐림노르의 찬가의 유산",
+      "nameEn": "Legacy of Hrimnor's Hymn"
+    },
+    {
+      "id": "legacy-of-ironbound",
+      "category": "Runes",
+      "nameKo": "철결속의 유산",
+      "nameEn": "Legacy of Ironbound"
+    },
+    {
+      "id": "legacy-of-keeper-of-the-arc",
+      "category": "Runes",
+      "nameKo": "전호의 보관자의 유산",
+      "nameEn": "Legacy of Keeper of the Arc"
+    },
+    {
+      "id": "legacy-of-kingsguard",
+      "category": "Runes",
+      "nameKo": "왕의 보호구의 유산",
+      "nameEn": "Legacy of Kingsguard"
+    },
+    {
+      "id": "legacy-of-legionstride",
+      "category": "Runes",
+      "nameKo": "군단의 보조의 유산",
+      "nameEn": "Legacy of Legionstride"
+    },
+    {
+      "id": "legacy-of-lifesprig",
+      "category": "Runes",
+      "nameKo": "생명의 가지의 유산",
+      "nameEn": "Legacy of Lifesprig"
+    },
+    {
+      "id": "legacy-of-mjölner",
+      "category": "Runes",
+      "nameKo": "묠니르의 유산",
+      "nameEn": "Legacy of Mjölner"
+    },
+    {
+      "id": "legacy-of-northpaw",
+      "category": "Runes",
+      "nameKo": "북방발의 유산",
+      "nameEn": "Legacy of Northpaw"
+    },
+    {
+      "id": "legacy-of-oaksworn",
+      "category": "Runes",
+      "nameKo": "참나무맹세의 유산",
+      "nameEn": "Legacy of Oaksworn"
+    },
+    {
+      "id": "legacy-of-oberns-bastion",
+      "category": "Runes",
+      "nameKo": "오베른의 보루의 유산",
+      "nameEn": "Legacy of Obern's Bastion"
+    },
+    {
+      "id": "legacy-of-olrovasara",
+      "category": "Runes",
+      "nameKo": "올로바사라의 유산",
+      "nameEn": "Legacy of Olrovasara"
+    },
+    {
+      "id": "legacy-of-quill-rain",
+      "category": "Runes",
+      "nameKo": "화살 비의 유산",
+      "nameEn": "Legacy of Quill Rain"
+    },
+    {
+      "id": "legacy-of-rondel-de-ezo",
+      "category": "Runes",
+      "nameKo": "론델 데 에소의 유산",
+      "nameEn": "Legacy of Rondel de Ezo"
+    },
+    {
+      "id": "legacy-of-runeseekers-call",
+      "category": "Runes",
+      "nameKo": "룬 탐구자의 소명의 유산",
+      "nameEn": "Legacy of Runeseeker's Call"
+    },
+    {
+      "id": "legacy-of-serles-grit",
+      "category": "Runes",
+      "nameKo": "세를의 근성의 유산",
+      "nameEn": "Legacy of Serle's Grit"
+    },
+    {
+      "id": "legacy-of-spiteful-floret",
+      "category": "Runes",
+      "nameKo": "악의에 찬 소화의 유산",
+      "nameEn": "Legacy of Spiteful Floret"
+    },
+    {
+      "id": "legacy-of-starkonjas-head",
+      "category": "Runes",
+      "nameKo": "스타콘자의 머리의 유산",
+      "nameEn": "Legacy of Starkonja's Head"
+    },
+    {
+      "id": "legacy-of-svalinn",
+      "category": "Runes",
+      "nameKo": "스발린의 유산",
+      "nameEn": "Legacy of Svalinn"
+    },
+    {
+      "id": "legacy-of-the-blood-thorn",
+      "category": "Runes",
+      "nameKo": "피의 가시의 유산",
+      "nameEn": "Legacy of The Blood Thorn"
+    },
+    {
+      "id": "legacy-of-the-knight-errant",
+      "category": "Runes",
+      "nameKo": "무사 수행 기사의 유산",
+      "nameEn": "Legacy of The Knight-errant"
+    },
+    {
+      "id": "legacy-of-the-sentry",
+      "category": "Runes",
+      "nameKo": "보초의 유산",
+      "nameEn": "Legacy of The Sentry"
+    },
+    {
+      "id": "legacy-of-the-smiling-knight",
+      "category": "Runes",
+      "nameKo": "미소 짓는 기사의 유산",
+      "nameEn": "Legacy of The Smiling Knight"
+    },
+    {
+      "id": "legacy-of-the-unleashed",
+      "category": "Runes",
+      "nameKo": "해방된 자의 유산",
+      "nameEn": "Legacy of The Unleashed"
+    },
+    {
+      "id": "legacy-of-the-vile-knight",
+      "category": "Runes",
+      "nameKo": "끔찍한 기사의 유산",
+      "nameEn": "Legacy of The Vile Knight"
+    },
+    {
+      "id": "legacy-of-trampletoe",
+      "category": "Runes",
+      "nameKo": "짓발가락의 유산",
+      "nameEn": "Legacy of Trampletoe"
+    },
+    {
+      "id": "legacy-of-trenchtimbre",
+      "category": "Runes",
+      "nameKo": "참호목의 유산",
+      "nameEn": "Legacy of Trenchtimbre"
+    },
+    {
+      "id": "legacy-of-twisted-empyrean",
+      "category": "Runes",
+      "nameKo": "뒤틀린 천공인의 유산",
+      "nameEn": "Legacy of Twisted Empyrean"
+    },
+    {
+      "id": "legacy-of-tyrannys-grip",
+      "category": "Runes",
+      "nameKo": "폭정의 손아귀의 유산",
+      "nameEn": "Legacy of Tyranny's Grip"
+    },
+    {
+      "id": "legacy-of-wanderlust",
+      "category": "Runes",
+      "nameKo": "방랑벽의 유산",
+      "nameEn": "Legacy of Wanderlust"
+    },
+    {
+      "id": "legacy-of-wings-of-caelyn",
+      "category": "Runes",
+      "nameKo": "카일린의 날개의 유산",
+      "nameEn": "Legacy of Wings of Caelyn"
+    },
+    {
+      "id": "legacy-of-wulfsbane",
+      "category": "Runes",
+      "nameKo": "늑대의 천적의 유산",
+      "nameEn": "Legacy of Wulfsbane"
+    },
+    {
+      "id": "lesser-adept-rune",
+      "category": "Runes",
+      "nameKo": "하위 숙달 룬",
+      "nameEn": "Lesser Adept Rune"
+    },
+    {
+      "id": "lesser-body-rune",
+      "category": "Runes",
+      "nameKo": "하위 육신 룬",
+      "nameEn": "Lesser Body Rune"
+    },
+    {
+      "id": "lesser-charging-rune",
+      "category": "Runes",
+      "nameKo": "하위 충전 룬",
+      "nameEn": "Lesser Charging Rune"
+    },
+    {
+      "id": "lesser-desert-rune",
+      "category": "Runes",
+      "nameKo": "하위 사막 룬",
+      "nameEn": "Lesser Desert Rune"
+    },
+    {
+      "id": "lesser-glacial-rune",
+      "category": "Runes",
+      "nameKo": "하위 빙하 룬",
+      "nameEn": "Lesser Glacial Rune"
+    },
+    {
+      "id": "lesser-inspiration-rune",
+      "category": "Runes",
+      "nameKo": "하위 영감 룬",
+      "nameEn": "Lesser Inspiration Rune"
+    },
+    {
+      "id": "lesser-iron-rune",
+      "category": "Runes",
+      "nameKo": "하위 철 룬",
+      "nameEn": "Lesser Iron Rune"
+    },
+    {
+      "id": "lesser-mind-rune",
+      "category": "Runes",
+      "nameKo": "하위 정신 룬",
+      "nameEn": "Lesser Mind Rune"
+    },
+    {
+      "id": "lesser-rebirth-rune",
+      "category": "Runes",
+      "nameKo": "하위 부활 룬",
+      "nameEn": "Lesser Rebirth Rune"
+    },
+    {
+      "id": "lesser-resolve-rune",
+      "category": "Runes",
+      "nameKo": "하위 투지 룬",
+      "nameEn": "Lesser Resolve Rune"
+    },
+    {
+      "id": "lesser-robust-rune",
+      "category": "Runes",
+      "nameKo": "하위 왕성 룬",
+      "nameEn": "Lesser Robust Rune"
+    },
+    {
+      "id": "lesser-stone-rune",
+      "category": "Runes",
+      "nameKo": "하위 돌 룬",
+      "nameEn": "Lesser Stone Rune"
+    },
+    {
+      "id": "lesser-storm-rune",
+      "category": "Runes",
+      "nameKo": "하위 폭풍 룬",
+      "nameEn": "Lesser Storm Rune"
+    },
+    {
+      "id": "lesser-vision-rune",
+      "category": "Runes",
+      "nameKo": "하위 환영 룬",
+      "nameEn": "Lesser Vision Rune"
+    },
+    {
+      "id": "lesser-ward-rune",
+      "category": "Runes",
+      "nameKo": "하위 수호 룬",
+      "nameEn": "Lesser Ward Rune"
+    },
+    {
+      "id": "masterwork-rune",
+      "category": "Runes",
+      "nameKo": "일품 룬",
+      "nameEn": "Masterwork Rune"
+    },
+    {
+      "id": "medveds-tending",
+      "category": "Runes",
+      "nameKo": "메드베드의 보살핌",
+      "nameEn": "Medved's Tending"
+    },
+    {
+      "id": "mind-rune",
+      "category": "Runes",
+      "nameKo": "정신 룬",
+      "nameEn": "Mind Rune"
+    },
+    {
+      "id": "passion-of-aldur",
+      "category": "Runes",
+      "nameKo": "알두르의 열정",
+      "nameEn": "Passion of Aldur"
+    },
+    {
+      "id": "perfect-adept-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 숙달 룬",
+      "nameEn": "Perfect Adept Rune"
+    },
+    {
+      "id": "perfect-body-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 육신 룬",
+      "nameEn": "Perfect Body Rune"
+    },
+    {
+      "id": "perfect-charging-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 충전 룬",
+      "nameEn": "Perfect Charging Rune"
+    },
+    {
+      "id": "perfect-desert-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 사막 룬",
+      "nameEn": "Perfect Desert Rune"
+    },
+    {
+      "id": "perfect-glacial-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 빙하 룬",
+      "nameEn": "Perfect Glacial Rune"
+    },
+    {
+      "id": "perfect-inspiration-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 영감 룬",
+      "nameEn": "Perfect Inspiration Rune"
+    },
+    {
+      "id": "perfect-iron-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 철 룬",
+      "nameEn": "Perfect Iron Rune"
+    },
+    {
+      "id": "perfect-mind-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 정신 룬",
+      "nameEn": "Perfect Mind Rune"
+    },
+    {
+      "id": "perfect-rebirth-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 부활 룬",
+      "nameEn": "Perfect Rebirth Rune"
+    },
+    {
+      "id": "perfect-resolve-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 투지 룬",
+      "nameEn": "Perfect Resolve Rune"
+    },
+    {
+      "id": "perfect-robust-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 왕성한 룬",
+      "nameEn": "Perfect Robust Rune"
+    },
+    {
+      "id": "perfect-stone-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 돌 룬",
+      "nameEn": "Perfect Stone Rune"
+    },
+    {
+      "id": "perfect-storm-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 폭풍 룬",
+      "nameEn": "Perfect Storm Rune"
+    },
+    {
+      "id": "perfect-vision-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 환영 룬",
+      "nameEn": "Perfect Vision Rune"
+    },
+    {
+      "id": "perfect-ward-rune",
+      "category": "Runes",
+      "nameKo": "완벽한 수호 룬",
+      "nameEn": "Perfect Ward Rune"
+    },
+    {
+      "id": "rebirth-rune",
+      "category": "Runes",
+      "nameKo": "부활 룬",
+      "nameEn": "Rebirth Rune"
+    },
+    {
+      "id": "resolve-rune",
+      "category": "Runes",
+      "nameKo": "투지 룬",
+      "nameEn": "Resolve Rune"
+    },
+    {
+      "id": "robust-rune",
+      "category": "Runes",
+      "nameKo": "왕성한 룬",
+      "nameEn": "Robust Rune"
+    },
+    {
+      "id": "rune-of-accumulation",
+      "category": "Runes",
+      "nameKo": "축적의 룬",
+      "nameEn": "Rune of Accumulation"
+    },
+    {
+      "id": "rune-of-acrobatics",
+      "category": "Runes",
+      "nameKo": "곡예의 룬",
+      "nameEn": "Rune of Acrobatics"
+    },
+    {
+      "id": "rune-of-confrontation",
+      "category": "Runes",
+      "nameKo": "대적의 룬",
+      "nameEn": "Rune of Confrontation"
+    },
+    {
+      "id": "rune-of-consistency",
+      "category": "Runes",
+      "nameKo": "일관성의 룬",
+      "nameEn": "Rune of Consistency"
+    },
+    {
+      "id": "rune-of-culmination",
+      "category": "Runes",
+      "nameKo": "고조의 룬",
+      "nameEn": "Rune of Culmination"
+    },
+    {
+      "id": "rune-of-foundations",
+      "category": "Runes",
+      "nameKo": "기초의 룬",
+      "nameEn": "Rune of Foundations"
+    },
+    {
+      "id": "rune-of-reach",
+      "category": "Runes",
+      "nameKo": "범위의 룬",
+      "nameEn": "Rune of Reach"
+    },
+    {
+      "id": "rune-of-renown",
+      "category": "Runes",
+      "nameKo": "명성의 룬",
+      "nameEn": "Rune of Renown"
+    },
+    {
+      "id": "rune-of-the-blossom",
+      "category": "Runes",
+      "nameKo": "만개의 룬",
+      "nameEn": "Rune of the Blossom"
+    },
+    {
+      "id": "rune-of-the-hunt",
+      "category": "Runes",
+      "nameKo": "사냥의 룬",
+      "nameEn": "Rune of the Hunt"
+    },
+    {
+      "id": "rune-of-the-prism",
+      "category": "Runes",
+      "nameKo": "분광기의 룬",
+      "nameEn": "Rune of the Prism"
+    },
+    {
+      "id": "rune-of-vital-flame",
+      "category": "Runes",
+      "nameKo": "활력 불길의 룬",
+      "nameEn": "Rune of Vital Flame"
+    },
+    {
+      "id": "rune-of-vitality",
+      "category": "Runes",
+      "nameKo": "활력의 룬",
+      "nameEn": "Rune of Vitality"
+    },
+    {
+      "id": "saqawals-rune-of-erosion",
+      "category": "Runes",
+      "nameKo": "사카왈의 침식의 룬",
+      "nameEn": "Saqawal's Rune of Erosion"
+    },
+    {
+      "id": "saqawals-rune-of-memory",
+      "category": "Runes",
+      "nameKo": "사카왈의 기억의 룬",
+      "nameEn": "Saqawal's Rune of Memory"
+    },
+    {
+      "id": "saqawals-rune-of-the-sky",
+      "category": "Runes",
+      "nameKo": "사카왈의 하늘의 룬",
+      "nameEn": "Saqawal's Rune of the Sky"
+    },
+    {
+      "id": "serles-triumph",
+      "category": "Runes",
+      "nameKo": "세를의 승리",
+      "nameEn": "Serle's Triumph"
+    },
+    {
+      "id": "stone-rune",
+      "category": "Runes",
+      "nameKo": "돌 룬",
+      "nameEn": "Stone Rune"
+    },
+    {
+      "id": "storm-rune",
+      "category": "Runes",
+      "nameKo": "폭풍 룬",
+      "nameEn": "Storm Rune"
+    },
+    {
+      "id": "thane-girts-rune-of-wildness",
+      "category": "Runes",
+      "nameKo": "테인 거트의 야생의 룬",
+      "nameEn": "Thane Girt's Rune of Wildness"
+    },
+    {
+      "id": "thane-grannells-rune-of-mastery",
+      "category": "Runes",
+      "nameKo": "테인 그라넬의 숙련의 룬",
+      "nameEn": "Thane Grannell's Rune of Mastery"
+    },
+    {
+      "id": "thane-lelds-rune-of-spring",
+      "category": "Runes",
+      "nameKo": "테인 렐드의 봄의 룬",
+      "nameEn": "Thane Leld's Rune of Spring"
+    },
+    {
+      "id": "thane-myrks-rune-of-summer",
+      "category": "Runes",
+      "nameKo": "테인 머크의 여름의 룬",
+      "nameEn": "Thane Myrk's Rune of Summer"
+    },
+    {
+      "id": "the-greatwolfs-rune-of-claws",
+      "category": "Runes",
+      "nameKo": "위대한 늑대의 발톱의 룬",
+      "nameEn": "The Greatwolf's Rune of Claws"
+    },
+    {
+      "id": "the-greatwolfs-rune-of-willpower",
+      "category": "Runes",
+      "nameKo": "위대한 늑대의 의지의 룬",
+      "nameEn": "The Greatwolf's Rune of Willpower"
+    },
+    {
+      "id": "thruds-might",
+      "category": "Runes",
+      "nameKo": "스루드의 완력",
+      "nameEn": "Thrud's Might"
+    },
+    {
+      "id": "uhtreds-sidereus",
+      "category": "Runes",
+      "nameKo": "우트레드의 성좌",
+      "nameEn": "Uhtred's Sidereus"
+    },
+    {
+      "id": "vision-rune",
+      "category": "Runes",
+      "nameKo": "환영 룬",
+      "nameEn": "Vision Rune"
+    },
+    {
+      "id": "voranas-carnage",
+      "category": "Runes",
+      "nameKo": "보라나의 학살",
+      "nameEn": "Vorana's Carnage"
+    },
+    {
+      "id": "ward-rune",
+      "category": "Runes",
+      "nameKo": "수호 룬",
+      "nameEn": "Ward Rune"
+    },
+    {
+      "id": "warding-rune-of-annihilation",
+      "category": "Runes",
+      "nameKo": "전멸의 수호하는 룬",
+      "nameEn": "Warding Rune of Annihilation"
+    },
+    {
+      "id": "warding-rune-of-armature",
+      "category": "Runes",
+      "nameKo": "골조의 수호하는 룬",
+      "nameEn": "Warding Rune of Armature"
+    },
+    {
+      "id": "warding-rune-of-bodyguards",
+      "category": "Runes",
+      "nameKo": "호위병의 수호하는 룬",
+      "nameEn": "Warding Rune of Bodyguards"
+    },
+    {
+      "id": "warding-rune-of-courage",
+      "category": "Runes",
+      "nameKo": "용기의 수호하는 룬",
+      "nameEn": "Warding Rune of Courage"
+    },
+    {
+      "id": "warding-rune-of-desperation",
+      "category": "Runes",
+      "nameKo": "필사의 수호하는 룬",
+      "nameEn": "Warding Rune of Desperation"
+    },
+    {
+      "id": "warding-rune-of-disintegration",
+      "category": "Runes",
+      "nameKo": "분해의 수호하는 룬",
+      "nameEn": "Warding Rune of Disintegration"
+    },
+    {
+      "id": "warding-rune-of-equinox",
+      "category": "Runes",
+      "nameKo": "지점의 수호하는 룬",
+      "nameEn": "Warding Rune of Equinox"
+    },
+    {
+      "id": "warding-rune-of-glancing",
+      "category": "Runes",
+      "nameKo": "튕김의 수호하는 룬",
+      "nameEn": "Warding Rune of Glancing"
+    },
+    {
+      "id": "warding-rune-of-heart",
+      "category": "Runes",
+      "nameKo": "심장의 수호하는 룬",
+      "nameEn": "Warding Rune of Heart"
+    },
+    {
+      "id": "warding-rune-of-hollowing",
+      "category": "Runes",
+      "nameKo": "공동화의 수호하는 룬",
+      "nameEn": "Warding Rune of Hollowing"
+    },
+    {
+      "id": "warding-rune-of-nourishment",
+      "category": "Runes",
+      "nameKo": "자양분의 수호하는 룬",
+      "nameEn": "Warding Rune of Nourishment"
+    },
+    {
+      "id": "warding-rune-of-obsession",
+      "category": "Runes",
+      "nameKo": "집착의 수호하는 룬",
+      "nameEn": "Warding Rune of Obsession"
+    },
+    {
+      "id": "warding-rune-of-protection",
+      "category": "Runes",
+      "nameKo": "보호의 수호하는 룬",
+      "nameEn": "Warding Rune of Protection"
+    },
+    {
+      "id": "warding-rune-of-reinforcement",
+      "category": "Runes",
+      "nameKo": "보강의 수호하는 룬",
+      "nameEn": "Warding Rune of Reinforcement"
+    },
+    {
+      "id": "warding-rune-of-salvaging",
+      "category": "Runes",
+      "nameKo": "분해의 수호하는 룬",
+      "nameEn": "Warding Rune of Salvaging"
+    },
+    {
+      "id": "warding-rune-of-stability",
+      "category": "Runes",
+      "nameKo": "안정성의 수호하는 룬",
+      "nameEn": "Warding Rune of Stability"
+    },
+    {
+      "id": "warding-rune-of-symbiosis",
+      "category": "Runes",
+      "nameKo": "공생의 수호하는 룬",
+      "nameEn": "Warding Rune of Symbiosis"
+    },
+    {
+      "id": "uncut-skill-gem-1",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (1레벨)",
+      "nameEn": "Uncut Skill Gem (Level 1)"
+    },
+    {
+      "id": "uncut-skill-gem-10",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (10레벨)",
+      "nameEn": "Uncut Skill Gem (Level 10)"
+    },
+    {
+      "id": "uncut-skill-gem-11",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (11레벨)",
+      "nameEn": "Uncut Skill Gem (Level 11)"
+    },
+    {
+      "id": "uncut-skill-gem-12",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (12레벨)",
+      "nameEn": "Uncut Skill Gem (Level 12)"
+    },
+    {
+      "id": "uncut-skill-gem-13",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (13레벨)",
+      "nameEn": "Uncut Skill Gem (Level 13)"
+    },
+    {
+      "id": "uncut-skill-gem-14",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (14레벨)",
+      "nameEn": "Uncut Skill Gem (Level 14)"
+    },
+    {
+      "id": "uncut-skill-gem-15",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (15레벨)",
+      "nameEn": "Uncut Skill Gem (Level 15)"
+    },
+    {
+      "id": "uncut-skill-gem-16",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (16레벨)",
+      "nameEn": "Uncut Skill Gem (Level 16)"
+    },
+    {
+      "id": "uncut-skill-gem-17",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (17레벨)",
+      "nameEn": "Uncut Skill Gem (Level 17)"
+    },
+    {
+      "id": "uncut-skill-gem-18",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (18레벨)",
+      "nameEn": "Uncut Skill Gem (Level 18)"
+    },
+    {
+      "id": "uncut-skill-gem-19",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (19레벨)",
+      "nameEn": "Uncut Skill Gem (Level 19)"
+    },
+    {
+      "id": "uncut-skill-gem-2",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (2레벨)",
+      "nameEn": "Uncut Skill Gem (Level 2)"
+    },
+    {
+      "id": "uncut-skill-gem-20",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (20레벨)",
+      "nameEn": "Uncut Skill Gem (Level 20)"
+    },
+    {
+      "id": "uncut-skill-gem-3",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (3레벨)",
+      "nameEn": "Uncut Skill Gem (Level 3)"
+    },
+    {
+      "id": "uncut-skill-gem-4",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (4레벨)",
+      "nameEn": "Uncut Skill Gem (Level 4)"
+    },
+    {
+      "id": "uncut-skill-gem-5",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (5레벨)",
+      "nameEn": "Uncut Skill Gem (Level 5)"
+    },
+    {
+      "id": "uncut-skill-gem-6",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (6레벨)",
+      "nameEn": "Uncut Skill Gem (Level 6)"
+    },
+    {
+      "id": "uncut-skill-gem-7",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (7레벨)",
+      "nameEn": "Uncut Skill Gem (Level 7)"
+    },
+    {
+      "id": "uncut-skill-gem-8",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (8레벨)",
+      "nameEn": "Uncut Skill Gem (Level 8)"
+    },
+    {
+      "id": "uncut-skill-gem-9",
+      "category": "UncutGems",
+      "nameKo": "미가공 스킬 젬 (9레벨)",
+      "nameEn": "Uncut Skill Gem (Level 9)"
+    },
+    {
+      "id": "uncut-spirit-gem-10",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (10레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 10)"
+    },
+    {
+      "id": "uncut-spirit-gem-11",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (11레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 11)"
+    },
+    {
+      "id": "uncut-spirit-gem-12",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (12레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 12)"
+    },
+    {
+      "id": "uncut-spirit-gem-13",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (13레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 13)"
+    },
+    {
+      "id": "uncut-spirit-gem-14",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (14레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 14)"
+    },
+    {
+      "id": "uncut-spirit-gem-15",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (15레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 15)"
+    },
+    {
+      "id": "uncut-spirit-gem-16",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (16레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 16)"
+    },
+    {
+      "id": "uncut-spirit-gem-17",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (17레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 17)"
+    },
+    {
+      "id": "uncut-spirit-gem-18",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (18레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 18)"
+    },
+    {
+      "id": "uncut-spirit-gem-19",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (19레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 19)"
+    },
+    {
+      "id": "uncut-spirit-gem-20",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (20레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 20)"
+    },
+    {
+      "id": "uncut-spirit-gem-4",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (4레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 4)"
+    },
+    {
+      "id": "uncut-spirit-gem-5",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (5레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 5)"
+    },
+    {
+      "id": "uncut-spirit-gem-6",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (6레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 6)"
+    },
+    {
+      "id": "uncut-spirit-gem-7",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (7레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 7)"
+    },
+    {
+      "id": "uncut-spirit-gem-8",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (8레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 8)"
+    },
+    {
+      "id": "uncut-spirit-gem-9",
+      "category": "UncutGems",
+      "nameKo": "미가공 정신력 젬 (9레벨)",
+      "nameEn": "Uncut Spirit Gem (Level 9)"
+    },
+    {
+      "id": "uncut-support-gem-1",
+      "category": "UncutGems",
+      "nameKo": "미가공 보조 젬 (1레벨)",
+      "nameEn": "Uncut Support Gem (Level 1)"
+    },
+    {
+      "id": "uncut-support-gem-2",
+      "category": "UncutGems",
+      "nameKo": "미가공 보조 젬 (2레벨)",
+      "nameEn": "Uncut Support Gem (Level 2)"
+    },
+    {
+      "id": "uncut-support-gem-3",
+      "category": "UncutGems",
+      "nameKo": "미가공 보조 젬 (3레벨)",
+      "nameEn": "Uncut Support Gem (Level 3)"
+    },
+    {
+      "id": "uncut-support-gem-4",
+      "category": "UncutGems",
+      "nameKo": "미가공 보조 젬 (4레벨)",
+      "nameEn": "Uncut Support Gem (Level 4)"
+    },
+    {
+      "id": "uncut-support-gem-5",
+      "category": "UncutGems",
+      "nameKo": "미가공 보조 젬 (5레벨)",
+      "nameEn": "Uncut Support Gem (Level 5)"
+    },
+    {
+      "id": "ancient-infuser",
+      "category": "Vaal",
+      "nameKo": "고대 주입기",
+      "nameEn": "Ancient Infuser"
+    },
+    {
+      "id": "architects-orb",
+      "category": "Vaal",
+      "nameKo": "건축가의 오브",
+      "nameEn": "Architect's Orb"
+    },
+    {
+      "id": "atmohuas-soul-core-of-retreat",
+      "category": "Vaal",
+      "nameKo": "앗모후아의 후퇴의 영혼 핵",
+      "nameEn": "Atmohua's Soul Core of Retreat"
+    },
+    {
+      "id": "atziris-soul-core-of-alacrity",
+      "category": "Vaal",
+      "nameKo": "앗지리의 기민성 영혼 핵",
+      "nameEn": "Atziri's Soul Core of Alacrity"
+    },
+    {
+      "id": "atziris-soul-core-of-devotion",
+      "category": "Vaal",
+      "nameKo": "앗지리의 헌신 영혼 핵",
+      "nameEn": "Atziri's Soul Core of Devotion"
+    },
+    {
+      "id": "atziris-soul-core-of-inoculation",
+      "category": "Vaal",
+      "nameKo": "앗지리의 접종 영혼 핵",
+      "nameEn": "Atziri's Soul Core of Inoculation"
+    },
+    {
+      "id": "atziris-soul-core-of-vitality",
+      "category": "Vaal",
+      "nameKo": "앗지리의 활력 영혼 핵",
+      "nameEn": "Atziri's Soul Core of Vitality"
+    },
+    {
+      "id": "cholotls-soul-core-of-war",
+      "category": "Vaal",
+      "nameKo": "촐로틀의 전쟁의 영혼 핵",
+      "nameEn": "Cholotl's Soul Core of War"
+    },
+    {
+      "id": "citaqualotls-soul-core-of-foulness",
+      "category": "Vaal",
+      "nameKo": "시타콰로틀의 부정의 영혼 핵",
+      "nameEn": "Citaqualotl's Soul Core of Foulness"
+    },
+    {
+      "id": "citaqualotls-thesis",
+      "category": "Vaal",
+      "nameKo": "시타콰로틀의 명제",
+      "nameEn": "Citaqualotl's Thesis"
+    },
+    {
+      "id": "core-destabiliser",
+      "category": "Vaal",
+      "nameKo": "핵 불안정화기",
+      "nameEn": "Core Destabiliser"
+    },
+    {
+      "id": "crystallised-corruption",
+      "category": "Vaal",
+      "nameKo": "결정화된 타락",
+      "nameEn": "Crystallised Corruption"
+    },
+    {
+      "id": "estazuntis-soul-core-of-convalescence",
+      "category": "Vaal",
+      "nameKo": "에스타준티의 요양의 영혼 핵",
+      "nameEn": "Estazunti's Soul Core of Convalescence"
+    },
+    {
+      "id": "guatelitzis-soul-core-of-endurance",
+      "category": "Vaal",
+      "nameKo": "과텔리치의 인내의 영혼 핵",
+      "nameEn": "Guatelitzi's Soul Core of Endurance"
+    },
+    {
+      "id": "guatelitzis-thesis",
+      "category": "Vaal",
+      "nameKo": "과텔리치의 명제",
+      "nameEn": "Guatelitzi's Thesis"
+    },
+    {
+      "id": "hayoxis-soul-core-of-heatproofing",
+      "category": "Vaal",
+      "nameKo": "하욕시의 내열의 영혼 핵",
+      "nameEn": "Hayoxi's Soul Core of Heatproofing"
+    },
+    {
+      "id": "jiquanis-soul-core-of-abundance",
+      "category": "Vaal",
+      "nameKo": "지콰니의 풍부 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Abundance"
+    },
+    {
+      "id": "jiquanis-soul-core-of-automation",
+      "category": "Vaal",
+      "nameKo": "지콰니의 자동화 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Automation"
+    },
+    {
+      "id": "jiquanis-soul-core-of-malediction",
+      "category": "Vaal",
+      "nameKo": "지콰니의 악담 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Malediction"
+    },
+    {
+      "id": "jiquanis-soul-core-of-munitions",
+      "category": "Vaal",
+      "nameKo": "지콰니의 군수품 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Munitions"
+    },
+    {
+      "id": "jiquanis-soul-core-of-quaking",
+      "category": "Vaal",
+      "nameKo": "지콰니의 진동 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Quaking"
+    },
+    {
+      "id": "jiquanis-soul-core-of-radiance",
+      "category": "Vaal",
+      "nameKo": "지콰니의 광휘 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Radiance"
+    },
+    {
+      "id": "jiquanis-soul-core-of-rallying",
+      "category": "Vaal",
+      "nameKo": "지콰니의 재집결 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Rallying"
+    },
+    {
+      "id": "jiquanis-soul-core-of-rippling",
+      "category": "Vaal",
+      "nameKo": "지콰니의 물결 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Rippling"
+    },
+    {
+      "id": "jiquanis-soul-core-of-severing",
+      "category": "Vaal",
+      "nameKo": "지콰니의 단절 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Severing"
+    },
+    {
+      "id": "jiquanis-soul-core-of-snares",
+      "category": "Vaal",
+      "nameKo": "지콰니의 올가미 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Snares"
+    },
+    {
+      "id": "jiquanis-soul-core-of-squalls",
+      "category": "Vaal",
+      "nameKo": "지콰니의 돌풍 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Squalls"
+    },
+    {
+      "id": "jiquanis-soul-core-of-targeting",
+      "category": "Vaal",
+      "nameKo": "지콰니의 대상 지정 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Targeting"
+    },
+    {
+      "id": "jiquanis-soul-core-of-thundering",
+      "category": "Vaal",
+      "nameKo": "지콰니의 천둥 영혼 핵",
+      "nameEn": "Jiquani's Soul Core of Thundering"
+    },
+    {
+      "id": "jiquanis-thesis",
+      "category": "Vaal",
+      "nameKo": "지콰니의 명제",
+      "nameEn": "Jiquani's Thesis"
+    },
+    {
+      "id": "kamasas-orb-of-sacrifice",
+      "category": "Vaal",
+      "nameKo": "카마사의 희생의 오브",
+      "nameEn": "Kamasa's Orb of Sacrifice"
+    },
+    {
+      "id": "kopecs-orb-of-sacrifice",
+      "category": "Vaal",
+      "nameKo": "코펙의 희생의 오브",
+      "nameEn": "Kopec's Orb of Sacrifice"
+    },
+    {
+      "id": "opilotis-soul-core-of-assault",
+      "category": "Vaal",
+      "nameKo": "오필로티의 맹공의 영혼 핵",
+      "nameEn": "Opiloti's Soul Core of Assault"
+    },
+    {
+      "id": "orb-of-extraction",
+      "category": "Vaal",
+      "nameKo": "추출의 오브",
+      "nameEn": "Orb of Extraction"
+    },
+    {
+      "id": "quipolatls-soul-core-of-flow",
+      "category": "Vaal",
+      "nameKo": "퀴폴라틀의 흐름의 영혼 핵",
+      "nameEn": "Quipolatl's Soul Core of Flow"
+    },
+    {
+      "id": "quipolatls-thesis",
+      "category": "Vaal",
+      "nameKo": "퀴폴라틀의 명제",
+      "nameEn": "Quipolatl's Thesis"
+    },
+    {
+      "id": "soul-core-of-atmohua",
+      "category": "Vaal",
+      "nameKo": "앗모후아의 영혼 핵",
+      "nameEn": "Soul Core of Atmohua"
+    },
+    {
+      "id": "soul-core-of-azcapa",
+      "category": "Vaal",
+      "nameKo": "아즈카파의 영혼 핵",
+      "nameEn": "Soul Core of Azcapa"
+    },
+    {
+      "id": "soul-core-of-cholotl",
+      "category": "Vaal",
+      "nameKo": "촐로틀의 영혼 핵",
+      "nameEn": "Soul Core of Cholotl"
+    },
+    {
+      "id": "soul-core-of-citaqualotl",
+      "category": "Vaal",
+      "nameKo": "시타콰로틀의 영혼 핵",
+      "nameEn": "Soul Core of Citaqualotl"
+    },
+    {
+      "id": "soul-core-of-jiquani",
+      "category": "Vaal",
+      "nameKo": "지콰니의 영혼 핵",
+      "nameEn": "Soul Core of Jiquani"
+    },
+    {
+      "id": "soul-core-of-opiloti",
+      "category": "Vaal",
+      "nameKo": "오필로티의 영혼 핵",
+      "nameEn": "Soul Core of Opiloti"
+    },
+    {
+      "id": "soul-core-of-puhuarte",
+      "category": "Vaal",
+      "nameKo": "푸후알테의 영혼 핵",
+      "nameEn": "Soul Core of Puhuarte"
+    },
+    {
+      "id": "soul-core-of-quipolatl",
+      "category": "Vaal",
+      "nameKo": "퀴폴라틀의 영혼 핵",
+      "nameEn": "Soul Core of Quipolatl"
+    },
+    {
+      "id": "soul-core-of-tacati",
+      "category": "Vaal",
+      "nameKo": "타카티의 영혼 핵",
+      "nameEn": "Soul Core of Tacati"
+    },
+    {
+      "id": "soul-core-of-ticaba",
+      "category": "Vaal",
+      "nameKo": "티카바의 영혼 핵",
+      "nameEn": "Soul Core of Ticaba"
+    },
+    {
+      "id": "soul-core-of-topotante",
+      "category": "Vaal",
+      "nameKo": "토포탄테의 영혼 핵",
+      "nameEn": "Soul Core of Topotante"
+    },
+    {
+      "id": "soul-core-of-tzamoto",
+      "category": "Vaal",
+      "nameKo": "자모토의 영혼 핵",
+      "nameEn": "Soul Core of Tzamoto"
+    },
+    {
+      "id": "soul-core-of-xopec",
+      "category": "Vaal",
+      "nameKo": "조펙의 영혼 핵",
+      "nameEn": "Soul Core of Xopec"
+    },
+    {
+      "id": "soul-core-of-zalatl",
+      "category": "Vaal",
+      "nameKo": "잘라틀의 영혼 핵",
+      "nameEn": "Soul Core of Zalatl"
+    },
+    {
+      "id": "soul-core-of-zantipi",
+      "category": "Vaal",
+      "nameKo": "잔티피의 영혼 핵",
+      "nameEn": "Soul Core of Zantipi"
+    },
+    {
+      "id": "tacatis-soul-core-of-affliction",
+      "category": "Vaal",
+      "nameKo": "타카티의 수난의 영혼 핵",
+      "nameEn": "Tacati's Soul Core of Affliction"
+    },
+    {
+      "id": "topotantes-soul-core-of-dampening",
+      "category": "Vaal",
+      "nameKo": "토포탄테의 완화의 영혼 핵",
+      "nameEn": "Topotante's Soul Core of Dampening"
+    },
+    {
+      "id": "tzamotos-soul-core-of-ferocity",
+      "category": "Vaal",
+      "nameKo": "자모토의 흉포함의 영혼 핵",
+      "nameEn": "Tzamoto's Soul Core of Ferocity"
+    },
+    {
+      "id": "uromotis-soul-core-of-attenuation",
+      "category": "Vaal",
+      "nameKo": "우로모티의 감쇠의 영혼 핵",
+      "nameEn": "Uromoti's Soul Core of Attenuation"
+    },
+    {
+      "id": "vaal-arcanists-infuser",
+      "category": "Vaal",
+      "nameKo": "바알 신비학자의 주입기",
+      "nameEn": "Vaal Arcanist's Infuser"
+    },
+    {
+      "id": "vaal-armourers-infuser",
+      "category": "Vaal",
+      "nameKo": "바알 방어구 장인의 주입기",
+      "nameEn": "Vaal Armourer's Infuser"
+    },
+    {
+      "id": "vaal-blacksmiths-infuser",
+      "category": "Vaal",
+      "nameKo": "바알 대장장이의 주입기",
+      "nameEn": "Vaal Blacksmith's Infuser"
+    },
+    {
+      "id": "vaal-catalysing-infuser",
+      "category": "Vaal",
+      "nameKo": "바알 촉진시키는 주입기",
+      "nameEn": "Vaal Catalysing Infuser"
+    },
+    {
+      "id": "vaal-cultivation-orb",
+      "category": "Vaal",
+      "nameKo": "바알 함양 오브",
+      "nameEn": "Vaal Cultivation Orb"
+    },
+    {
+      "id": "vaal-siphoner",
+      "category": "Vaal",
+      "nameKo": "바알 착취기",
+      "nameEn": "Vaal Siphoner"
+    },
+    {
+      "id": "xipocados-soul-core-of-dominion",
+      "category": "Vaal",
+      "nameKo": "지포카도의 지배의 영혼 핵",
+      "nameEn": "Xipocado's Soul Core of Dominion"
+    },
+    {
+      "id": "xopecs-soul-core-of-power",
+      "category": "Vaal",
+      "nameKo": "조펙의 힘의 영혼 핵",
+      "nameEn": "Xopec's Soul Core of Power"
+    },
+    {
+      "id": "yaomacs-orb-of-sacrifice",
+      "category": "Vaal",
+      "nameKo": "야오맥의 희생의 오브",
+      "nameEn": "Yaomac's Orb of Sacrifice"
+    },
+    {
+      "id": "yuguls-orb-of-sacrifice",
+      "category": "Vaal",
+      "nameKo": "유굴의 희생의 오브",
+      "nameEn": "Yugul's Orb of Sacrifice"
+    },
+    {
+      "id": "zalatls-soul-core-of-insulation",
+      "category": "Vaal",
+      "nameKo": "잘라틀의 절연의 영혼 핵",
+      "nameEn": "Zalatl's Soul Core of Insulation"
+    },
+    {
+      "id": "adaptive-alloy",
+      "category": "Verisium",
+      "nameKo": "적응형 합금",
+      "nameEn": "Adaptive Alloy"
+    },
+    {
+      "id": "celestial-alloy",
+      "category": "Verisium",
+      "nameKo": "천공의 합금",
+      "nameEn": "Celestial Alloy"
+    },
+    {
+      "id": "corrupted-verisium",
+      "category": "Verisium",
+      "nameKo": "타락한 베리시움",
+      "nameEn": "Corrupted Verisium"
+    },
+    {
+      "id": "cyclonic-alloy",
+      "category": "Verisium",
+      "nameKo": "회오리바람 합금",
+      "nameEn": "Cyclonic Alloy"
+    },
+    {
+      "id": "exceptional-verisium",
+      "category": "Verisium",
+      "nameKo": "특출난 베리시움",
+      "nameEn": "Exceptional Verisium"
+    },
+    {
+      "id": "expansive-alloy",
+      "category": "Verisium",
+      "nameKo": "팽창하는 합금",
+      "nameEn": "Expansive Alloy"
+    },
+    {
+      "id": "founders-verisium",
+      "category": "Verisium",
+      "nameKo": "시조의 베리시움",
+      "nameEn": "Founders Verisium"
+    },
+    {
+      "id": "liquid-verisium",
+      "category": "Verisium",
+      "nameKo": "액체 베리시움",
+      "nameEn": "Liquid Verisium"
+    },
+    {
+      "id": "medveds-crest-of-the-circle",
+      "category": "Verisium",
+      "nameKo": "메드베드의 원 문양",
+      "nameEn": "Medved's Crest of the Circle"
+    },
+    {
+      "id": "mutated-verisium",
+      "category": "Verisium",
+      "nameKo": "변종 베리시움",
+      "nameEn": "Mutated Verisium"
+    },
+    {
+      "id": "mystic-alloy",
+      "category": "Verisium",
+      "nameKo": "신비한 합금",
+      "nameEn": "Mystic Alloy"
+    },
+    {
+      "id": "olroths-crest-of-the-sun",
+      "category": "Verisium",
+      "nameKo": "올로스의 태양 문양",
+      "nameEn": "Olroth's Crest of the Sun"
+    },
+    {
+      "id": "prismatic-alloy",
+      "category": "Verisium",
+      "nameKo": "분광 합금",
+      "nameEn": "Prismatic Alloy"
+    },
+    {
+      "id": "protective-alloy",
+      "category": "Verisium",
+      "nameKo": "보호의 합금",
+      "nameEn": "Protective Alloy"
+    },
+    {
+      "id": "revered-starlit-ore",
+      "category": "Verisium",
+      "nameKo": "존경받는 별빛 광석",
+      "nameEn": "Revered Starlit Ore"
+    },
+    {
+      "id": "runic-alloy",
+      "category": "Verisium",
+      "nameKo": "룬 합금",
+      "nameEn": "Runic Alloy"
+    },
+    {
+      "id": "sovereign-alloy",
+      "category": "Verisium",
+      "nameKo": "군왕의 합금",
+      "nameEn": "Sovereign Alloy"
+    },
+    {
+      "id": "starlit-ore",
+      "category": "Verisium",
+      "nameKo": "별빛 광석",
+      "nameEn": "Starlit Ore"
+    },
+    {
+      "id": "swift-alloy",
+      "category": "Verisium",
+      "nameKo": "재빠른 합금",
+      "nameEn": "Swift Alloy"
+    },
+    {
+      "id": "the-runebinders-alloy",
+      "category": "Verisium",
+      "nameKo": "룬 결속사의 합금",
+      "nameEn": "The Runebinder's Alloy"
+    },
+    {
+      "id": "the-runefathers-alloy",
+      "category": "Verisium",
+      "nameKo": "룬 아버지의 합금",
+      "nameEn": "The Runefather's Alloy"
+    },
+    {
+      "id": "transcendent-alloy",
+      "category": "Verisium",
+      "nameKo": "초월의 합금",
+      "nameEn": "Transcendent Alloy"
+    },
+    {
+      "id": "uhtreds-crest-of-the-chalice",
+      "category": "Verisium",
+      "nameKo": "우트레드의 성배 문양",
+      "nameEn": "Uhtred's Crest of the Chalice"
+    },
+    {
+      "id": "venerable-starlit-ore",
+      "category": "Verisium",
+      "nameKo": "덕망 있는 별빛 광석",
+      "nameEn": "Venerable Starlit Ore"
+    },
+    {
+      "id": "veridical-starlit-ore",
+      "category": "Verisium",
+      "nameKo": "진실한 별빛 광석",
+      "nameEn": "Veridical Starlit Ore"
+    },
+    {
+      "id": "verisium",
+      "category": "Verisium",
+      "nameKo": "베리시움",
+      "nameEn": "Verisium"
+    },
+    {
+      "id": "voranas-crest-of-the-scythe",
+      "category": "Verisium",
+      "nameKo": "보라나의 낫 문양",
+      "nameEn": "Vorana's Crest of the Scythe"
+    },
+    {
+      "id": "warding-starlit-ore",
+      "category": "Verisium",
+      "nameKo": "수호하는 별빛 광석",
+      "nameEn": "Warding Starlit Ore"
+    },
+    {
+      "id": "waystone-1",
+      "category": "Waystones",
+      "nameKo": "경로석 (1등급)",
+      "nameEn": "Waystone (Tier 1)"
+    },
+    {
+      "id": "waystone-10",
+      "category": "Waystones",
+      "nameKo": "경로석 (10등급)",
+      "nameEn": "Waystone (Tier 10)"
+    },
+    {
+      "id": "waystone-11",
+      "category": "Waystones",
+      "nameKo": "경로석 (11등급)",
+      "nameEn": "Waystone (Tier 11)"
+    },
+    {
+      "id": "waystone-12",
+      "category": "Waystones",
+      "nameKo": "경로석 (12등급)",
+      "nameEn": "Waystone (Tier 12)"
+    },
+    {
+      "id": "waystone-13",
+      "category": "Waystones",
+      "nameKo": "경로석 (13등급)",
+      "nameEn": "Waystone (Tier 13)"
+    },
+    {
+      "id": "waystone-14",
+      "category": "Waystones",
+      "nameKo": "경로석 (14등급)",
+      "nameEn": "Waystone (Tier 14)"
+    },
+    {
+      "id": "waystone-15",
+      "category": "Waystones",
+      "nameKo": "경로석 (15등급)",
+      "nameEn": "Waystone (Tier 15)"
+    },
+    {
+      "id": "waystone-16",
+      "category": "Waystones",
+      "nameKo": "경로석 (16등급)",
+      "nameEn": "Waystone (Tier 16)"
+    },
+    {
+      "id": "waystone-2",
+      "category": "Waystones",
+      "nameKo": "경로석 (2등급)",
+      "nameEn": "Waystone (Tier 2)"
+    },
+    {
+      "id": "waystone-3",
+      "category": "Waystones",
+      "nameKo": "경로석 (3등급)",
+      "nameEn": "Waystone (Tier 3)"
+    },
+    {
+      "id": "waystone-4",
+      "category": "Waystones",
+      "nameKo": "경로석 (4등급)",
+      "nameEn": "Waystone (Tier 4)"
+    },
+    {
+      "id": "waystone-5",
+      "category": "Waystones",
+      "nameKo": "경로석 (5등급)",
+      "nameEn": "Waystone (Tier 5)"
+    },
+    {
+      "id": "waystone-6",
+      "category": "Waystones",
+      "nameKo": "경로석 (6등급)",
+      "nameEn": "Waystone (Tier 6)"
+    },
+    {
+      "id": "waystone-7",
+      "category": "Waystones",
+      "nameKo": "경로석 (7등급)",
+      "nameEn": "Waystone (Tier 7)"
+    },
+    {
+      "id": "waystone-8",
+      "category": "Waystones",
+      "nameKo": "경로석 (8등급)",
+      "nameEn": "Waystone (Tier 8)"
+    },
+    {
+      "id": "waystone-9",
+      "category": "Waystones",
+      "nameKo": "경로석 (9등급)",
+      "nameEn": "Waystone (Tier 9)"
+    }
+  ]
+}

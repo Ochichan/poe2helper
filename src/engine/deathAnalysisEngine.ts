@@ -38,12 +38,10 @@ export interface DeathAnalysisInput {
   logs: DeathLogEntry[];
   defence: DeathDefenceNow | null;
   mapRuns: Array<{ durationSec: number; deaths: number }>;
-  /** Waystone regex option id to Korean label. */
   modLabels: Record<string, string>;
   sheets: CheatSheet[];
 }
 
-/** The waystone modifiers that deal or prolong damage over time. */
 const DOT_MOD_IDS = ['ws-burn', 'ws-recov'] as const;
 const NO_DEFENCE_DETAIL = '빌드 탭에 장비와 패시브를 입력하면 저항 부족분을 계산합니다.';
 const POOL_SENTENCE = '저항이 상한이므로 생명력과 에너지 보호막 총량을 늘려야 합니다.';

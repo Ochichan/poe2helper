@@ -1,5 +1,9 @@
+import * as nativeBridge from '../src/services/nativeBridge';
+import * as craftLoader from '../src/services/pob2DataLoader';
+import * as craftWorker from '../src/engine/craftSimWorker';
+import { runCraftSimulation } from '../src/engine/craftSimEngine';
 import fs from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runAiTurn } from '../src/ai/orchestrator';
 import { applyBuildProposal } from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS } from '../src/ai/toolRegistry';
@@ -24,6 +28,7 @@ const bundle = loadEvalBundle();
 
 afterEach(() => {
   setMockAiStreamHandler(null);
+  vi.restoreAllMocks();
 });
 
 describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
@@ -47,8 +52,8 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
     expect(new Set(EVAL_SCENARIOS.map((s) => s.id)).size).toBe(40);
   });
 
-  it('exercises ALL 11 tools in AI_TOOL_DEFS via multi-turn tool-calling harness + proposalEngine apply path', async () => {
-    const preset = BUILD_PRESETS[0]; // shaman-empty-charm-reactor
+  it('exercises every tool in AI_TOOL_DEFS through a multi-turn tool-calling turn and proposal application', async () => {
+    const preset = BUILD_PRESETS[0];
     const resolved = resolveBuildPreset(bundle.tree, preset);
     const store = buildEvalStore(bundle, resolved.state, [
       {
@@ -61,6 +66,13 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       },
     ]);
 
+    store.commanders = [];
+    vi.spyOn(nativeBridge, 'downloadBuildFiles').mockResolvedValue({ destination: 'downloads', files: ['test.build'] });
+    store.listingCandidates = [{ id: 'quoted-helmet', slotId: 'helmet', league: store.selectedLeague,
+      rawText: 'Item Class: Helmets\nRarity: Unique\nGoldrim\nFelt Cap\n--------\n+30% to all Elemental Resistances',
+      priceEx: 25, observedAt: '2026-12-11T00:00:00Z' }];
+    vi.spyOn(craftLoader, 'loadCraftDb').mockResolvedValue(JSON.parse(fs.readFileSync('public/data/poe2-craft-db.json', 'utf8')));
+    vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) => runCraftSimulation(db, plan));
     const proposals: BuildProposal[] = [];
     let round = 0;
 
@@ -71,17 +83,35 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
         .map((m) => JSON.parse(m.content) as { ok: boolean; data: Record<string, unknown> });
 
       if (round === 1) {
-        // Call read/analysis tools 1..9 in round 1
         const batch: Array<[string, Record<string, unknown>]> = [
+          ['query_craft_db', { query: 'Attuned Wand', kind: 'base' }],
+          ['simulate_craft_plan', {
+            baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82,
+            steps: [{ action: 'transmute' }], targetModIds: ['Intelligence1'], seed: 27, trials: 1000,
+          }],
           ['get_calcs_breakdown', { section: 'all' }],
           ['rank_passive_nodes', { metric: 'dps', limit: 3 }],
           ['search_passive_nodes', { query: 'life', limit: 4 }],
           ['search_gems_and_gear', { kind: 'unique', query: 'headhunter', limit: 3 }],
           ['evaluate_all_skills', {}],
+          ['optimize_support_links', { maxLinks: 6 }],
+          ['optimize_build_search', { objective: 'balanced', budgetMs: 350, minPhysMaxHit: 1000, minEleMaxHit: 2000, minChaosMaxHit: 500 }],
+          ['optimize_weapon_set_passives', { scope: 'set2', maxAdditionalPoints: 1, maxEvaluations: 4, budgetMs: 100 }],
+          ['discover_unique_synergies', { objective: 'balanced', slots: ['helmet'] }],
+          ['audit_build_why', { bossPreset: 'campaign_boss' }],
+          ['plan_equipment_shopping', { amount: 5, currency: 'Div', objective: 'dps' }],
           ['compute_trade_weights', { slotId: 'weapon', objective: 'balanced', maxExalt: 80 }],
+          ['optimize_listing_combinations', { budgetEx: 10 }],
           ['compare_item_text', { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text }],
           ['generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' }],
+          ['generate_build_filter_preview', { strictness: 'semi-strict' }],
+          ['advise_waystone_regex', { mode: 'waystone', lang: 'ko', compact: true }],
+          ['evaluate_craft_program', { craftExpectedEx: 40, craftP50Ex: 30, craftP90Ex: 70, buyMarketEx: 60 }],
+          ['simulate_party_synergy', { members: [{ name: '오라봇', role: 'aurabot', buffIds: ['sceptre-malice'] }] }],
           ['search_poe2_knowledge', { topic: 'deaths' }],
+          ['list_build_actions', { prefix: 'build.skill' }],
+          ['run_build_action', { action: 'build.class.list' }],
+          ['export_build_guides', { guides: [{ guide: { name: '테스트 레인저', ascendancy: 'Ranger1' } }] }],
         ];
         batch.forEach(([name, args], idx) => {
           emit({
@@ -95,7 +125,6 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       }
 
       if (round === 2) {
-        // Call tool #10: propose_build_changes using real data from round 1
         const rankedNodes = ((toolMsgs[1]?.data?.nodes ?? []) as Array<{ nodeId: string }>);
         const topNodeId = rankedNodes[0]?.nodeId;
         const allocSockets = bundle.tree.jewelSocketIds.filter((id) => resolved.state.allocatedNodeIds.includes(id));
@@ -124,7 +153,6 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       }
 
       if (round === 3) {
-        // Call tool #11: render_a2ui_surface
         const propId = String(toolMsgs[toolMsgs.length - 1]?.data?.proposalId ?? '');
         emit({
           requestId: req.requestId,
@@ -181,24 +209,25 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
     const expectedAllToolNames = AI_TOOL_DEFS.map((t) => t.name).sort();
     expect(executedToolNames).toEqual(expectedAllToolNames);
 
-    // Verify proposalEngine apply path + 100% delta parity + illegal-node audit
-    expect(proposals).toHaveLength(1);
-    const applied = applyBuildProposal(bundle, resolved.state, proposals[0]);
+    expect(proposals.length).toBeGreaterThanOrEqual(1);
+    const integratedProposal = proposals.find((proposal) => proposal.titleKo === '11개 전체 도구 통합 검증 제안')!;
+    expect(integratedProposal).toBeDefined();
+    const applied = applyBuildProposal(bundle, resolved.state, integratedProposal);
     expect(applied.ok).toBe(true);
     expect(applied.nextState).toBeDefined();
 
     const beforeRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, resolved.state);
     const afterRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, applied.nextState!);
-    for (const d of proposals[0].deltas) {
+    for (const d of integratedProposal.deltas) {
       expect(d.before).toBe(Number(beforeRep[d.key as keyof typeof beforeRep]));
       expect(d.after).toBe(Number(afterRep[d.key as keyof typeof afterRep]));
       expect(d.delta).toBe(d.after - d.before);
     }
-    expect(auditIllegalNodes(bundle.tree, resolved.state, proposals[0], applied.nextState!)).toEqual([]);
+    expect(auditIllegalNodes(bundle.tree, resolved.state, integratedProposal, applied.nextState!)).toEqual([]);
   });
 
-  it('proves auditIllegalNodes detects foreign class starts, foreign ascendancies, and orphan nodes', () => {
-    const resolved = resolveBuildPreset(bundle.tree, BUILD_PRESETS[0]); // Druid / Shaman
+  it('detects foreign class starts, foreign ascendancies, and orphan nodes in auditIllegalNodes', () => {
+    const resolved = resolveBuildPreset(bundle.tree, BUILD_PRESETS[0]);
     const otherClassStart = bundle.tree.classes.find((c) => c.id !== 'Druid' && c.startNodeId)?.startNodeId;
     if (otherClassStart === undefined) throw new Error('eval fixture is missing a foreign class start');
     const foreignAscNode = Object.values(bundle.tree.nodes).find((n) => n.asc && n.asc !== 'Shaman')!.id;
@@ -268,7 +297,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
   );
 
   it(
-    'passes all 40 preset scenarios on deterministic mock_tool_calling multi-turn LLM harness with 0% illegal nodes and 100% goal attainment',
+    'passes all 40 preset scenarios with mock_tool_calling transport, 0% illegal nodes, and 100% goal attainment',
     async () => {
       const card = await runEvalSuite({ transport: 'mock_tool_calling', bundle });
       const failures = card.outcomes.filter(

@@ -42,10 +42,20 @@ jobs:
       - name: Build frontend bundle
         run: npm run build
 
+      # The embedded Path of Building 2 bundle is committed. This fails when it no longer matches its pin.
+      - name: Verify the embedded PoB2 bundle against PIN.json
+        run: node scripts/vendor-pob2.mjs --verify
+
+      # Rebuilds the bundle from the pinned upstream commit and fails when the committed file differs.
+      - name: Verify the embedded PoB2 bundle against its upstream commit
+        run: node scripts/vendor-pob2.mjs --check-source
+
   build-windows:
     name: Windows x64 installer and portable exe
     needs: verify
     runs-on: windows-latest
+    outputs:
+      windows_signed: ${{ steps.win_sign.outputs.enabled || 'false' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -69,6 +79,28 @@ jobs:
 
       - name: Build Tauri v2 app and NSIS installer
         run: npx tauri build --bundles nsis
+
+      - name: Exercise Windows updater recovery
+        if: github.event_name == 'pull_request'
+        working-directory: src-tauri
+        env:
+          WL_PR_PORTABLE: ${{ github.workspace }}/src-tauri/target/release/poe2helper.exe
+        run: cargo test -p poe2helper --lib updater::tests -- --nocapture
+
+      - name: Exercise Windows planner safeguards
+        if: github.event_name == 'pull_request'
+        working-directory: src-tauri
+        run: cargo test -p poe2helper --lib planner::tests
+
+      # The shipped Windows binary embeds a LuaJIT VM. Boot it and compare its numbers with the golden fixtures.
+      - name: Test the embedded PoB2 engine
+        working-directory: src-tauri
+        run: cargo test -p poe2helper --lib pob2_bridge
+
+      # cargo test uses the dev profile. This runs the same engine under the release profile (opt-level = "s", lto = true, panic = "unwind").
+      - name: Self-test the embedded PoB2 engine in the release profile
+        working-directory: src-tauri
+        run: cargo run --release --example pob2_selftest
 
       - name: Test the wl CLI
         working-directory: src-tauri
@@ -95,6 +127,98 @@ jobs:
           Copy-Item $cli "$out/wl.exe"
           Get-ChildItem $out | Format-Table Name, Length
 
+      - name: Confirm startup of the packaged Windows apps
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        working-directory: src-tauri
+        env:
+          WL_PR_ASSETS: ${{ github.workspace }}/release-assets
+          WL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: cargo test -p poe2helper --lib updater::tests::built_windows_apps_confirm_startup -- --ignored --exact --nocapture
+
+      - name: Check Windows SignPath code signing configuration
+        id: win_sign
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $vals = @(
+            $env:SIGNPATH_API_TOKEN,
+            $env:SIGNPATH_ORGANIZATION_ID,
+            $env:SIGNPATH_PROJECT_SLUG,
+            $env:SIGNPATH_SIGNING_POLICY_SLUG
+          )
+          $present = @($vals | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+          if ($present -eq 0) {
+            Write-Host "SignPath secrets not configured; publishing unsigned Windows binaries."
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          if ($present -lt 4) {
+            Write-Error "SignPath signing is partially configured ($present/4 secrets set). Set all 4 of SIGNPATH_API_TOKEN, SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG."
+            exit 1
+          }
+          "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # Artifact name intentionally does NOT match `wraeclast-ledger-*` so the release job only downloads the final signed bundle.
+      - name: Upload unsigned Windows executables for SignPath
+        id: upload-unsigned-windows
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signpath-unsigned-windows-x64
+          path: release-assets/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows executables with SignPath Foundation
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-windows.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-windows-assets
+
+      - name: Verify signed Windows executables
+        if: steps.win_sign.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $stage = "signed-windows-extracted"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $zips = @(Get-ChildItem "signed-windows-assets" -Filter "*.zip" -Recurse)
+          if ($zips.Count -gt 0) {
+            foreach ($z in $zips) {
+              Expand-Archive -Path $z.FullName -DestinationPath $stage -Force
+            }
+          } else {
+            Get-ChildItem "signed-windows-assets" -Filter "*.exe" -Recurse | Copy-Item -Destination $stage -Force
+          }
+          $expected = @(
+            "Wraeclast-Ledger-windows-x64-portable.exe",
+            "Wraeclast-Ledger-windows-x64-setup.exe",
+            "wl.exe"
+          )
+          foreach ($name in $expected) {
+            $found = @(Get-ChildItem $stage -Filter $name -Recurse)
+            if ($found.Count -ne 1) {
+              throw "Expected 1 signed file named $name in SignPath output, found $($found.Count)"
+            }
+            $sig = Get-AuthenticodeSignature -FilePath $found[0].FullName
+            if ($sig.Status -ne 'Valid') {
+              throw "Invalid Authenticode signature on $($found[0].FullName): $($sig.Status) ($($sig.StatusMessage))"
+            }
+            Copy-Item $found[0].FullName "release-assets/$name" -Force
+          }
+          Get-ChildItem "release-assets" | Format-Table Name, Length
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -107,6 +231,9 @@ jobs:
     name: macOS Apple silicon dmg
     needs: verify
     runs-on: macos-latest
+    outputs:
+      macos_signed: ${{ steps.signing.outputs.signed || 'false' }}
+      macos_notarized: ${{ steps.signing.outputs.notarized || 'false' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -128,12 +255,137 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Tauri v2 app and dmg
+      - name: Configure macOS signing and notarization
+        id: signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "APPLE_CERTIFICATE not configured; building with ad-hoc signature"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+            echo "MACOS_SIGNED=false" >> "$GITHUB_ENV"
+            echo "MACOS_NOTARIZED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          if [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; then
+            echo "::error::APPLE_CERTIFICATE is set, but APPLE_CERTIFICATE_PASSWORD is missing"
+            exit 1
+          fi
+
+          has_api_key=false
+          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY_P8" ]; then
+            has_api_key=true
+          fi
+
+          has_apple_id=false
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            has_apple_id=true
+          fi
+
+          can_notarize=false
+          if [ "$has_api_key" = "true" ] || [ "$has_apple_id" = "true" ]; then
+            can_notarize=true
+          else
+            echo "::warning::APPLE_CERTIFICATE is set, but notarization credentials are missing (APPLE_API_KEY/ISSUER/P8 or APPLE_ID/PASSWORD/TEAM_ID); signing with Developer ID and skipping notarization"
+          fi
+
+          umask 077
+          P12_PATH="$RUNNER_TEMP/certificate.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d '[:space:]' | base64 --decode > "$P12_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$P12_PATH" -k "$KEYCHAIN_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12
+          rm -f "$P12_PATH"
+
+          keychains=("$KEYCHAIN_PATH")
+          while IFS= read -r line; do
+            kc="$(printf '%s' "$line" | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')"
+            [ -n "$kc" ] && keychains+=("$kc")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${keychains[@]}"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          IDENTITY="$APPLE_SIGNING_IDENTITY"
+          if [ -z "$IDENTITY" ]; then
+            identities="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH")"
+            IDENTITY="$(sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' <<< "$identities" | sed -n '1p')"
+          fi
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::No Developer ID Application signing identity found in the imported certificate"
+            exit 1
+          fi
+
+          if [ "$has_api_key" = "true" ]; then
+            KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+            if [[ "$APPLE_API_KEY_P8" == *"BEGIN PRIVATE KEY"* ]]; then
+              printf '%s\n' "$APPLE_API_KEY_P8" > "$KEY_PATH"
+            else
+              printf '%s' "$APPLE_API_KEY_P8" | tr -d '[:space:]' | base64 --decode > "$KEY_PATH"
+            fi
+            chmod 600 "$KEY_PATH"
+            echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          fi
+
+          echo "APPLE_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "MACOS_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          echo "MACOS_SIGNED=true" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "MACOS_NOTARIZED=$can_notarize" >> "$GITHUB_ENV"
+          echo "notarized=$can_notarize" >> "$GITHUB_OUTPUT"
+
+      - name: Build Tauri v2 app and dmg (signed)
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ "${MACOS_NOTARIZED:-false}" != "true" ]; then
+            unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          else
+            for var in APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              if [ -z "${!var:-}" ]; then
+                unset "$var"
+              fi
+            done
+          fi
+          cfg="$(node -e 'console.log(JSON.stringify({bundle:{macOS:{signingIdentity:process.env.APPLE_SIGNING_IDENTITY,hardenedRuntime:true}}}))')"
+          npx tauri build --bundles dmg --config "$cfg"
+
+      - name: Build Tauri v2 app and dmg (ad-hoc)
+        if: steps.signing.outputs.signed != 'true'
         run: npx tauri build --bundles dmg
 
       - name: Test the macOS Client.txt detection
         working-directory: src-tauri
         run: cargo test -p poe2helper --lib
+
+      # cargo test uses the dev profile. This runs the embedded PoB2 engine under the release profile (opt-level = "s", lto = true, panic = "unwind").
+      - name: Self-test the embedded PoB2 engine in the release profile
+        working-directory: src-tauri
+        run: cargo run --release --example pob2_selftest
 
       - name: Test the wl CLI
         working-directory: src-tauri
@@ -143,8 +395,47 @@ jobs:
         working-directory: src-tauri
         run: cargo build --release -p wraeclast-ctl --bin wl
 
+      - name: Sign, notarize, and staple DMG and wl CLI
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(src-tauri/target/release/bundle/dmg/*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "Expected exactly one dmg, found ${#dmgs[@]}"
+            exit 1
+          fi
+
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "${dmgs[0]}"
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" src-tauri/target/release/wl
+          codesign --verify --strict src-tauri/target/release/wl
+
+          if [ "${MACOS_NOTARIZED:-false}" = "true" ]; then
+            if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+              notary_args=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+            else
+              notary_args=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+            fi
+
+            xcrun notarytool submit "${dmgs[0]}" "${notary_args[@]}" --wait
+            xcrun stapler staple "${dmgs[0]}"
+            xcrun stapler validate "${dmgs[0]}"
+
+            ditto -c -k src-tauri/target/release/wl "$RUNNER_TEMP/wl-macos-arm64.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/wl-macos-arm64.zip" "${notary_args[@]}" --wait
+            rm -f "$RUNNER_TEMP/wl-macos-arm64.zip"
+          fi
+
       # Fixed file names keep the releases/latest/download/<name> links valid across versions.
       - name: Collect downloads
+        shell: bash
         run: |
           set -euo pipefail
           out="release-assets"
@@ -158,6 +449,14 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmgs[0]}"
           app="$mount/Wraeclast Ledger.app"
           codesign --verify --deep --strict "$app"
+          if [ "${MACOS_SIGNED:-false}" = "true" ]; then
+            sig_info="$(codesign -dvvv "$app" 2>&1)"
+            grep -q "Authority=Developer ID Application:" <<< "$sig_info"
+          fi
+          if [ "${MACOS_NOTARIZED:-false}" = "true" ]; then
+            xcrun stapler validate "$app"
+            spctl -a -t exec -vv "$app"
+          fi
           archs="$(lipo -archs "$app/Contents/MacOS/poe2helper")"
           hdiutil detach "$mount" || hdiutil detach -force "$mount"
           if [ "$archs" != "arm64" ]; then echo "Expected an arm64 app, got $archs"; exit 1; fi
@@ -173,6 +472,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Clean up macOS signing keychain
+        if: always()
+        run: |
+          if [ -n "${MACOS_SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$MACOS_SIGNING_KEYCHAIN" || true
+          fi
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/wl-macos-arm64.zip"
+
   release:
     name: Publish GitHub Release
     needs: [build-windows, build-macos]
@@ -180,6 +487,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -191,26 +500,112 @@ jobs:
           merge-multiple: true
           path: release-assets
 
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            sha256sum * | sort -k2 > SHA256SUMS.txt
+          )
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Generate latest-release.json manifest
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime, json, os, re
+          tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith(("v", "V")) else tag
+          dir_path = "release-assets"
+          assets = {}
+          with open(os.path.join(dir_path, "SHA256SUMS.txt"), "r", encoding="utf-8") as f:
+              for line in f:
+                  m = re.match(r"^([0-9a-fA-F]{64})\s+\*?(.+)$", line.strip())
+                  if not m:
+                      continue
+                  digest, filename = m.group(1).lower(), m.group(2)
+                  if filename in ("SHA256SUMS.txt", "latest-release.json"):
+                      continue
+                  size = os.path.getsize(os.path.join(dir_path, filename))
+                  assets[filename] = {
+                      "sha256": digest,
+                      "size": size,
+                      "url": f"https://github.com/Ochichan/poe2helper/releases/download/{tag}/{filename}",
+                  }
+          manifest = {
+              "version": version,
+              "tag": tag,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "notesUrl": f"https://github.com/Ochichan/poe2helper/releases/tag/{tag}",
+              "assets": assets,
+          }
+          with open(os.path.join(dir_path, "latest-release.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+          cat release-assets/latest-release.json
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/*.exe
+            release-assets/*.dmg
+            release-assets/wl-macos-arm64
+
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          WINDOWS_SIGNED: ${{ needs.build-windows.outputs.windows_signed }}
+          MACOS_SIGNED: ${{ needs.build-macos.outputs.macos_signed }}
+          MACOS_NOTARIZED: ${{ needs.build-macos.outputs.macos_notarized }}
         run: |
+          if [ "${WINDOWS_SIGNED:-false}" = "true" ]; then
+            windows_note="Windows 실행 파일은 **SignPath.io / SignPath Foundation** 오픈소스 코드 서명이 적용되어 SmartScreen 경고 없이 바로 실행됩니다."
+          else
+            windows_note='Windows 실행 파일은 코드 서명이 없어 "Windows의 PC 보호" 창이 뜰 수 있습니다(**추가 정보 → 실행**). 아래 해시 및 VirusTotal 링크로 파일을 검증할 수 있습니다.'
+          fi
+
+          if [ "${MACOS_NOTARIZED:-false}" = "true" ]; then
+            macos_note="macOS 앱은 Apple Developer ID 서명 및 공증(Notarization)이 완료되어 별도 보안 해제 없이 바로 실행됩니다."
+          elif [ "${MACOS_SIGNED:-false}" = "true" ]; then
+            macos_note="macOS 앱은 Apple Developer ID로 서명되었으나 공증(Notarization)은 생략되었습니다. 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누르세요."
+          else
+            macos_note="macOS 앱은 Apple 공증을 받지 않았습니다. 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누르세요."
+          fi
+
+          checksum_rows=""
+          while read -r hash file; do
+            [ -z "$hash" ] && continue
+            checksum_rows+=$'\n'"| \`${file}\` | \`${hash}\` | [VirusTotal 조회](https://www.virustotal.com/gui/file/${hash}) |"
+          done < release-assets/SHA256SUMS.txt
+
           cat > notes.md <<NOTES
           ## 레이클라스트 수첩 (Wraeclast Ledger) ${TAG}
 
           **패스 오브 엑자일 2 (1.0 레이클라스트의 정복자들)** 한국어 올인원 동반자 데스크톱 앱입니다.
+          모든 배포 바이너리는 개인 PC가 아닌 **GitHub Actions 공개 워크플로우**가 공개 소스코드에서 직접 빌드했습니다.
 
           ### 다운로드
           - **포터블 (\`Wraeclast-Ledger-windows-x64-portable.exe\`)**: 받아서 바로 실행합니다. 설치와 관리자 권한이 필요 없습니다.
           - **설치형 (\`Wraeclast-Ledger-windows-x64-setup.exe\`)**: 현재 사용자 계정에 설치하고 시작 메뉴에 등록합니다. WebView2 런타임이 없으면 함께 설치합니다.
-
           - **macOS (\`Wraeclast-Ledger-macos-arm64.dmg\`)**: Apple silicon Mac용입니다. 열어서 앱을 응용 프로그램 폴더로 옮깁니다.
-          - **AI 에이전트용 CLI (\`wl.exe\`, \`wl-macos-arm64\`)**: 실행 중인 앱을 터미널 명령으로 조작합니다. \`wl commands\`로 명령 목록을 봅니다.
+          - **AI 에이전트용 CLI (\`wl.exe\`, \`wl-macos-arm64\`)**: 개발자/파워유저용(앱 내 **연동 → AI 에이전트 CLI 제어**에서 옵트인으로 활성화).
 
-          Windows 실행 파일은 Windows 10/11 x64용이고, 포터블 실행 파일은 Windows에 기본 포함된 WebView2 런타임을 사용합니다.
-          서명되지 않은 실행 파일이라 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
-          macOS 앱은 Apple 공증을 받지 않았습니다. 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누르세요.
+          ### 보안 · 무결성 검증 (SHA-256)
+          ${windows_note}
+          ${macos_note}
+
+          | 파일 | SHA-256 | 검사 |
+          |---|---|---|${checksum_rows}
+
+          - GGG 약관 3.30.0 준수: 백그라운드 클립보드 감시, 화면 캡처/OCR, 메모리 읽기, 매크로 입력 전송 없음.
+          - 인게임 가격 오버레이(Exiled Exchange 2 / Sidekick) 대체 앱이 아니며, 한글 PoB2 빌드 계산 · 한글 정규식 · 구역별 치트시트 · AI 빌드 코치에 특화되어 있습니다.
 
           > This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
           NOTES

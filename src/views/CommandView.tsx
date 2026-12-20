@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { openAllowedExternalUrl } from '../services/aiBridge';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -9,15 +10,26 @@ import {
   ExternalLink,
   FastForward,
   Play,
-  RefreshCw,
+  Plus,
+  ShoppingBag,
   SlidersHorizontal,
+  Trash2,
 } from 'lucide-react';
 import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
-import { DISPATCH_PRESETS } from '../data/conquestData';
+import { EconomySnapshotPanel } from '../components/EconomySnapshotPanel';
+import { NumericInput } from '../components/NumericInput';
+import { StashDiffPanel } from '../components/StashDiffPanel';
+import { CONQUEST_RELEASE_FACTS, DISPATCH_PRESETS } from '../data/conquestData';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
+import {
+  exportTradeLedgerCsv,
+  formatTradeLedgerSummaryText,
+  summarizeTradeLedger,
+  whisperCurrencyLabelKo,
+} from '../engine/tradeLedgerEngine';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
-import type { CommanderSlot } from '../types/poe2';
+import type { CommanderSlot, TradeWhisperCurrency } from '../types/poe2';
 
 interface CommandViewProps {
   store: AppStore;
@@ -28,6 +40,14 @@ const FACTION_LABEL = {
   ezomyte: '에조미어',
   maraketh: '마라케스',
 } as const;
+
+function parseNonNegativeNumericText(raw: string): number | null {
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (cleaned === '') return 0;
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed;
+}
 
 function CommanderTimer({ commander }: { commander: CommanderSlot }) {
   const progressPct = useCommanderProgressPct(commander);
@@ -78,8 +98,39 @@ export function CommandView({ store }: CommandViewProps) {
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [claimGold, setClaimGold] = useState<string>('21500');
   const [claimEx, setClaimEx] = useState<string>('36');
-  const [claimNote, setClaimNote] = useState<string>('진홍빛 철 1 · 화폐 꾸러미');
+  const [claimNote, setClaimNote] = useState<string>('');
   const [tradeEditorOpen, setTradeEditorOpen] = useState<boolean>(false);
+  const [manualDirection, setManualDirection] = useState<'incoming' | 'outgoing'>('incoming');
+  const [manualItemName, setManualItemName] = useState<string>('');
+  const [manualPriceAmount, setManualPriceAmount] = useState<string>('');
+  const [manualPriceCurrency, setManualPriceCurrency] = useState<TradeWhisperCurrency>('exalted');
+  const [confirmClearLedger, setConfirmClearLedger] = useState<boolean>(false);
+  const [showAllDispatchLedger, setShowAllDispatchLedger] = useState<boolean>(false);
+
+  const hasConfirmedTradeLedger = useMemo(
+    () => store.tradeLedger.some((entry) => entry.status === 'confirmed'),
+    [store.tradeLedger],
+  );
+  const [ledgerNowMs, setLedgerNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!hasConfirmedTradeLedger) return;
+    setLedgerNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setLedgerNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [hasConfirmedTradeLedger]);
+
+  const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null;
+  const tradeLedgerSummary = useMemo(
+    () =>
+      summarizeTradeLedger(store.tradeLedger, {
+        sessionStartedAtMs: store.tradeSessionStartedAt,
+        nowMs: Math.max(ledgerNowMs, Date.now()),
+        divineExRate: divineRate,
+      }),
+    [store.tradeLedger, store.tradeSessionStartedAt, divineRate, ledgerNowMs],
+  );
 
   const activeTradePreset = useMemo(
     () =>
@@ -92,23 +143,46 @@ export function CommandView({ store }: CommandViewProps) {
     return store.watchlist.filter((w) => w.presetId === store.selectedTradePresetId);
   }, [store.watchlist, store.selectedTradePresetId]);
 
-  const tradeUrl = useMemo(() => buildOfficialTradeUrl(activeTradePreset, true), [activeTradePreset]);
+  const tradeUrl = useMemo(() => buildOfficialTradeUrl({ ...activeTradePreset, league: store.selectedLeague }, true), [activeTradePreset, store.selectedLeague]);
 
   const openClaimForm = (id: string, defaultEx: number, defaultCost: number) => {
     setClaimingId(id);
-    setClaimGold(String(Math.round(defaultCost * 1.45)));
-    setClaimEx(String(defaultEx));
-    setClaimNote('진홍빛 철 1 · 화폐 꾸러미');
+    setClaimGold(defaultCost > 0 ? String(Math.round(defaultCost * 1.45)) : '');
+    setClaimEx(defaultEx > 0 ? String(defaultEx) : '');
+    setClaimNote('');
   };
 
+  const parsedClaimGold = parseNonNegativeNumericText(claimGold);
+  const parsedClaimEx = parseNonNegativeNumericText(claimEx);
+  const claimInputInvalid = parsedClaimGold === null || parsedClaimEx === null;
+
   const handleConfirmClaim = (id: string) => {
-    store.claimCommander(id, Number(claimGold) || 0, Number(claimEx) || 0, claimNote);
+    const gold = parseNonNegativeNumericText(claimGold);
+    const ex = parseNonNegativeNumericText(claimEx);
+    if (gold === null || ex === null) {
+      store.pushToast(
+        'crimson',
+        '보상 수치 확인 필요',
+        '회수 골드와 환산 엑잘은 0 이상의 숫자(쉼표 허용)로 입력해 주세요.',
+      );
+      return;
+    }
+    store.claimCommander(
+      id,
+      Math.round(gold),
+      ex,
+      claimNote.trim() || '파견 전리품 수령',
+    );
     setClaimingId(null);
   };
 
   const handleCopyTradeUrl = async () => {
-    await writeClipboard(tradeUrl);
-    store.pushToast('jade', '거래소 검색 링크 복사 완료', '카카오 공식 거래소 주소창에 붙여넣어 즉시 구매하세요.');
+    const ok = await writeClipboard(tradeUrl);
+    store.pushToast(
+      ok ? 'jade' : 'crimson',
+      ok ? '거래소 검색 링크 복사 완료' : '링크를 복사하지 못했습니다.',
+      `${activeTradePreset.nameKo.split('(')[0].trim()} · ${store.selectedLeague}`,
+    );
   };
 
   const updateTermWeight = (termId: string, weight: number) => {
@@ -120,7 +194,6 @@ export function CommandView({ store }: CommandViewProps) {
 
   return (
     <div className="view-container">
-      {/* Unified Header with Single Solid Gold Primary CTA */}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
@@ -144,11 +217,13 @@ export function CommandView({ store }: CommandViewProps) {
                 <span>
                   화폐 환산 <strong className="num">{store.goldStats.totalEx} 엑잘</strong>
                 </span>
+                <span className="inline-dot" />
+                <span>{store.isDesktop ? '수동 타이머 · 은신처 복귀 시 완료 알림' : '수동 파견 타이머 · 보상 기록'}</span>
               </>
             ) : (
               <>
                 <span>
-                  호출 여유 <strong className="num jade">{store.rateLimit.remaining}/{store.rateLimit.limit}</strong>
+                  <strong className="jade">{store.selectedLeague}</strong>
                 </span>
                 <span className="inline-dot" />
                 <span>액트 4 앙쥬 상인 보관함 즉시 구매</span>
@@ -165,6 +240,16 @@ export function CommandView({ store }: CommandViewProps) {
                 className="btn btn-primary"
                 onClick={() => {
                   const ready = store.commanders.filter((c) => c.status === 'ready_to_claim');
+                  const needsManualInput = ready.find((c) => c.goldCost <= 0 && c.estimatedReturnEx <= 0);
+                  if (needsManualInput) {
+                    openClaimForm(needsManualInput.id, needsManualInput.estimatedReturnEx, needsManualInput.goldCost);
+                    store.pushToast(
+                      'gold',
+                      '실제 보상 수량을 입력해 주세요',
+                      `${needsManualInput.name} 파견의 예상 수익이 0으로 설정되어 있어 직접 입력 후 기록할 수 있습니다.`,
+                    );
+                    return;
+                  }
                   ready.forEach((c) =>
                     store.claimCommander(c.id, Math.round(c.goldCost * 1.45), c.estimatedReturnEx, '일괄 수령 전리품'),
                   );
@@ -177,20 +262,21 @@ export function CommandView({ store }: CommandViewProps) {
               <button
                 type="button"
                 className="btn btn-primary"
+                disabled={!store.commanders.some((c) => c.status === 'idle')}
                 onClick={() => {
                   const idle = store.commanders.find((c) => c.status === 'idle');
-                  if (idle) store.dispatchCommander(idle.id, DISPATCH_PRESETS[0].id);
+                  if (idle) store.dispatchCommander(idle.id, selectedPresets[idle.id] ?? DISPATCH_PRESETS[0].id);
                 }}
               >
                 <Play size={14} />
-                대기 지휘관 파견
+                {store.commanders.some((c) => c.status === 'idle') ? '대기 지휘관 파견' : '모든 지휘관 파견 중'}
               </button>
             )
           ) : (
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => window.open(tradeUrl, '_blank', 'noopener,noreferrer')}
+              onClick={() => void openAllowedExternalUrl(tradeUrl)}
             >
               <ExternalLink size={14} />
               공식 거래소 열기
@@ -199,7 +285,6 @@ export function CommandView({ store }: CommandViewProps) {
         </div>
       </div>
 
-      {/* Left-Aligned Sub-Navigation Bar */}
       <nav className="page-tabbar" aria-label="지휘관 및 비동기 거래 전환">
         <div className="underline-tabs" role="tablist">
           <button
@@ -225,7 +310,6 @@ export function CommandView({ store }: CommandViewProps) {
 
       {store.commandSubTab === 'dispatch' ? (
         <>
-          {/* 3 Commander Cards */}
           <section className="commander-grid" aria-label="지휘관 3슬롯 파견 현황">
             {store.commanders.map((cmd) => {
               const cardClass =
@@ -281,19 +365,28 @@ export function CommandView({ store }: CommandViewProps) {
                       <div className="calc-grid">
                         <input
                           className="input num"
+                          inputMode="numeric"
                           value={claimGold}
                           onChange={(e) => setClaimGold(e.target.value)}
-                          placeholder="회수 골드"
+                          placeholder="회수 골드 (예: 21,500)"
                           aria-label="회수 골드"
+                          aria-invalid={parsedClaimGold === null}
                         />
                         <input
                           className="input num"
+                          inputMode="decimal"
                           value={claimEx}
                           onChange={(e) => setClaimEx(e.target.value)}
-                          placeholder="환산 엑잘"
+                          placeholder="환산 엑잘 (예: 36)"
                           aria-label="환산 엑잘"
+                          aria-invalid={parsedClaimEx === null}
                         />
                       </div>
+                      {claimInputInvalid && (
+                        <span style={{ fontSize: 11.5, color: '#f39595' }}>
+                          0 이상의 숫자만 입력해 주세요 (쉼표는 자동 제거됩니다).
+                        </span>
+                      )}
                       <input
                         className="input"
                         value={claimNote}
@@ -306,6 +399,7 @@ export function CommandView({ store }: CommandViewProps) {
                           type="button"
                           className="btn btn-jade-outline btn-sm"
                           style={{ flex: 1 }}
+                          disabled={claimInputInvalid}
                           onClick={() => handleConfirmClaim(cmd.id)}
                         >
                           기록 확정
@@ -363,7 +457,6 @@ export function CommandView({ store }: CommandViewProps) {
             })}
           </section>
 
-          {/* Content-Hugging Ledger & Counter Matrix Panel */}
           <section className="panel">
             <div className="panel-header" style={{ paddingTop: 0, paddingBottom: 0 }}>
               <div className="underline-tabs" role="tablist" aria-label="하단 기록 보기 전환">
@@ -383,13 +476,13 @@ export function CommandView({ store }: CommandViewProps) {
                   className={`underline-tab ${bottomTab === 'counters' ? 'active' : ''}`}
                   onClick={() => setBottomTab('counters')}
                 >
-                  병종 상성 치트시트
+                  확인된 1.0 정보
                 </button>
               </div>
               <span className="panel-hint">
                 {bottomTab === 'ledger'
-                  ? '3대 진영 중도 변경 시 현재 성채 진행도 초기화 주의'
-                  : '요새 공성 그리드 배치 기준'}
+                  ? '수동으로 기록한 실제 결과만 집계합니다.'
+                  : `${CONQUEST_RELEASE_FACTS.clientVersion} 클라이언트 · 공식 패치 노트`}
               </span>
             </div>
 
@@ -407,69 +500,95 @@ export function CommandView({ store }: CommandViewProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {store.ledger.slice(0, 7).map((row) => {
-                      const net = row.goldReturned - row.goldSpent;
-                      return (
-                        <tr key={row.id}>
-                          <td className="num nowrap">{row.timestamp}</td>
-                          <td className="cell-strong nowrap">{row.commanderName}</td>
-                          <td className="nowrap">
-                            <span className="num" style={{ color: '#e8dfd0', marginRight: 8, fontWeight: 600 }}>
-                              {row.waystoneTier}티어
-                            </span>
-                            {row.troopSetup}
-                          </td>
-                          <td>{row.notableDrop}</td>
-                          <td
-                            className="right num nowrap"
-                            style={{ color: net >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
-                          >
-                            {net >= 0 ? '+' : ''}
-                            {net.toLocaleString()}
-                          </td>
-                          <td className="right num cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="table-x-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>적군 병종</th>
-                      <th>추천 카운터</th>
-                      <th>배치 요령</th>
-                      <th className="right">승률 보정</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {store.troopCounters.map((rule) => (
-                      <tr key={rule.id}>
-                        <td className="cell-strong nowrap">{rule.enemyKo}</td>
-                        <td className="nowrap" style={{ color: 'var(--jade)', fontWeight: 600 }}>
-                          {rule.counterUnitKo}
-                        </td>
-                        <td>{rule.bonusTipKo}</td>
-                        <td className="right num nowrap" style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>
-                          {rule.winRateBoost}
+                    {store.ledger.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-muted)' }}>
+                          아직 기록된 파견 수익이 없습니다. 위 슬롯에서 파견 타이머를 시작하고 보상을 수령하면 이곳에 누적됩니다.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      (showAllDispatchLedger ? store.ledger : store.ledger.slice(0, 7)).map((row, idx) => {
+                        const net = row.goldReturned - row.goldSpent;
+                        return (
+                          <tr key={`${row.id}-${idx}`}>
+                            <td className="num nowrap">{row.timestamp}</td>
+                            <td className="cell-strong nowrap">{row.commanderName}</td>
+                            <td className="nowrap">
+                              <span className="num" style={{ color: '#e8dfd0', marginRight: 8, fontWeight: 600 }}>
+                                {row.waystoneTier}티어
+                              </span>
+                              {row.troopSetup}
+                            </td>
+                            <td>{row.notableDrop}</td>
+                            <td
+                              className="right num nowrap"
+                              style={{ color: net >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
+                            >
+                              {net >= 0 ? '+' : ''}
+                              {net.toLocaleString()}
+                            </td>
+                            <td className="right num cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
+                {store.ledger.length > 7 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'center',
+                      padding: '8px 12px',
+                      borderTop: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setShowAllDispatchLedger((v) => !v)}
+                    >
+                      {showAllDispatchLedger
+                        ? '최근 7건만 보기'
+                        : `전체 보기 (${store.ledger.length}건)`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="panel-body">
+                <p>{CONQUEST_RELEASE_FACTS.verifiedMechanics[0]}</p>
+                <ul>
+                  {CONQUEST_RELEASE_FACTS.verifiedMechanics.slice(1).map(fact => <li key={fact}>{fact}</li>)}
+                </ul>
+                <p className="panel-hint">
+                  진영 ·{' '}
+                  {CONQUEST_RELEASE_FACTS.factions
+                    .map((faction) => FACTION_LABEL[faction.id as keyof typeof FACTION_LABEL] ?? faction.nameEn)
+                    .join(' · ')}
+                </p>
+                <p className="panel-hint">캠페인 접점 · {CONQUEST_RELEASE_FACTS.campaignSites.map(([name, level]) => `${name} (${level})`).join(' · ')}</p>
+                <p className="panel-hint">{CONQUEST_RELEASE_FACTS.unknowns}</p>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => void openAllowedExternalUrl(CONQUEST_RELEASE_FACTS.sourceUrl)}
+                >
+                  GGG 1.0 패치 노트 ↗
+                </button>
               </div>
             )}
             <div className="panel-footer">
-              <span>은신처 복귀 로그 감지 시 완료된 지휘관 알림이 자동 울립니다.</span>
+              <span>
+                {store.isDesktop
+                  ? '은신처 복귀 로그 감지 시 완료된 지휘관 알림이 자동 울립니다.'
+                  : '수동 타이머로 완료 시각을 추적합니다 (데스크톱 앱에서는 은신처 복귀 자동 알림 지원).'}
+              </span>
               <span className="num">최근 기록 {store.ledger.length}건 · 순골드 {store.goldStats.netGold >= 0 ? '+' : ''}{store.goldStats.netGold.toLocaleString()}</span>
             </div>
           </section>
         </>
       ) : (
-        /* Sub-tab 2: Async Merchant Tab Filter & Gold Impact */
         <>
           <div className="preset-pill-row">
             <div className="act-pills" role="tablist" aria-label="거래 검색 프리셋 필터">
@@ -504,14 +623,25 @@ export function CommandView({ store }: CommandViewProps) {
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                onClick={() => void store.syncTradePresetNow(activeTradePreset)}
+                onClick={() => store.setActiveView('shop')}
               >
-                <RefreshCw size={13} />
-                안전 스캔
+                <ShoppingBag size={13} />
+                장비 쇼핑
               </button>
-              <button type="button" className="btn btn-sm" onClick={() => void handleCopyTradeUrl()}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                title={
+                  store.selectedTradePresetId === 'all'
+                    ? `현재 기본 프리셋(${activeTradePreset.nameKo}) 검색 링크를 복사합니다`
+                    : `${activeTradePreset.nameKo} 검색 링크를 복사합니다`
+                }
+                onClick={() => void handleCopyTradeUrl()}
+              >
                 <Copy size={13} />
-                검색 링크 복사
+                {store.selectedTradePresetId === 'all'
+                  ? `${activeTradePreset.nameKo.split('(')[0].trim()} 링크 복사`
+                  : '검색 링크 복사'}
               </button>
               <button
                 type="button"
@@ -528,32 +658,48 @@ export function CommandView({ store }: CommandViewProps) {
           {tradeEditorOpen && (
             <section className="panel panel-body trade-drawer-grid" aria-label="스탯 가중치 편집기">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <strong style={{ fontSize: 13.5 }}>{activeTradePreset.nameKo} 조건</strong>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13.5 }}>{activeTradePreset.nameKo} 조건</strong>
+                  {store.selectedTradePresetId === 'all' && store.tradePresets.length > 1 && (
+                    <select
+                      className="select"
+                      aria-label="편집할 프리셋 선택"
+                      value={activeTradePreset.id}
+                      onChange={(e) => store.setSelectedTradePresetId(e.target.value)}
+                    >
+                      {store.tradePresets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nameKo}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <div className="trade-inputs-row">
                   <label className="calc-field">
                     최대 화폐 (엑잘)
-                    <input
-                      type="number"
+                    <NumericInput
+                      min={0}
                       className="input num"
                       value={activeTradePreset.maxExaltPrice}
-                      onChange={(e) =>
+                      onChangeValue={(next) =>
                         store.updateTradePreset({
                           ...activeTradePreset,
-                          maxExaltPrice: Number(e.target.value) || 0,
+                          maxExaltPrice: next,
                         })
                       }
                     />
                   </label>
                   <label className="calc-field">
                     최소 가중 합계
-                    <input
-                      type="number"
+                    <NumericInput
+                      min={0}
                       className="input num"
                       value={activeTradePreset.minWeightedSum}
-                      onChange={(e) =>
+                      onChangeValue={(next) =>
                         store.updateTradePreset({
                           ...activeTradePreset,
-                          minWeightedSum: Number(e.target.value) || 0,
+                          minWeightedSum: next,
                         })
                       }
                     />
@@ -568,14 +714,12 @@ export function CommandView({ store }: CommandViewProps) {
                 {activeTradePreset.terms.map((term) => (
                   <div key={term.id} className="weight-row">
                     <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>{term.labelKo}</span>
-                    <input
-                      type="number"
-                      step="0.5"
+                    <NumericInput
                       className="input num"
                       style={{ padding: '5px 8px' }}
                       value={term.weight}
                       aria-label={`${term.labelKo} 가중치`}
-                      onChange={(e) => updateTermWeight(term.id, Number(e.target.value) || 0)}
+                      onChangeValue={(next) => updateTermWeight(term.id, next)}
                     />
                     <span className="num" style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'right' }}>
                       {term.minValue !== undefined ? `≥ ${term.minValue}` : '자유'}
@@ -586,12 +730,13 @@ export function CommandView({ store }: CommandViewProps) {
             </section>
           )}
 
-          <section className="panel" aria-label="포착된 저평가 비동기 매물">
+          <section className="panel" aria-label="비동기 거래 예시">
             <div className="panel-header">
-              <h2 className="panel-title">포착된 저평가 매물 ({visibleWatchlist.length}건)</h2>
+              <h2 className="panel-title">거래 예시 ({visibleWatchlist.length}건)</h2>
               <span className="panel-hint">판매 등록 직후 회수 쿨타임 주의 · 구매자 골드 수수료 부담</span>
             </div>
 
+            <div className="table-x-scroll">
             <table className="data-table">
               <thead>
                 <tr>
@@ -604,25 +749,32 @@ export function CommandView({ store }: CommandViewProps) {
                 </tr>
               </thead>
               <tbody>
-                {visibleWatchlist.map((item) => {
-                  const goldImpact = evaluateGoldImpact(
-                    item.goldFee,
-                    store.fortressGoldReserve,
-                    store.goldStats.activeHourlyUpkeep,
-                  );
-                  return (
-                    <tr key={item.id}>
-                      <td>
-                        <div className="cell-strong">
-                          {item.itemName}{' '}
-                          <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
-                            · {item.baseType} ({item.ilvl}레벨)
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                          {item.highlights.join(' · ')}
-                        </div>
-                      </td>
+                {visibleWatchlist.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-muted)' }}>
+                      표시할 매물이 없습니다. 위 프리셋을 고른 뒤 <strong>[공식 거래소 열기]</strong>로 바로 검색하거나, 상단 <strong>[설정 &gt; 체험 데이터]</strong>에서 예시 데이터를 확인할 수 있습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleWatchlist.map((item) => {
+                    const goldImpact = evaluateGoldImpact(
+                      item.goldFee,
+                      store.fortressGoldReserve,
+                      store.goldStats.activeHourlyUpkeep,
+                    );
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <div className="cell-strong">
+                            {item.itemName}{' '}
+                            <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
+                              · {item.baseType} ({item.ilvl}레벨)
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                            {item.highlights.join(' · ')}
+                          </div>
+                        </td>
                       <td className="right num cell-strong nowrap" style={{ color: 'var(--gold-bright)' }}>
                         {item.weightedScore}
                       </td>
@@ -656,21 +808,290 @@ export function CommandView({ store }: CommandViewProps) {
                         <button
                           type="button"
                           className="btn btn-sm"
-                          onClick={() => window.open(item.tradeUrl, '_blank', 'noopener,noreferrer')}
+                          onClick={() => void openAllowedExternalUrl(item.tradeUrl)}
                         >
-                          즉시 구매
+                          공홈 검색
                         </button>
                       </td>
-                    </tr>
-                  );
-                })}
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
+            </div>
             <div className="panel-footer">
-              <span>상인 보관함(앙쥬) 즉시 구매 기준 · 호출 규칙 {store.rateLimit.ruleLabel}</span>
-              <span className="num">마지막 점검 {store.rateLimit.lastCheckedAt ?? '-'}</span>
+              <span>개별 매물과 판매 상태는 공식 거래소에서 확인하세요.</span>
+              <span>체험 매물은 예시입니다.</span>
             </div>
           </section>
+
+          <section className="panel" aria-label="귓속말 거래 수익 장부">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <h2 className="panel-title">거래 귓속말 수익 장부</h2>
+                <span className="panel-hint">
+                  {store.isDesktop
+                    ? '게임 자동 연동 시 거래 귓속말이 자동 기록됩니다 · 수동 입력 가능'
+                    : '수동으로 거래 내역을 기록할 수 있습니다 · 데스크톱 앱에서는 귓속말 자동 기록 지원'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={store.tradeLedger.length === 0}
+                  title={
+                    store.tradeLedger.length === 0
+                      ? '기록된 거래 내역이 없어 요약 복사할 수 없습니다'
+                      : '거래 장부 요약을 클립보드에 복사합니다'
+                  }
+                  onClick={async () => {
+                    const ok = await writeClipboard(formatTradeLedgerSummaryText(tradeLedgerSummary));
+                    store.pushToast(
+                      ok ? 'jade' : 'crimson',
+                      ok ? '거래 장부 요약 복사 완료' : '거래 장부 요약 복사 실패',
+                      ok ? `${tradeLedgerSummary.netProfitEx} 엑잘` : '클립보드 권한을 확인해 주세요.',
+                    );
+                  }}
+                >
+                  <Copy size={12} /> 요약 복사
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={store.tradeLedger.length === 0}
+                  title={
+                    store.tradeLedger.length === 0
+                      ? '기록된 거래 내역이 없어 CSV 복사할 수 없습니다'
+                      : '거래 장부 전체를 CSV 형식으로 복사합니다'
+                  }
+                  onClick={async () => {
+                    const ok = await writeClipboard(exportTradeLedgerCsv(store.tradeLedger));
+                    store.pushToast(
+                      ok ? 'jade' : 'crimson',
+                      ok ? 'CSV 복사 완료' : 'CSV 복사 실패',
+                      ok ? `${store.tradeLedger.length}건` : '클립보드 권한을 확인해 주세요.',
+                    );
+                  }}
+                >
+                  <Copy size={12} /> CSV 복사
+                </button>
+                {store.tradeLedger.length > 0 && (
+                  confirmClearLedger ? (
+                    <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => {
+                          store.clearTradeLedger();
+                          setConfirmClearLedger(false);
+                        }}
+                      >
+                        정말 비우기
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setConfirmClearLedger(false)}
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setConfirmClearLedger(true)}
+                    >
+                      초기화
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div className="metric-strip" style={{ borderRadius: 0, borderLeft: 'none', borderRight: 'none' }}>
+              <div className="metric-cell">
+                <span className="kpi-label">세션 순수익</span>
+                <span className={`kpi-value num ${tradeLedgerSummary.netProfitEx >= 0 ? 'jade' : 'crimson'}`}>
+                  {tradeLedgerSummary.netProfitEx >= 0 ? '+' : ''}
+                  {tradeLedgerSummary.netProfitEx.toLocaleString()} 엑잘
+                </span>
+                <span className="kpi-meta">
+                  {tradeLedgerSummary.netProfitDiv !== null ? `${tradeLedgerSummary.netProfitDiv} 디바인` : '디바인 환율 미연동'}
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">시간당 순수익</span>
+                <span className={`kpi-value num ${tradeLedgerSummary.exPerHour < 0 ? 'crimson' : 'gold'}`}>
+                  {tradeLedgerSummary.exPerHour.toLocaleString()} 엑잘/시간
+                </span>
+                <span className="kpi-meta">
+                  {tradeLedgerSummary.divPerHour !== null ? `${tradeLedgerSummary.divPerHour} 디바인/시간` : `${tradeLedgerSummary.sessionDurationHours}시간`}
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">판매 (수신)</span>
+                <span className="kpi-value jade num">
+                  {tradeLedgerSummary.salesCount}건 · +{tradeLedgerSummary.grossSalesEx.toLocaleString()} 엑잘
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">구매 (발신)</span>
+                <span className="kpi-value crimson num">
+                  {tradeLedgerSummary.purchaseCount}건 · -{tradeLedgerSummary.grossPurchasesEx.toLocaleString()} 엑잘
+                </span>
+              </div>
+            </div>
+
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select
+                  className="select"
+                  aria-label="수동 거래 구분"
+                  value={manualDirection}
+                  onChange={(e) => setManualDirection(e.target.value as 'incoming' | 'outgoing')}
+                >
+                  <option value="incoming">판매 (+)</option>
+                  <option value="outgoing">구매 (-)</option>
+                </select>
+                <input
+                  className="input"
+                  style={{ flex: '1 1 180px' }}
+                  aria-label="수동 거래 아이템명"
+                  placeholder="아이템명 (예: 신성한 오브 / 헤드헌터)"
+                  value={manualItemName}
+                  onChange={(e) => setManualItemName(e.target.value)}
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  className="input num"
+                  style={{ width: 92 }}
+                  aria-label="수동 거래 가격"
+                  placeholder="가격"
+                  value={manualPriceAmount}
+                  onChange={(e) => setManualPriceAmount(e.target.value)}
+                />
+                <select
+                  className="select"
+                  aria-label="수동 거래 화폐"
+                  value={manualPriceCurrency}
+                  onChange={(e) => setManualPriceCurrency(e.target.value as TradeWhisperCurrency)}
+                >
+                  <option value="exalted">엑잘</option>
+                  <option value="divine">디바인</option>
+                  <option value="chaos">카오스</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!Number.isFinite(Number(manualPriceAmount)) || Number(manualPriceAmount) <= 0}
+                  title={
+                    !Number.isFinite(Number(manualPriceAmount)) || Number(manualPriceAmount) <= 0
+                      ? '0보다 큰 가격을 먼저 입력해 주세요'
+                      : '수동 거래 기록 추가'
+                  }
+                  onClick={() => {
+                    const amount = Number(manualPriceAmount);
+                    if (!Number.isFinite(amount) || amount <= 0) return;
+                    store.addManualTradeLedgerEntry({
+                      direction: manualDirection,
+                      counterparty: '직접 입력',
+                      itemName: manualItemName || '수동 거래',
+                      priceAmount: amount,
+                      priceCurrency: manualPriceCurrency,
+                    });
+                    setManualItemName('');
+                    setManualPriceAmount('');
+                  }}
+                >
+                  <Plus size={12} /> 기록 추가
+                </button>
+              </div>
+
+              <div className="table-x-scroll">
+                <table className="data-table compact">
+                  <thead>
+                    <tr>
+                      <th>시각</th>
+                      <th>구분</th>
+                      <th>상대</th>
+                      <th>아이템</th>
+                      <th className="right">원가</th>
+                      <th className="right">엑잘 환산</th>
+                      <th className="right">상태 / 작업</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {store.tradeLedger.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: 'center', padding: '18px 12px', color: 'var(--text-muted)' }}>
+                          {store.isDesktop
+                            ? '감지된 거래 귓속말이 없습니다. 상단 [설정]에서 게임 자동 연동을 켜거나 위 입력란으로 직접 기록할 수 있습니다.'
+                            : '기록된 거래 내역이 없습니다. 위 입력란으로 직접 기록하거나 데스크톱 앱에서 귓속말 자동 기록을 사용할 수 있습니다.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      store.tradeLedger.map((entry) => (
+                        <tr key={entry.id} style={{ opacity: entry.status === 'excluded' ? 0.52 : 1 }}>
+                          <td className="num nowrap">{entry.timestamp}</td>
+                          <td className="nowrap">
+                            <span className={`tag ${entry.direction === 'incoming' ? 'tag-jade' : 'tag-crimson'}`}>
+                              {entry.direction === 'incoming' ? '판매' : '구매'}
+                            </span>
+                          </td>
+                          <td className="nowrap">{entry.counterparty}</td>
+                          <td className="cell-strong">{entry.itemName}</td>
+                          <td className="right num nowrap">
+                            {entry.priceAmount} {whisperCurrencyLabelKo(entry.priceCurrency)}
+                          </td>
+                          <td
+                            className="right num nowrap"
+                            style={{ color: entry.direction === 'incoming' ? 'var(--jade)' : '#f08080', fontWeight: 600 }}
+                          >
+                            {entry.direction === 'incoming' ? '+' : '-'}
+                            {entry.priceEx.toLocaleString()} 엑잘
+                          </td>
+                          <td className="right nowrap">
+                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${entry.status === 'confirmed' ? 'btn-jade-outline' : ''}`}
+                                onClick={() => store.toggleTradeLedgerEntry(entry.id)}
+                              >
+                                {entry.status === 'confirmed' ? '확정' : '제외됨'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                aria-label={`${entry.itemName} 기록 삭제`}
+                                onClick={() => store.removeTradeLedgerEntry(entry.id)}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+              고급 경제 도구 · 창고 자산 스냅샷 차익 분석 & 최저가 환전 경로
+            </summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
+              <EconomySnapshotPanel store={store} />
+              <StashDiffPanel store={store} />
+            </div>
+          </details>
         </>
       )}
     </div>

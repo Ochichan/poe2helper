@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-11",
+  "repositoryCommit": "35d2da7c48f33dc9a2f28e09d4a68c15001b72a0",
+  "gameVersion": "1.0.0.1",
+  "treeVersion": "1_0",
+  "command": "PLAYWRIGHT_MODULE=/absolute/path/to/playwright node scripts/master-at-arms-set3-smoke.mjs",
+  "result": "pass",
+  "assertions": {
+    "freshMasterAtArmsAllocatedNodeIds": ["50986", "62386"],
+    "manifoldMasterRequiresExplicitAllocation": true,
+    "manifoldMasterNodeId": "50042",
+    "set3PassiveNodeId": "32805",
+    "set3PassivePersistedAcrossReload": true,
+    "knightHidesSet3": true,
+    "knightClearsIncompatibleSet3Passives": true,
+    "knightPreservesSet3Gear": "Set III persistence proof",
+    "returnToMasterRequiresExplicitManifoldAgain": true
+  }
+}

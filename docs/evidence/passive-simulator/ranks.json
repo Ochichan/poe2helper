@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "baseline": {
+      "ref": "origin/main@6e89be0",
+      "commit": "6e89be0df7269ff982d51e39ab426c14bf5328e6",
+      "engineSha256": "bd671af4c275aa5e2c7b5bcc07552a868118ca0f87f9a1a372a0d5635842f9da"
+    },
+    "fixed": {
+      "ref": "working-tree",
+      "engineSha256": "4c02161fb27ec3b01fb40c86b6df902fd169b2324dfc2a42b25c19e4eaa41d44"
+    },
+    "data": {
+      "legacy": [
+        "public/data/poe2-tree.json",
+        "public/data/poe2-gems.json",
+        "public/data/poe2-socketables.json"
+      ],
+      "release": [
+        "public/data/pob2/1_0/poe2-tree.json",
+        "public/data/pob2/1_0/poe2-gems.json",
+        "public/data/pob2/1_0/poe2-socketables.json"
+      ]
+    }
+  },
+  "before": {
+    "max6000DpsCandidates": {
+      "count": 762,
+      "nonpositive": 66
+    },
+    "noSkills": {
+      "dpsTopFive": [
+        {
+          "id": "49356",
+          "name": "번개 전문화 노드",
+          "kind": "notable",
+          "pathLength": 22,
+          "dpsGainPct": 0,
+          "ehpGainPct": 30.4,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "35987",
+          "name": "흐릿한 잔상",
+          "kind": "notable",
+          "pathLength": 24,
+          "dpsGainPct": 0,
+          "ehpGainPct": 29.2,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "5728",
+          "name": "에너지 보호막 노드",
+          "kind": "notable",
+          "pathLength": 23,
+          "dpsGainPct": 0,
+          "ehpGainPct": 27.5,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "37408",
+          "name": "생명력 강화 노드",
+          "kind": "notable",
+          "pathLength": 20,
+          "dpsGainPct": 0,
+          "ehpGainPct": 26.3,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "48198",
+          "name": "안개 걸음",
+          "kind": "notable",
+          "pathLength": 14,
+          "dpsGainPct": 0,
+          "ehpGainPct": 25.8,
+          "dpsPerPoint": 0
+        }
+      ],
+      "ehpTopFive": [
+        {
+          "id": "9642",
+          "name": "완충 방패",
+          "kind": "notable",
+          "pathLength": 8,
+          "dpsGainPct": 0,
+          "ehpGainPct": 21.2,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "3215",
+          "name": "융합",
+          "kind": "notable",
+          "pathLength": 11,
+          "dpsGainPct": 0,
+          "ehpGainPct": 25.2,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "17973",
+          "name": "급속 재충전",
+          "kind": "notable",
+          "pathLength": 8,
+          "dpsGainPct": 0,
+          "ehpGainPct": 15.5,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "2254",
+          "name": "순수 에너지",
+          "kind": "notable",
+          "pathLength": 6,
+          "dpsGainPct": 0,
+          "ehpGainPct": 11.2,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "48198",
+          "name": "안개 걸음",
+          "kind": "notable",
+          "pathLength": 14,
+          "dpsGainPct": 0,
+          "ehpGainPct": 25.8,
+          "dpsPerPoint": 0
+        }
+      ]
+    },
+    "masterAtArmsChoice": {
+      "treeVersion": "1_0",
+      "parentId": "635",
+      "choiceEffectId": "19993",
+      "candidates": [
+        "36093",
+        "52449",
+        "40578",
+        "2349"
+      ],
+      "visibleCandidates": [
+        "36093",
+        "52449",
+        "40578",
+        "2349"
+      ]
+    }
+  },
+  "fixed": {
+    "max6000DpsCandidates": {
+      "count": 696,
+      "nonpositive": 0
+    },
+    "noSkills": {
+      "dpsTopFive": [],
+      "ehpTopFive": [
+        {
+          "id": "9642",
+          "name": "완충 방패",
+          "kind": "notable",
+          "pathLength": 8,
+          "dpsGainPct": 0,
+          "ehpGainPct": 21.2,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "3215",
+          "name": "융합",
+          "kind": "notable",
+          "pathLength": 11,
+          "dpsGainPct": 0,
+          "ehpGainPct": 25.2,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "17973",
+          "name": "급속 재충전",
+          "kind": "notable",
+          "pathLength": 8,
+          "dpsGainPct": 0,
+          "ehpGainPct": 15.5,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "2254",
+          "name": "순수 에너지",
+          "kind": "notable",
+          "pathLength": 6,
+          "dpsGainPct": 0,
+          "ehpGainPct": 11.2,
+          "dpsPerPoint": 0
+        },
+        {
+          "id": "48198",
+          "name": "안개 걸음",
+          "kind": "notable",
+          "pathLength": 14,
+          "dpsGainPct": 0,
+          "ehpGainPct": 25.8,
+          "dpsPerPoint": 0
+        }
+      ]
+    },
+    "masterAtArmsChoice": {
+      "treeVersion": "1_0",
+      "parentId": "635",
+      "choiceEffectId": "19993",
+      "candidates": [
+        "36093",
+        "52449",
+        "40578",
+        "2349"
+      ],
+      "visibleCandidates": [
+        "40578"
+      ]
+    }
+  },
+  "pinnedEngineControl": {
+    "pin": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+    "bundleSha256": "1b828db752ed7da6c489556d3552c103905d4f391d24024549d72e1c8a61bda5",
+    "build": {
+      "treeVersion": "1_0",
+      "class": "Witch",
+      "ascendancy": "Infernalist",
+      "skill": "Arc",
+      "allocatedNodes": 0
+    },
+    "base": {
+      "totalDps": 152.6,
+      "totalEhp": 872.13826500793
+    },
+    "chaosInoculationPreview": {
+      "nodeId": "56349",
+      "combinedDpsDelta": 0,
+      "fullDpsDelta": 0,
+      "totalDpsDelta": {
+        "present": false,
+        "interpretedValue": 0
+      },
+      "totalEhpDelta": -871.35008766803,
+      "errors": [],
+      "skipped": []
+    },
+    "previewWasNonMutating": {
+      "totalDpsUnchanged": true,
+      "totalEhpUnchanged": true
+    }
+  }
+}

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Check,
@@ -13,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  GEAR_SLOT_LABELS_KO,
   POE2_AFFIX_TEMPLATES,
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
@@ -20,7 +22,11 @@ import {
   createDefaultCharms,
   createDefaultFlasks,
   equipUniqueToSlot,
+  guessGearSlotFromItemText,
 } from '../data/poe2ItemCatalog';
+import { comparePastedItemAgainstSlot } from '../engine/buildTradeEngine';
+import { parsePoe2ItemText } from '../engine/itemParser';
+import { hasHangul, translateModLineToPob } from '../engine/pobKoToEn';
 import {
   applyStatLine,
   createEmptyAccumulator,
@@ -29,9 +35,14 @@ import {
   resolveEffectiveGear,
 } from '../engine/pob2Engine';
 import { readClipboard } from '../services/nativeBridge';
+import { NumericInput } from '../components/NumericInput';
+import { isImeComposing } from '../utils/ime';
+import { PobItemEditor } from './build/PobItemEditor';
+import { fmtCompact, fmtInt, fmtSigned, headlineDps, pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { completeDpsText } from './build/CalculationCoverageNotice';
 
 interface BuildGearPanelProps {
   store: AppStore;
@@ -56,34 +67,65 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const [runeSearch, setRuneSearch] = useState<string>('');
   const [gearPasteOpen, setGearPasteOpen] = useState<boolean>(false);
   const [gearPasteDraft, setGearPasteDraft] = useState<string>('');
+  const [pobEditorOpen, setPobEditorOpen] = useState<boolean>(false);
+  const [batchWizardOpen, setBatchWizardOpen] = useState<boolean>(false);
+  const [batchEquippedSlots, setBatchEquippedSlots] = useState<GearSlotId[]>([]);
+  const [batchTargetMode, setBatchTargetMode] = useState<'auto' | GearSlotId>('auto');
+  const [batchPasteDraft, setBatchPasteDraft] = useState<string>('');
+  const [batchLastSummary, setBatchLastSummary] = useState<{
+    slotKo: string;
+    itemName: string;
+    untranslatedMods: string[];
+  } | null>(null);
 
-  // Craft-from-base draft
   const [craftBaseId, setCraftBaseId] = useState<string>(POE2_ITEM_BASES[0].id);
   const [craftNameDraft, setCraftNameDraft] = useState<string>('');
   const [craftModLines, setCraftModLines] = useState<string[]>([]);
 
-  // Uniques search
+  useEffect(() => {
+    setCraftModLines([]);
+    setCraftNameDraft('');
+  }, [selectedGearSlot]);
+
   const [uniqueSearch, setUniqueSearch] = useState<string>('');
   const [uniqueSlotFilter, setUniqueSlotFilter] = useState<'all' | GearSlotId>('all');
 
-  // Gear set draft
   const [gearSetNameDraft, setGearSetNameDraft] = useState<string>('');
+  const [confirmDeleteGearSetId, setConfirmDeleteGearSetId] = useState<string | null>(null);
+  const [confirmDeleteStashId, setConfirmDeleteStashId] = useState<string | null>(null);
 
-  // Flask / Charm editor toggle
   const [editingConsumableId, setEditingConsumableId] = useState<string | null>(null);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
-  const activeWeaponSet: 1 | 2 = pob.activeWeaponSet === 2 ? 2 : 1;
+
+  useEffect(() => {
+    setGearPasteDraft('');
+    setGearPasteOpen(false);
+    setBatchPasteDraft('');
+    setBatchLastSummary(null);
+    setBatchEquippedSlots([]);
+    setGearSetNameDraft('');
+    setEditingConsumableId(null);
+    setConfirmDeleteGearSetId(null);
+    setConfirmDeleteStashId(null);
+  }, [store.activeSavedBuildId, pob.buildName, pob.activeGearSetId]);
+
+  useEffect(() => {
+    setGearPasteDraft('');
+  }, [selectedGearSlot]);
+  const precisePlayer = store.pobPrecise.view.outputs?.player ?? null;
+  const activeWeaponSet = activeGearSet(pob);
+  const setLabel = ['I', 'II', 'III'][activeWeaponSet - 1];
 
   const effectiveGear = useMemo(() => resolveEffectiveGear(pob), [pob]);
   const activeGear = effectiveGear[selectedGearSlot];
 
   const flasks = useMemo(() => pob.flasks ?? createDefaultFlasks(), [pob.flasks]);
   const charms = useMemo(
-    () => pob.charms ?? createDefaultCharms(pob.patchMode === '1.0' ? 6 : 3),
-    [pob.charms, pob.patchMode],
+    () => pob.charms ?? createDefaultCharms(pob.patchMode === '1.0' || pob.treeVersion === '1_0' ? 6 : 3),
+    [pob.charms, pob.patchMode, pob.treeVersion],
   );
   const stash = pob.itemStash ?? [];
   const gearSets = pob.gearSets ?? [];
@@ -134,7 +176,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
     for (const sid of activeGear.socketedIds.slice(0, activeGear.maxSockets)) {
       if (!sid) continue;
       const rune = bundle.socketables.socketables.find((r) => r.id === sid);
-      if (!rune) continue;
+      if (!rune || rune.calculationAvailable === false) continue;
       for (const rm of getSocketableModsForGearSlot(rune, activeGear)) applyStatLine(rm, acc);
     }
     const items: Array<{ label: string; value: string }> = [];
@@ -190,9 +232,57 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
     }
   };
 
+  const applyBatchItemText = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (trimmed.length < 10) {
+      store.pushToast('gold', '아이템 원문 필요', '인게임에서 아이템 위에 커서를 올리고 Ctrl+C한 뒤 버튼을 눌러 주세요.');
+      return;
+    }
+    const parsed = parsePoe2ItemText(trimmed, store.selectedBuild);
+    if (!parsed) {
+      store.pushToast('crimson', '아이템 파싱 실패', 'PoE 2 인게임 Ctrl+C 아이템 원문 형식이 아닙니다.');
+      return;
+    }
+    let slotId: GearSlotId;
+    if (batchTargetMode !== 'auto') {
+      slotId = batchTargetMode;
+    } else {
+      const guessed = guessGearSlotFromItemText(trimmed);
+      if (guessed === 'ring_1' && batchEquippedSlots.includes('ring_1') && !batchEquippedSlots.includes('ring_2')) {
+        slotId = 'ring_2';
+      } else {
+        slotId = guessed;
+      }
+    }
+    const untranslatedMods = parsed.mods
+      .map((m) => m.text)
+      .filter((line) => hasHangul(line) && !translateModLineToPob(line).translated);
+
+    store.equipPastedItemToGearSlot(slotId, trimmed);
+    setSelectedGearSlot(slotId);
+    setBatchEquippedSlots((prev) => (prev.includes(slotId) ? prev : [...prev, slotId]));
+    setBatchLastSummary({
+      slotKo: GEAR_SLOT_LABELS_KO[slotId],
+      itemName: parsed.name,
+      untranslatedMods,
+    });
+    setBatchPasteDraft('');
+  };
+
+  // Manual single-shot clipboard read on direct click (GGG ToS 3.30.0 compliant).
+  const handleBatchClipboardClick = async () => {
+    const text = await readClipboard();
+    if (text && text.trim().length >= 10) {
+      applyBatchItemText(text);
+    } else {
+      store.pushToast('gold', '클립보드 비어 있음', '인게임에서 아이템을 Ctrl+C한 뒤 다시 누르거나 아래 입력창에 붙여넣어 주세요.');
+    }
+  };
+
   const handleCraftEquip = (toStash: boolean) => {
     if (!activeCraftBase) return;
-    const crafted = craftGearSlotFromBase(activeCraftBase, selectedGearSlot, craftNameDraft, craftModLines);
+    const cleanedMods = craftModLines.map((line) => line.trim()).filter(Boolean);
+    const crafted = craftGearSlotFromBase(activeCraftBase, selectedGearSlot, craftNameDraft, cleanedMods);
     if (toStash) {
       store.addPob2StashItem(selectedGearSlot, crafted, '베이스 제작');
     } else {
@@ -210,7 +300,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Top Toolbar: Weapon Set I/II Switcher + Gear Sets Loadout Bar */}
       <div className="quiet-toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -233,9 +322,24 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               >
                 세트 II
               </button>
+              {hasThirdWeaponSet(pob) && (
+                <button type="button" className={`segmented-btn ${activeWeaponSet === 3 ? 'active' : ''}`}
+                  onClick={() => store.setPob2ActiveWeaponSet(3)}>세트 III</button>
+              )}
             </div>
           </div>
 
+          {activeWeaponSet === 2 && (['weapon', 'offhand'] as const).map(slot => (
+            <label key={slot}>
+              <input type="checkbox" checked={pob.weaponSet2Shared?.[slot] ?? false}
+                onChange={event => {
+                  const shared = event.currentTarget.checked;
+                  store.setPob2State(prev => ({
+                    ...prev, weaponSet2Shared: { weapon: false, offhand: false, ...prev.weaponSet2Shared, [slot]: shared },
+                  }));
+                }} /> {slot === 'weapon' ? '주 무기' : '보조 장비'}를 I와 공유
+            </label>
+          ))}
           <span className="telemetry-divider" />
 
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -264,7 +368,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               value={gearSetNameDraft}
               onChange={(e) => setGearSetNameDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleSaveGearSet();
+                if (e.key === 'Enter' && !isImeComposing(e)) handleSaveGearSet();
               }}
             />
             <button type="button" className="btn btn-sm" onClick={handleSaveGearSet}>
@@ -272,14 +376,37 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               세트 저장
             </button>
             {pob.activeGearSetId && gearSets.some((gs) => gs.id === pob.activeGearSetId) && (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                aria-label="선택 장비 세트 삭제"
-                onClick={() => store.deletePob2GearSet(pob.activeGearSetId!)}
-              >
-                <Trash2 size={12} />
-              </button>
+              confirmDeleteGearSetId === pob.activeGearSetId ? (
+                <span style={{ display: 'inline-flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => {
+                      const targetId = pob.activeGearSetId!;
+                      setConfirmDeleteGearSetId(null);
+                      store.deletePob2GearSet(targetId);
+                    }}
+                  >
+                    세트 삭제 확인
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => setConfirmDeleteGearSetId(null)}
+                  >
+                    취소
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  aria-label="선택 장비 세트 삭제"
+                  onClick={() => setConfirmDeleteGearSetId(pob.activeGearSetId!)}
+                >
+                  <Trash2 size={12} />
+                </button>
+              )
             )}
           </div>
         </div>
@@ -335,15 +462,129 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
       </div>
 
       <div className="two-col-split">
-        {/* Left: 10 Equipped Gear Slots + Flasks (2) + Charms (3~6) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="장비 10부위 장착 목록">
-            <div className="panel-header" style={{ padding: '10px 16px' }}>
+            <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
               <h2 className="panel-title">
-                장비 10부위 {activeWeaponSet === 2 ? '· 무기 세트 II 활성' : '· 무기 세트 I'}
+                장비 10부위 · 무기 세트 {setLabel}
               </h2>
-              <span className="panel-hint num">장착 룬·핵 {report.socketedRuneCount}개</span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span className="panel-hint num">장착 룬·핵 {report.socketedRuneCount}개</span>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${batchWizardOpen ? 'btn-primary' : ''}`}
+                  onClick={() => setBatchWizardOpen((v) => !v)}
+                >
+                  <ClipboardPaste size={12} />
+                  10부위 빠른 등록 ({batchEquippedSlots.length}/10)
+                </button>
+              </div>
             </div>
+            {batchWizardOpen && (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-input)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <strong>내 캐릭터 10부위 빠른 등록 (수동 1클릭)</strong> — 인게임에서 장비를 <span className="mono">Ctrl+C</span>한 뒤 버튼을 누르면 부위를 자동 판별해 연속 장착합니다. (약관 3.30.0 준수 · 백그라운드 감시 없음)
+                  </div>
+                  {batchEquippedSlots.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setBatchEquippedSlots([]);
+                        setBatchLastSummary(null);
+                      }}
+                    >
+                      진행 초기화
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`filter-chip ${batchTargetMode === 'auto' ? 'active' : ''}`}
+                    onClick={() => setBatchTargetMode('auto')}
+                  >
+                    자동 부위 판별
+                  </button>
+                  {GEAR_SLOT_ORDER.map((sid) => {
+                    const done = batchEquippedSlots.includes(sid);
+                    return (
+                      <button
+                        key={sid}
+                        type="button"
+                        className={`filter-chip ${batchTargetMode === sid ? 'active' : ''}`}
+                        onClick={() => setBatchTargetMode(sid)}
+                        style={done ? { borderColor: 'var(--jade)', color: 'var(--jade)' } : undefined}
+                      >
+                        {done && <Check size={10} style={{ marginRight: 3 }} />}
+                        {GEAR_SLOT_LABELS_KO[sid]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => void handleBatchClipboardClick()}
+                  >
+                    <ClipboardPaste size={13} />
+                    {batchTargetMode === 'auto'
+                      ? '클립보드에서 자동 부위 판별 장착'
+                      : `클립보드 → ${GEAR_SLOT_LABELS_KO[batchTargetMode]} 장착`}
+                  </button>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    반지 2개는 자동 판별 시 반지 1 → 반지 2 순서로 채워집니다.
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <textarea
+                    className="textarea mono"
+                    rows={2}
+                    style={{ fontSize: 11.5 }}
+                    placeholder="클립보드 접근이 막힌 웹 환경에서는 여기에 Ctrl+V 후 [붙여넣기 장착]을 누르세요"
+                    value={batchPasteDraft}
+                    onChange={(e) => setBatchPasteDraft(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={batchPasteDraft.trim().length < 10}
+                    onClick={() => applyBatchItemText(batchPasteDraft)}
+                  >
+                    붙여넣기 장착
+                  </button>
+                </div>
+                {batchLastSummary && (
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div>
+                      <span className="tag tag-jade" style={{ marginRight: 6 }}>최근 장착</span>
+                      <strong>{batchLastSummary.slotKo}</strong> · {batchLastSummary.itemName}
+                    </div>
+                    {batchLastSummary.untranslatedMods.length > 0 ? (
+                      <div style={{ color: 'var(--gold-bright)', fontSize: 11.5 }}>
+                        PoB2 미변환 한글 옵션 ({batchLastSummary.untranslatedMods.length}줄):{' '}
+                        {batchLastSummary.untranslatedMods.join(' / ')}
+                      </div>
+                    ) : (
+                      <div style={{ color: 'var(--jade)', fontSize: 11.5 }}>
+                        모든 한글 옵션이 PoB2 영문 계산식으로 정상 변환되었습니다.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <div>
               <table className="data-table compact">
                 <thead>
@@ -376,7 +617,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                               className={`tag ${activeWeaponSet === 2 ? 'tag-jade' : 'tag-quiet'}`}
                               style={{ marginLeft: 5, fontSize: 10.5 }}
                             >
-                              {activeWeaponSet === 2 ? 'II' : 'I'}
+                              {setLabel}
                             </span>
                           )}
                         </td>
@@ -407,12 +648,22 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               </table>
             </div>
             <div className="panel-footer">
-              <span>방어 {report.totalArmour.toLocaleString()} · 회피 {report.totalEvasion.toLocaleString()} · 룬 수호 {report.totalRunicWard.toLocaleString()}</span>
-              <span className="num">원소 {report.eleResPct}% / 카오스 {report.chaosResPct}%</span>
+              {precisePlayer ? (
+                <span className="num">
+                  PoB2 정밀 · 방어 {fmtInt(pobNum(precisePlayer, 'Armour'))} · 회피 {fmtInt(pobNum(precisePlayer, 'Evasion'))} · 에너지 보호막{' '}
+                  {fmtInt(pobNum(precisePlayer, 'EnergyShield'))}
+                </span>
+              ) : report.calculation.completeDpsAvailable ? (
+                <>
+                  <span>방어 {report.totalArmour.toLocaleString()} · 회피 {report.totalEvasion.toLocaleString()} · 룬 수호 {report.totalRunicWard.toLocaleString()}</span>
+                  <span className="num">원소 {report.eleResPct}% / 카오스 {report.chaosResPct}%</span>
+                </>
+              ) : (
+                <span>방어 · 회피 · 룬 수호 · 저항은 1.0 데스크톱 PoB2 필요</span>
+              )}
             </div>
           </section>
 
-          {/* Flasks (2 slots) & Charms (3 slots, up to 6 in 1.0 mode) */}
           <section className="panel" aria-label="플라스크 2칸 및 호신부">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
               <h2 className="panel-title">
@@ -424,7 +675,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               </span>
             </div>
             <div className="panel-body" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {/* Flasks */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
                 {flasks.map((fl) => {
                   const isEditing = editingConsumableId === fl.id;
@@ -485,6 +735,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                             value={fl.modLines.join('\n')}
                             onChange={(e) =>
                               store.updatePob2Flask(fl.id, {
+                                modLines: e.target.value.split('\n'),
+                              })
+                            }
+                            onBlur={(e) =>
+                              store.updatePob2Flask(fl.id, {
                                 modLines: e.target.value.split('\n').filter((l) => l.trim().length > 0),
                               })
                             }
@@ -496,7 +751,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 })}
               </div>
 
-              {/* Charms */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
                 {charms.map((ch) => {
                   const isEditing = editingConsumableId === ch.id;
@@ -555,6 +809,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                             value={ch.modLines.join('\n')}
                             onChange={(e) =>
                               store.updatePob2Charm(ch.id, {
+                                modLines: e.target.value.split('\n'),
+                              })
+                            }
+                            onBlur={(e) =>
+                              store.updatePob2Charm(ch.id, {
                                 modLines: e.target.value.split('\n').filter((l) => l.trim().length > 0),
                               })
                             }
@@ -569,14 +828,13 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
           </section>
         </div>
 
-        {/* Right Column: Mode-driven Inspector / Base Crafter / Uniques Library / Item Stash */}
         {rightMode === 'edit' && (
           <section className="panel stretch-panel" aria-label="선택 장비 소켓 장착 관리">
-            <div className="panel-header">
-              <h2 className="panel-title">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="panel-title" style={{ flex: '1 1 220px', minWidth: 0 }}>
                 {activeGear.slotKo} · {activeGear.nameKo}
               </h2>
-              <div style={{ display: 'inline-flex', gap: 6 }}>
+              <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -589,6 +847,17 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   <ClipboardPaste size={13} />
                   Ctrl+C 아이템 장착
                 </button>
+                {store.pobPrecise.view.available && (
+                  <button type="button" className="btn btn-sm btn-gold-outline" onClick={() => setPobEditorOpen(true)}>
+                    <Hammer size={13} />
+                    PoB2 아이템 편집기
+                  </button>
+                )}
+                {!store.pobPrecise.view.available && !report.calculation.completeDpsAvailable && (
+                  <span className="tag tag-quiet" title="호환되는 PoB2 1.0 계산 번들이 없어 편집기 기반 재계산을 제공하지 않습니다.">
+                    PoB2 아이템 편집기 · 1.0 미지원
+                  </span>
+                )}
               </div>
             </div>
 
@@ -602,27 +871,123 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     value={gearPasteDraft}
                     onChange={(e) => setGearPasteDraft(e.target.value)}
                   />
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  {gearPasteDraft.trim().length >= 10 && !report.calculation.completeDpsAvailable && (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      1.0 모드에서는 장착 후 바로 PoB2 정밀 계산 또는 [아이템 감정] 탭에서 업그레이드 효과를 확인하세요.
+                    </div>
+                  )}
+                  {gearPasteDraft.trim().length >= 10 && report.calculation.completeDpsAvailable && (() => {
+                    const preview = comparePastedItemAgainstSlot(
+                      bundle.tree,
+                      bundle.gems,
+                      bundle.socketables,
+                      pob,
+                      gearPasteDraft,
+                      selectedGearSlot,
+                    );
+                    if (!preview) return null;
+                    const lifeRow = preview.rows.find((r) => r.key === 'totalLife');
+                    const eleRow = preview.rows.find((r) => r.key === 'eleResPct');
+                    return (
+                      <div className="sub-card" style={{ padding: '8px 10px', fontSize: 12, display: 'grid', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong>장착 전후 미리보기 · {preview.candidate.nameKo}</strong>
+                          <span className="panel-hint">{GEAR_SLOT_LABELS_KO[selectedGearSlot]}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }} className="num">
+                          <span>
+                            DPS{' '}
+                            <strong style={{ color: preview.dpsDeltaPct >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>
+                              {fmtSigned(preview.dpsDeltaPct)}%
+                            </strong>
+                          </span>
+                          <span>
+                            EHP{' '}
+                            <strong style={{ color: preview.ehpDeltaPct >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>
+                              {fmtSigned(preview.ehpDeltaPct)}%
+                            </strong>
+                          </span>
+                          {lifeRow && lifeRow.delta !== 0 && (
+                            <span>생명력 <strong>{fmtSigned(lifeRow.delta)}</strong></span>
+                          )}
+                          {eleRow && eleRow.delta !== 0 && (
+                            <span>원소 저항 <strong>{fmtSigned(eleRow.delta)}%</strong></span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  {(() => {
+                    const trimmed = gearPasteDraft.trim();
+                    if (trimmed.length < 10) return null;
+                    const detectedSlot = guessGearSlotFromItemText(trimmed);
+                    const isRingPair =
+                      (detectedSlot === 'ring_1' || detectedSlot === 'ring_2') &&
+                      (selectedGearSlot === 'ring_1' || selectedGearSlot === 'ring_2');
+                    if (detectedSlot === selectedGearSlot || isRingPair) return null;
+                    return (
+                      <div
+                        role="status"
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          border: '1px solid var(--gold-border)',
+                          background: 'rgba(212, 168, 83, 0.08)',
+                          fontSize: 12,
+                          color: 'var(--gold-bright)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span>
+                          감지된 부위는 <strong>{GEAR_SLOT_LABELS_KO[detectedSlot]}</strong>입니다. (현재 선택: {GEAR_SLOT_LABELS_KO[selectedGearSlot]})
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => {
+                            store.equipPastedItemToGearSlot(detectedSlot, gearPasteDraft);
+                            setSelectedGearSlot(detectedSlot);
+                            setGearPasteDraft('');
+                            setGearPasteOpen(false);
+                          }}
+                        >
+                          {GEAR_SLOT_LABELS_KO[detectedSlot]}에 장착
+                        </button>
+                      </div>
+                    );
+                  })()}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
+                      disabled={gearPasteDraft.trim().length < 10}
                       onClick={() => {
                         store.equipPastedItemToGearSlot(selectedGearSlot, gearPasteDraft);
                         setGearPasteDraft('');
                         setGearPasteOpen(false);
                       }}
                     >
-                      이 부위에 장착
+                      {GEAR_SLOT_LABELS_KO[selectedGearSlot]}에 장착
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={() => setGearPasteOpen(false)}>
-                      닫기
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setGearPasteDraft('');
+                        setGearPasteOpen(false);
+                      }}
+                    >
+                      취소
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Base Name + Stats Quick Editor */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 78px', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 110px), 1fr))', gap: 8 }}>
                 <label className="calc-field">
                   아이템 이름
                   <input
@@ -641,111 +1006,134 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 </label>
                 <label className="calc-field">
                   소켓 (0~4)
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={0}
                     max={4}
+                    emptyFallback={0}
                     className="input num"
                     value={activeGear.maxSockets}
-                    onChange={(e) =>
-                      store.updatePob2GearSlot(selectedGearSlot, {
-                        maxSockets: Math.max(0, Math.min(4, Number(e.target.value) || 0)),
-                      })
+                    onChangeValue={(maxSockets) =>
+                      store.updatePob2GearSlot(selectedGearSlot, { maxSockets })
                     }
                   />
                 </label>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
-                {selectedGearSlot === 'weapon' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 110px), 1fr))', gap: 8 }}>
+                {selectedGearSlot === 'weapon' ||
+                (selectedGearSlot === 'offhand' &&
+                  !/(shield|quiver|focus|방패|화살통|집중구)/i.test(activeGear.baseType || '')) ? (
                   <>
                     <label className="calc-field">
                       최소 물리 피해
-                      <input
-                        type="number"
+                      <NumericInput
+                        min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.physMin ?? 48}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { physMin: Number(e.target.value) || 0 })}
+                        onChangeValue={(physMin) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { physMin })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       최대 물리 피해
-                      <input
-                        type="number"
+                      <NumericInput
+                        min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.physMax ?? 84}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { physMax: Number(e.target.value) || 0 })}
+                        onChangeValue={(physMax) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { physMax })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       초당 공격
-                      <input
-                        type="number"
-                        step="0.05"
+                      <NumericInput
+                        min={0.1}
+                        emptyFallback={1.5}
+                        commitOnChange={false}
                         className="input num"
                         value={activeGear.attacksPerSec ?? 1.5}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, { attacksPerSec: Math.max(0.5, Number(e.target.value) || 1.2) })
+                        onChangeValue={(attacksPerSec) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { attacksPerSec })
                         }
                       />
                     </label>
                     <label className="calc-field">
                       기본 치확 (%)
-                      <input
-                        type="number"
-                        step="0.5"
+                      <NumericInput
+                        min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.weaponCritPct ?? 10}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { weaponCritPct: Number(e.target.value) || 5 })}
+                        onChangeValue={(weaponCritPct) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { weaponCritPct })
+                        }
                       />
                     </label>
                   </>
-                ) : (
+                ) : !['amulet', 'ring_1', 'ring_2', 'belt'].includes(selectedGearSlot) ? (
                   <>
                     <label className="calc-field">
                       방어도
-                      <input
-                        type="number"
+                      <NumericInput
+                        min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.armour ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { armour: Number(e.target.value) || 0 })}
+                        onChangeValue={(armour) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { armour })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       회피
-                      <input
-                        type="number"
+                      <NumericInput
+                        min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.evasion ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { evasion: Number(e.target.value) || 0 })}
+                        onChangeValue={(evasion) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { evasion })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       에너지 보호막
-                      <input
-                        type="number"
+                      <NumericInput
+                        min={0}
+                        emptyFallback={0}
                         className="input num"
                         value={activeGear.energyShield ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { energyShield: Number(e.target.value) || 0 })}
+                        onChangeValue={(energyShield) =>
+                          store.updatePob2GearSlot(selectedGearSlot, { energyShield })
+                        }
                       />
                     </label>
-                    <label className="calc-field">
-                      룬 수호
-                      <input
-                        type="number"
-                        className="input num"
-                        value={activeGear.runicWard ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { runicWard: Number(e.target.value) || 0 })}
-                      />
-                    </label>
+                    {(store.displayPrefs?.uiMode === 'expert' || (activeGear.runicWard ?? 0) > 0) && (
+                      <label className="calc-field">
+                        룬 수호
+                        <NumericInput
+                          min={0}
+                          emptyFallback={0}
+                          className="input num"
+                          value={activeGear.runicWard ?? 0}
+                          onChangeValue={(runicWard) =>
+                            store.updatePob2GearSlot(selectedGearSlot, { runicWard })
+                          }
+                        />
+                      </label>
+                    )}
                   </>
-                )}
+                ) : null}
               </div>
 
-              {/* Real 305 Runes / Soul Cores / Talismans Socket Slots */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                  장비 소켓 장착물 (PoE 2 실제 룬 · 영혼 핵 · 탈리스만 305종 중 호환 {compatibleRunes.length}종)
+                  장비 소켓 장착물 (PoE 2 실제 룬 · 영혼 핵 · 탈리스만 등 {bundle.socketables.socketables.length}종 중 호환 {compatibleRunes.length}종)
                 </span>
                 <input
                   className="input"
@@ -787,7 +1175,8 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                               )}
                               {compatibleRunes.map((r) => (
                                 <option key={r.id} value={r.id}>
-                                  [{r.kind === 'SoulCore' ? '영혼 핵' : r.kind === 'Talisman' ? '탈리스만' : '룬'}] {r.nameKo}
+                                  [{r.kind === 'SoulCore' ? '영혼 핵' : r.kind === 'Idol' ? '우상' : r.kind === 'AbyssalEye' ? '심연의 눈' : '룬'}] {r.nameKo}
+                                  {r.calculationAvailable === false ? ' · 수치 미적용' : ''}
                                 </option>
                               ))}
                             </select>
@@ -803,8 +1192,9 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                             )}
                           </div>
                           {chosenMods.length > 0 && (
-                            <div style={{ fontSize: 12.5, color: 'var(--jade)', paddingLeft: 2, lineHeight: 1.45 }}>
-                              적용 효과 ({activeGear.slotKo}): {chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
+                            <div style={{ fontSize: 12.5, color: chosen?.calculationAvailable === false ? 'var(--text-muted)' : 'var(--jade)', paddingLeft: 2, lineHeight: 1.45 }}>
+                              {chosen?.calculationAvailable === false ? '1.0 원본 효과 · 계산 미적용' : `적용 효과 (${activeGear.slotKo})`}:
+                              {' '}{chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
                             </div>
                           )}
                         </div>
@@ -818,7 +1208,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 )}
               </div>
 
-              {/* Equipped Item Explicit Mods */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
                   현재 장착 옵션 (줄바꿈으로 직접 수정 가능)
@@ -830,6 +1219,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   aria-label="현재 장착 옵션"
                   value={activeGear.modLines.join('\n')}
                   onChange={(e) =>
+                    store.updatePob2GearSlot(selectedGearSlot, {
+                      modLines: e.target.value.split('\n'),
+                    })
+                  }
+                  onBlur={(e) =>
                     store.updatePob2GearSlot(selectedGearSlot, {
                       modLines: e.target.value.split('\n').filter((l) => l.trim().length > 0),
                     })
@@ -851,7 +1245,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     <strong style={{ color: 'var(--text-primary)' }}>이 부위 + 소켓 합산 기여</strong>
                     <span className="panel-hint">실시간 엔진 파싱 결과</span>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 125px), 1fr))', gap: 8 }}>
                     {activeGearSummary.map((st) => (
                       <div
                         key={st.label}
@@ -876,7 +1270,22 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
 
             <div className="panel-footer">
               <span>룬·영혼 핵·플라스크·호신부 변경 시 DPS와 방어 수치가 즉시 재계산됩니다.</span>
-              <span className="num">유효 DPS {report.effectiveDps.toLocaleString()}</span>
+              <span className="num">
+                {precisePlayer
+                  ? `PoB2 정밀 DPS ${fmtCompact(
+                      headlineDps(
+                        precisePlayer,
+                        store.pobPrecise.view.outputs?.mainSkill?.isMinion
+                          ? (store.pobPrecise.view.outputs.minion ?? null)
+                          : null,
+                      ).value,
+                    )}`
+                  : store.pobPrecise?.view.available &&
+                      !report.calculation.completeDpsAvailable &&
+                      store.pobPrecise.view.state !== 'error'
+                    ? 'PoB2 정밀 계산 중'
+                    : `전체 DPS ${completeDpsText(report)}`}
+              </span>
             </div>
           </section>
         )}
@@ -1163,14 +1572,37 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                         >
                           장착
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          aria-label="보관함 아이템 삭제"
-                          onClick={() => store.deletePob2StashItem(entry.id)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {confirmDeleteStashId === entry.id ? (
+                          <span style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              aria-label="보관함 아이템 삭제 확인"
+                              onClick={() => {
+                                setConfirmDeleteStashId(null);
+                                store.deletePob2StashItem(entry.id);
+                              }}
+                            >
+                              삭제 확인
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => setConfirmDeleteStashId(null)}
+                            >
+                              취소
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            aria-label="보관함 아이템 삭제"
+                            onClick={() => setConfirmDeleteStashId(entry.id)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
@@ -1183,6 +1615,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
           </section>
         )}
       </div>
+      {pobEditorOpen && <PobItemEditor store={store} slotId={selectedGearSlot} onClose={() => setPobEditorOpen(false)} />}
     </div>
   );
 }

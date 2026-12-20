@@ -1,0 +1,358 @@
+{
+  "browserSelection": {
+    "control": "adapter1_0.shattering",
+    "diagnostic": {
+      "adapterApplied": true,
+      "allocatedChoiceEffectIds": [
+        18940
+      ],
+      "availableSkills": [
+        "Fireball",
+        "Shattering Concoction"
+      ],
+      "itemCount": 0,
+      "parentAllocated": true,
+      "parentPresent": true,
+      "selectedNodeAllocated": true,
+      "selectedNodePresent": true,
+      "selectedSkill": {
+        "fromTree": true,
+        "grantedEffectId": "ShatteringConcoctionPlayer",
+        "name": "Shattering Concoction",
+        "speed": 1.4025,
+        "totalDps": 471.661872
+      },
+      "selection": {
+        "effectId": 18940,
+        "parentId": 57141
+      },
+      "treeVersion": "1_0"
+    },
+    "effect": {
+      "id": 18940,
+      "name": "Shattering Concoction",
+      "stats": [
+        "Grants Skill: Shattering Concoction"
+      ]
+    },
+    "key": "1_0:57141",
+    "parent": {
+      "id": 57141,
+      "name": "Brew Concoction",
+      "officialPassiveId": "AscendancyRanger3Notable7_Choice"
+    },
+    "schemaVersion": 1
+  },
+  "conclusion": {
+    "diagnosticOnly": "Computed outputs are positive engine diagnostics for the empty rehearsal build, not ratings or recommendations for a user build.",
+    "native1_0ChoiceSupported": false,
+    "passiveAdapterFeasible": true,
+    "reason": "PoB2 1_0 contains Brew Concoction (57141) but omits all five official choice-effect nodes, including Shattering (18940)."
+  },
+  "controls": {
+    "adapter1_0": {
+      "other": {
+        "load": {
+          "summary": {
+            "allocatedNodes": 0,
+            "ascendClassName": "Pathfinder",
+            "className": "Ranger",
+            "itemCount": 0,
+            "level": 90,
+            "mainSkillName": "Fireball",
+            "mainSocketGroup": 1,
+            "socketGroupCount": 1,
+            "treeVersion": "1_0"
+          },
+          "warnings": []
+        },
+        "probe": {
+          "adapterApplied": true,
+          "allocatedChoiceEffectIds": [
+            38004
+          ],
+          "availableSkills": [
+            "Fireball",
+            "Explosive Concoction"
+          ],
+          "itemCount": 0,
+          "parentAllocated": true,
+          "parentPresent": true,
+          "selectedNodeAllocated": true,
+          "selectedNodePresent": true,
+          "selectedSkill": {
+            "fromTree": true,
+            "grantedEffectId": "ExplosiveConcoctionPlayer",
+            "name": "Explosive Concoction",
+            "speed": 1.4025,
+            "totalDps": 519.9909
+          },
+          "selection": {
+            "effectId": 38004,
+            "parentId": 57141
+          },
+          "treeVersion": "1_0"
+        }
+      },
+      "shattering": {
+        "load": {
+          "summary": {
+            "allocatedNodes": 0,
+            "ascendClassName": "Pathfinder",
+            "className": "Ranger",
+            "itemCount": 0,
+            "level": 90,
+            "mainSkillName": "Fireball",
+            "mainSocketGroup": 1,
+            "socketGroupCount": 1,
+            "treeVersion": "1_0"
+          },
+          "warnings": []
+        },
+        "probe": {
+          "adapterApplied": true,
+          "allocatedChoiceEffectIds": [
+            18940
+          ],
+          "availableSkills": [
+            "Fireball",
+            "Shattering Concoction"
+          ],
+          "itemCount": 0,
+          "parentAllocated": true,
+          "parentPresent": true,
+          "selectedNodeAllocated": true,
+          "selectedNodePresent": true,
+          "selectedSkill": {
+            "fromTree": true,
+            "grantedEffectId": "ShatteringConcoctionPlayer",
+            "name": "Shattering Concoction",
+            "speed": 1.4025,
+            "totalDps": 471.661872
+          },
+          "selection": {
+            "effectId": 18940,
+            "parentId": 57141
+          },
+          "treeVersion": "1_0"
+        }
+      }
+    },
+    "native0_5": {
+      "other": {
+        "load": {
+          "summary": {
+            "allocatedNodes": 0,
+            "ascendClassName": "Pathfinder",
+            "className": "Ranger",
+            "itemCount": 0,
+            "level": 90,
+            "mainSkillName": "Fireball",
+            "mainSocketGroup": 1,
+            "socketGroupCount": 1,
+            "treeVersion": "0_5"
+          },
+          "warnings": []
+        },
+        "probe": {
+          "adapterApplied": false,
+          "allocatedChoiceEffectIds": [
+            38004
+          ],
+          "availableSkills": [
+            "Fireball",
+            "Explosive Concoction"
+          ],
+          "itemCount": 0,
+          "parentAllocated": true,
+          "parentPresent": true,
+          "selectedNodeAllocated": true,
+          "selectedNodePresent": true,
+          "selectedSkill": {
+            "fromTree": true,
+            "grantedEffectId": "ExplosiveConcoctionPlayer",
+            "name": "Explosive Concoction",
+            "speed": 1.4025,
+            "totalDps": 519.9909
+          },
+          "selection": {
+            "effectId": 38004,
+            "parentId": 57141
+          },
+          "treeVersion": "0_5"
+        }
+      },
+      "shattering": {
+        "load": {
+          "summary": {
+            "allocatedNodes": 0,
+            "ascendClassName": "Pathfinder",
+            "className": "Ranger",
+            "itemCount": 0,
+            "level": 90,
+            "mainSkillName": "Fireball",
+            "mainSocketGroup": 1,
+            "socketGroupCount": 1,
+            "treeVersion": "0_5"
+          },
+          "warnings": []
+        },
+        "probe": {
+          "adapterApplied": false,
+          "allocatedChoiceEffectIds": [
+            18940
+          ],
+          "availableSkills": [
+            "Fireball",
+            "Shattering Concoction"
+          ],
+          "itemCount": 0,
+          "parentAllocated": true,
+          "parentPresent": true,
+          "selectedNodeAllocated": true,
+          "selectedNodePresent": true,
+          "selectedSkill": {
+            "fromTree": true,
+            "grantedEffectId": "ShatteringConcoctionPlayer",
+            "name": "Shattering Concoction",
+            "speed": 1.4025,
+            "totalDps": 471.661872
+          },
+          "selection": {
+            "effectId": 18940,
+            "parentId": 57141
+          },
+          "treeVersion": "0_5"
+        }
+      }
+    },
+    "native1_0": {
+      "none": {
+        "load": {
+          "summary": {
+            "allocatedNodes": 0,
+            "ascendClassName": "Pathfinder",
+            "className": "Ranger",
+            "itemCount": 0,
+            "level": 90,
+            "mainSkillName": "Fireball",
+            "mainSocketGroup": 1,
+            "socketGroupCount": 1,
+            "treeVersion": "1_0"
+          },
+          "warnings": []
+        },
+        "probe": {
+          "adapterApplied": false,
+          "allocatedChoiceEffectIds": [],
+          "availableSkills": [
+            "Fireball"
+          ],
+          "itemCount": 0,
+          "parentAllocated": true,
+          "parentPresent": true,
+          "selectedNodeAllocated": false,
+          "selectedNodePresent": false,
+          "treeVersion": "1_0"
+        }
+      },
+      "other": {
+        "load": {
+          "summary": {
+            "allocatedNodes": 0,
+            "ascendClassName": "Pathfinder",
+            "className": "Ranger",
+            "itemCount": 0,
+            "level": 90,
+            "mainSkillName": "Fireball",
+            "mainSocketGroup": 1,
+            "socketGroupCount": 1,
+            "treeVersion": "1_0"
+          },
+          "warnings": []
+        },
+        "probe": {
+          "adapterApplied": false,
+          "allocatedChoiceEffectIds": [],
+          "availableSkills": [
+            "Fireball"
+          ],
+          "itemCount": 0,
+          "parentAllocated": true,
+          "parentPresent": true,
+          "selectedNodeAllocated": false,
+          "selectedNodePresent": false,
+          "treeVersion": "1_0"
+        }
+      },
+      "shattering": {
+        "load": {
+          "summary": {
+            "allocatedNodes": 0,
+            "ascendClassName": "Pathfinder",
+            "className": "Ranger",
+            "itemCount": 0,
+            "level": 90,
+            "mainSkillName": "Fireball",
+            "mainSocketGroup": 1,
+            "socketGroupCount": 1,
+            "treeVersion": "1_0"
+          },
+          "warnings": []
+        },
+        "probe": {
+          "adapterApplied": false,
+          "allocatedChoiceEffectIds": [],
+          "availableSkills": [
+            "Fireball"
+          ],
+          "itemCount": 0,
+          "parentAllocated": true,
+          "parentPresent": true,
+          "selectedNodeAllocated": false,
+          "selectedNodePresent": false,
+          "treeVersion": "1_0"
+        }
+      }
+    }
+  },
+  "officialChoice": {
+    "allEffectIds": [
+      38004,
+      18940,
+      56618,
+      58379,
+      9710
+    ],
+    "other": {
+      "id": 38004,
+      "name": "Explosive Concoction",
+      "stats": [
+        "Grants Skill: Explosive Concoction"
+      ]
+    },
+    "parent": {
+      "id": 57141,
+      "name": "Brew Concoction",
+      "officialPassiveId": "AscendancyRanger3Notable7_Choice"
+    },
+    "shattering": {
+      "id": 18940,
+      "name": "Shattering Concoction",
+      "stats": [
+        "Grants Skill: Shattering Concoction"
+      ]
+    }
+  },
+  "provenance": {
+    "commit": "9749e7f08309c73b53f18513215fb3bfbc5d226e",
+    "officialTreeCommit": "73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18",
+    "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+    "sourceHashes": {
+      "src/Data/Gems.lua": "28649ca509d1356fc44be7c020611c09bd189e385e6908955ae92d8855cf5ff6",
+      "src/Data/Skills/other.lua": "5af3c9dec27fc6bddb7c06b5a82e52c25014238302be5913797df372de0db9d7",
+      "src/HeadlessWrapper.lua": "c23402983ee99e683108f3da7182a67837fd76bf3594ae5cb91906ce691e16ad",
+      "src/TreeData/1_0/tree.lua": "482e422c324a764949509b7f5dfe35d89e1ae04a877059ad52c603bf719086da"
+    }
+  }
+}

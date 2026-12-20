@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Skull, Trash2 } from 'lucide-react';
 import { deathContentLabel, guessDeathContent } from '../engine/cheatsheetEngine';
+import { currentResults } from '../engine/calculationEvidence';
+import { pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
 import {
   DAMAGE_KINDS,
@@ -25,12 +27,18 @@ const LOG_PAGE_SIZE = 10;
 
 export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
   const [note, setNote] = useState('');
+  const [zoneDraft, setZoneDraft] = useState('');
   const [modIds, setModIds] = useState<string[]>([]);
   const [contentId, setContentId] = useState<string>('auto');
   const [showAll, setShowAll] = useState(false);
+  const [selectedPendingId, setSelectedPendingId] = useState<string | null>(null);
 
   const analysis = store.deathAnalysis;
   const pending = useMemo(() => store.deathLogs.filter((d) => d.damageType === '미분류'), [store.deathLogs]);
+  const activePending = useMemo(
+    () => (selectedPendingId ? pending.find((d) => d.id === selectedPendingId) : undefined) ?? pending[0] ?? null,
+    [pending, selectedPendingId],
+  );
   const maxCount = Math.max(1, ...analysis.byDamage.map((row) => row.count));
   const topDamage = analysis.byDamage.reduce((best, row) => (row.count > best.count ? row : best), analysis.byDamage[0]);
 
@@ -43,15 +51,15 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
   );
   const autoContentId = guessDeathContent(store.cheatSheets, store.currentZone);
   // A pending death with no saved content still shows a guess. Classifying with 자동 must store that same id.
-  const pendingAutoContentId = pending[0]
-    ? (pending[0].contentId ?? guessDeathContent(store.cheatSheets, pending[0].zone))
+  const pendingAutoContentId = activePending
+    ? (activePending.contentId ?? guessDeathContent(store.cheatSheets, activePending.zone))
     : autoContentId;
 
   const toggleMod = (id: string) => setModIds((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]));
 
-  // The form describes one death. Left filled in, it would file the next death under the same content.
   const resetForm = () => {
     setNote('');
+    setZoneDraft('');
     setModIds([]);
     setContentId('auto');
   };
@@ -60,11 +68,11 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
     store.addDeathLog(type, note.trim(), {
       contentId: contentId === 'auto' ? undefined : contentId,
       modIds,
+      zone: zoneDraft.trim() || undefined,
     });
     resetForm();
   };
 
-  // Classifying a pending death also files the note and map modifiers chosen in the form.
   const classify = (entry: DeathLogEntry, type: DamageKind) => {
     store.updateDeathLog(entry.id, {
       damageType: type,
@@ -107,24 +115,60 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
               <div className="death-pending" aria-label="분류를 기다리는 사망">
                 <div className="death-pending-head">
                   <strong>분류 대기 {pending.length}회</strong>
-                  <span>로그가 감지한 사망입니다. 아래에서 속성을 누르면 가장 최근 것부터 분류합니다.</span>
+                  <span>분류할 기록을 클릭해 선택한 뒤 아래 피해 속성을 누르세요.</span>
                 </div>
-                {pending.slice(0, 3).map((entry) => (
-                  <div key={entry.id} className="death-pending-row">
-                    <span className="mono">{entry.timestamp}</span>
-                    <span className="cell-strong">{entry.zone}</span>
-                    <span className="meta-chip">{deathContentLabel(store.cheatSheets, entry.contentId)}</span>
-                    <button
-                      type="button"
-                      className="pin-btn"
-                      aria-label={`${entry.timestamp} ${entry.zone} 사망 기록 삭제`}
-                      title="기록 삭제"
-                      onClick={() => store.deleteDeathLog(entry.id)}
+                {pending.slice(0, 10).map((entry) => {
+                  const isTarget = activePending?.id === entry.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="death-pending-row"
+                      style={{
+                        background: isTarget ? 'var(--gold-dim)' : undefined,
+                        borderRadius: 5,
+                        padding: '4px 6px',
+                      }}
                     >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        aria-pressed={isTarget}
+                        onClick={() => setSelectedPendingId(entry.id)}
+                        style={{
+                          gridColumn: '1 / 4',
+                          display: 'grid',
+                          gridTemplateColumns: '44px minmax(0, 1fr) auto',
+                          alignItems: 'center',
+                          gap: 10,
+                          width: '100%',
+                          background: 'none',
+                          border: 'none',
+                          borderRadius: 4,
+                          padding: '2px 0',
+                          color: 'inherit',
+                          font: 'inherit',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span className="mono">{entry.timestamp}</span>
+                        <span className="cell-strong" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {entry.zone}
+                          {isTarget && <span className="tag tag-gold">분류 대상</span>}
+                        </span>
+                        <span className="meta-chip">{deathContentLabel(store.cheatSheets, entry.contentId)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="pin-btn"
+                        aria-label={`${entry.timestamp} ${entry.zone} 사망 기록 삭제`}
+                        title="기록 삭제"
+                        onClick={() => store.deleteDeathLog(entry.id)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -142,6 +186,17 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
                   ))}
                 </select>
               </label>
+              {!activePending && (
+                <label className="calc-field" style={{ flex: '0 0 160px' }}>
+                  구역 (선택)
+                  <input
+                    className="input"
+                    placeholder={store.currentZone === '로그 감시 대기 중' ? '예: T15 균열 보스' : store.currentZone}
+                    value={zoneDraft}
+                    onChange={(e) => setZoneDraft(e.target.value)}
+                  />
+                </label>
+              )}
               <label className="calc-field" style={{ flex: 1 }}>
                 메모
                 <input
@@ -175,7 +230,7 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
 
             <div>
               <div className="death-form-label">
-                {pending.length > 0 ? `주 피해 속성 (${pending[0].timestamp} ${pending[0].zone} 분류)` : '주 피해 속성 (새 기록 추가)'}
+                {activePending ? `주 피해 속성 (${activePending.timestamp} ${activePending.zone} 분류)` : '주 피해 속성 (새 기록 추가)'}
               </div>
               <div className="death-type-grid">
                 {DAMAGE_KINDS.map((dmg) => (
@@ -183,7 +238,7 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
                     key={dmg}
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => (pending.length > 0 ? classify(pending[0], dmg) : recordManual(dmg))}
+                    onClick={() => (activePending ? classify(activePending, dmg) : recordManual(dmg))}
                   >
                     {dmg}
                   </button>
@@ -197,9 +252,24 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
           <div className="panel-header">
             <h2 className="panel-title">취약점 진단</h2>
             <span className="panel-hint">
-              {store.pob2Report
-                ? `현재 빌드 원소 저항 ${store.pob2Report.eleResPct}% · 카오스 저항 ${store.pob2Report.chaosResPct}%`
-                : '빌드 데이터를 불러오는 중'}
+              {(() => {
+                const precisePlayer = currentResults(store.pobPrecise?.view)?.player;
+                if (precisePlayer) {
+                  const minEle = Math.round(
+                    Math.min(
+                      pobNum(precisePlayer, 'FireResist') ?? 0,
+                      pobNum(precisePlayer, 'ColdResist') ?? 0,
+                      pobNum(precisePlayer, 'LightningResist') ?? 0,
+                    ),
+                  );
+                  const chaos = Math.round(pobNum(precisePlayer, 'ChaosResist') ?? 0);
+                  return `PoB2 정밀 · 원소 저항 ${minEle}% · 카오스 저항 ${chaos}%`;
+                }
+                if (store.pob2Report?.calculation.completeDpsAvailable) {
+                  return `현재 빌드 원소 저항 ${store.pob2Report.eleResPct}% · 카오스 저항 ${store.pob2Report.chaosResPct}%`;
+                }
+                return store.pob2Report ? '1.0 정밀 계산 대기 (PoB2 엔진 연결 시 표시)' : '빌드 데이터를 불러오는 중';
+              })()}
             </span>
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -251,11 +321,24 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
       </div>
 
       <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h2 className="panel-title">사망 로그</h2>
-          <span className="panel-hint">
-            {store.logWatchActive ? 'Client.txt 사망을 자동으로 기록 중' : '게임 로그 감시를 켜면 자동으로 기록됩니다'}
-          </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {store.isDesktop ? (
+              <>
+                <span className="panel-hint">
+                  {store.logWatchActive ? '게임 자동 연동 중 — 사망 시 자동 기록됩니다' : '게임 자동 연동을 켜면 사망 시 자동 기록됩니다'}
+                </span>
+                {!store.logWatchActive && (
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => void store.toggleLogWatcher()}>
+                    게임 자동 연동 켜기
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="panel-hint">위 양식에서 사망 원인을 직접 기록하면 위험 제외 검색어를 자동 생성합니다.</span>
+            )}
+          </div>
         </div>
         <div className="table-x-scroll">
           <table className="data-table compact">

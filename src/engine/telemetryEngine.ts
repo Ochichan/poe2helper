@@ -1,4 +1,5 @@
 import type { CampaignRewardStep, CommanderSlot, MapRunRecord } from '../types/poe2';
+import { classifyZone } from './clientLogParser';
 
 export interface MappingTelemetrySummary {
   totalMaps: number;
@@ -8,6 +9,29 @@ export interface MappingTelemetrySummary {
   hideoutLavaPct: number;
   totalDeaths: number;
   totalActiveSec: number;
+}
+
+export function createCompletedMapRun(input: {
+  id: string;
+  zone: string;
+  timestamp: string;
+  durationSec: number;
+  hideoutBeforeSec: number;
+  deaths: number;
+  isTrial: boolean;
+}): MapRunRecord | null {
+  if (input.isTrial || !classifyZone(input.zone).isMap) return null;
+  return {
+    id: input.id,
+    zone: input.zone,
+    // Client.txt does not expose the consumed Waystone tier on hideout return.
+    tier: 0,
+    startedAt: input.timestamp,
+    durationSec: input.durationSec,
+    hideoutBeforeSec: input.hideoutBeforeSec,
+    deaths: input.deaths,
+    completed: true,
+  };
 }
 
 export function computeMappingTelemetry(runs: MapRunRecord[]): MappingTelemetrySummary {
@@ -82,13 +106,11 @@ export function formatDuration(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-/** Wall-clock end of an active dispatch in epoch milliseconds, or null when the commander is not active. */
 export function commanderEndsAtMs(cmd: CommanderSlot): number | null {
   if (cmd.status !== 'active' || typeof cmd.startedAt !== 'number') return null;
   return cmd.startedAt + cmd.durationSec * 1000;
 }
 
-/** Seconds left on a dispatch at `nowMs`. Idle and finished commanders report their stored value. */
 export function commanderRemainingSec(cmd: CommanderSlot, nowMs: number): number {
   const endsAt = commanderEndsAtMs(cmd);
   if (endsAt === null) return cmd.remainingSec;
@@ -96,10 +118,7 @@ export function commanderRemainingSec(cmd: CommanderSlot, nowMs: number): number
   return Math.min(cmd.durationSec, Math.max(0, Math.ceil((endsAt - nowMs) / 1000)));
 }
 
-/**
- * Marks every active dispatch whose end time has passed as ready to claim.
- * Returns the same array when nothing finished, so React state stays referentially stable.
- */
+/** Settles finished dispatches; returns same array ref when unchanged. */
 export function settleCommanders(commanders: CommanderSlot[], nowMs: number): CommanderSlot[] {
   let changed = false;
   const next = commanders.map((cmd) => {
@@ -111,10 +130,6 @@ export function settleCommanders(commanders: CommanderSlot[], nowMs: number): Co
   return changed ? next : commanders;
 }
 
-/**
- * Prepares loaded commanders for wall-clock timing. An active dispatch saved without a start time
- * gets one derived from its stored remaining seconds, then finished dispatches are settled.
- */
 export function normalizeCommanders(commanders: CommanderSlot[], nowMs: number): CommanderSlot[] {
   const needsAnchor = (cmd: CommanderSlot) => cmd.status === 'active' && typeof cmd.startedAt !== 'number';
   const anchored = commanders.some(needsAnchor)

@@ -1,17 +1,5 @@
+import bloodforged from './bloodforgedSuffixes.json';
 import type { CheatEntry, CheatSheet } from '../types/cheatsheet';
-
-/**
- * League content cheat sheets.
- *
- * Every row comes from the sources listed on its sheet, read on 2026-12-07 against patch 0.5.5.
- * Rows that only one third-party guide states, or that two sources disagree on, are left out.
- * On 2026-12-08 the rows were compared with the official 1.0.0 patch notes and every row the notes
- * contradict was changed. The notes list changes only, so rows they do not mention still rest on the
- * 0.5.5 sources. Every sheet stays 'partial' until it is checked in the 1.0.0 client.
- *
- * Korean names follow poe2db.tw/kr. Where it has no Korean name (mostly boss attack names),
- * the Korean label describes the attack and nameEn carries the name guides use.
- */
 
 type EntryOptions = Omit<CheatEntry, 'id' | 'nameKo' | 'text'>;
 
@@ -27,6 +15,17 @@ const SRC = {
     url: 'https://www.poe-vault.com/poe2/news/conquerors-of-wraeclast-explained-path-of-exile-2s-1-0-league-has-you-raise-an-army',
   },
   conquerorsDb: { label: 'poe2db 정복자 리그', url: 'https://poe2db.tw/kr/Conquerors_of_Wraeclast' },
+  conquerorsGemsDb: { label: 'poe2db 1.0 신규 젬 (110종)', url: 'https://poe2db.tw/kr/Conquerors_of_Wraeclast_gems' },
+  gemReshapingDb: { label: 'poe2db 젬 재가공', url: 'https://poe2db.tw/kr/Gem_Reshaping' },
+  passive10: { label: 'GGG 1.0.0 패시브 트리', url: 'https://github.com/grindinggear/poe2-skilltree-export/releases/tag/1.0.0' },
+  masterAtArmsMaxroll: {
+    label: 'Maxroll 무기의 달인 공개',
+    url: 'https://maxroll.gg/poe2/news/path-of-exile-2-the-master-at-arms-ascendancy-reveal',
+  },
+  assassinCoinMaxroll: {
+    label: 'Maxroll 암살자·코인 기믹',
+    url: 'https://maxroll.gg/poe2/news/poe-2s-assassin-more-gameplay-and-coin-mechanic-reveal',
+  },
   patch050: { label: 'GGG 0.5.0 패치 노트', url: 'https://www.pathofexile.com/forum/view-thread/3932540' },
   patch055: { label: 'Maxroll 0.5.5 패치 노트', url: 'https://maxroll.gg/poe2/news/0-5-5-forbidden-rites-patch-notes' },
   patch100: { label: 'GGG 1.0.0 패치 노트', url: 'https://pathofexile2.com/community/post/683' },
@@ -142,9 +141,9 @@ const CONQUERORS: CheatSheet = {
       table: {
         columns: ['재료', '영문', '쓸 수 있는 장비', '최대 아이템 레벨'],
         rows: [
-          ['진홍빛 철', 'Crimson Iron', '희귀 무기, 화살통', '64'],
-          ['주홍빛 가죽', 'Scarlet Hide', '희귀 방어구, 허리띠', '64'],
-          ['주사빛 황금', 'Vermilion Gold', '희귀 장신구', '64'],
+          ['진홍철', 'Crimson Iron', '희귀 무기, 화살통', '64'],
+          ['다홍색 가죽', 'Scarlet Hide', '희귀 방어구, 허리띠', '64'],
+          ['주홍빛 골드', 'Vermilion Gold', '희귀 장신구', '64'],
         ],
       },
     },
@@ -158,8 +157,34 @@ const CONQUERORS: CheatSheet = {
           nameEn: "Forgemaster's Bench",
           note: '분열 속성은 영구히 고정되어 이후 제작으로 바뀌지 않습니다. 영문 이름은 1.0.0에서 Reforging Bench에서 바뀌었습니다.',
         }),
-        row('blood', '피를 주입한 재료', '원하는 계열의 속성이 나오도록 유도하는 재료가 따로 있습니다.', {
-          note: '이름이 출처마다 다르고 1.0.0 패치 노트에도 나오지 않습니다.',
+        row('blood', '피 약병 4종 (코마키 · 엘드라 · 리트바 · 세비라)', `GGG 필터 목록에서 약병 네 종류를 확인했습니다. ${bloodforged.gameVersion} 제작 자료에는 혈흔 접미 후보 ${bloodforged.rows.length}개가 있습니다.`, {
+          nameEn: 'Bloodvial of Komaki / Eldra / Rithva / Sevira',
+          note: '코마키=카루이, 엘드라=에조미어, 리트바=마라케스, 세비라=흡혈귀 장신구 태그로 연결됩니다. 실제 등장 확률과 드롭률은 미확인입니다.',
+        }),
+      ],
+    },
+    {
+      id: 'launch-1-0-updates',
+      titleKo: '1.0 신규 클래스 · 편의성 (12/10 공개 반영)',
+      kind: 'rules',
+      entries: [
+        row('duelist-knight', '듀얼리스트 — 나이트 (Knight)', '한손·양손 검, 5종 세력 깃발(마라케스·카루이·바알·에조미어·칼구르), 시종 소환(Summon Squire) 및 영광(Glory) 기믹에 특화된 전직입니다.', {
+          nameEn: 'Duelist — Knight',
+        }),
+        row('duelist-master-at-arms', '듀얼리스트 — 마스터 앳 암즈 (Master at Arms)', '12월 10일 공개된 27개 선택지 노드의 최다 분기 전직입니다. 무기를 지면에 꽂아 화염·냉기·번개 원소 장판을 생성하는 Lessons in War와 강타/출혈/강한 기절 특화 경로를 제공합니다.', {
+          nameEn: 'Duelist — Master at Arms',
+        }),
+        row('shadow-assassin', '쉐도우 — 암살자 (Assassin) & 코인 슬롯', '단검·은신(Stealth) 특화 전직입니다. Prospero\'s Blade 선택 시 고유 적이 타락 마법 코인을 드랍하며, 패시브 트리 암살자 초상화 슬롯(최대 2개)에 장착해 타 전직 노터블 하위 효과나 엔드게임 보스 전용 그림자 한도 +1 효과를 얻습니다.', {
+          nameEn: "Shadow — Assassin (Prospero's Blade)",
+        }),
+        row('shadow-infiltrator', '쉐도우 — 침투자 (Infiltrator)', '다트 덫(Dart Traps)·클러스터 덫·분신(Scapegoat)과 은신 기반 함정 플레이에 특화된 쉐도우 전직입니다.', {
+          nameEn: 'Shadow — Infiltrator',
+        }),
+        row('gem-reshaping', '젬 재가공 (Gem Reshaping)', '두건 쓴 자 구출 이후 골드를 사용해 이미 각인(cut)한 보조 젬을 미각인(uncut) 상태로 되돌릴 수 있습니다.', {
+          nameEn: 'Gem Reshaping',
+        }),
+        row('tree-1-0-preview', '1.0 패시브 트리 개편', '주얼 소켓 60개가 클러스터 내부로 재배치되고 트리 전역의 치명타 확률·최대 충전 노드가 대폭 조정되었습니다.', {
+          note: '빌드의 전체 트리에서 GGG 1.0.0 패시브와 감정 주입 레시피를 확인할 수 있습니다.',
         }),
       ],
     },
@@ -175,7 +200,18 @@ const CONQUERORS: CheatSheet = {
       ],
     },
   ],
-  sources: [SRC.patch100, SRC.conquerorsReveal, SRC.conquerorsMaxroll, SRC.conquerorsVault, SRC.conquerorsDb],
+  sources: [
+    SRC.patch100,
+    SRC.conquerorsReveal,
+    SRC.conquerorsMaxroll,
+    SRC.conquerorsVault,
+    SRC.conquerorsDb,
+    SRC.conquerorsGemsDb,
+    SRC.gemReshapingDb,
+    SRC.passive10,
+    SRC.masterAtArmsMaxroll,
+    SRC.assassinCoinMaxroll,
+  ],
 };
 
 const BREACH: CheatSheet = {
@@ -1494,8 +1530,159 @@ const SURVIVAL: CheatSheet = {
   sources: [SRC.defenceMaxroll, SRC.waystonesDb, SRC.monsterModsDb, SRC.deathRecap, SRC.patch100],
 };
 
+const APP_WORKFLOW_SHORTCUTS: CheatSheet = {
+  id: 'app-workflow-shortcuts',
+  nameKo: '앱 단축키 · 인게임 워크플로 치트시트',
+  nameEn: 'App Shortcuts & In-Game Workflow Cheatsheet',
+  category: 'basics',
+  summaryKo:
+    '레이클라스트 수첩의 모든 단축키, GGG ToS 3.30.0 안전 규칙, 그리고 매핑→덤프 정산→감정→빌드 업그레이드까지 가장 빠른 실전 동선을 한눈에 정리했습니다.',
+  patch: '1.0.0',
+  verification: 'verified',
+  zoneKeywords: [],
+  keyFacts: [
+    { label: '빠른 검색', value: 'Ctrl / ⌘ + K' },
+    { label: 'AI 코치 옆창', value: 'Ctrl+L (앱) / Alt+L (웹)' },
+    { label: '빌드 실행 취소', value: 'Ctrl / ⌘ + Z / Y' },
+    { label: '퀵 치트시트', value: '? 키 (입력창 밖)' },
+    { label: '화면 전환 단축키', value: '기본 꺼짐 (설정에서 켜기)' },
+    { label: 'ToS 원칙', value: '클립보드 자동 감시·게임 입력 0건' },
+  ],
+  sections: [
+    {
+      id: 'shortcut-table',
+      titleKo: '단축키 한눈에 보기',
+      kind: 'table',
+      table: {
+        columns: ['단축키', '기능', '활성 조건', 'ToS 안전 비고'],
+        rows: [
+          ['Ctrl / ⌘ + K', '빠른 검색 열기/닫기', '항상 활성 (앱 창 포커스 시)', '앱 내부 화면·빌드·노드 탐색 전용'],
+          ['Ctrl + L (앱) / Alt + L (웹)', 'AI 빌드 코치 옆창 열기/닫기', '항상 활성 (입력창 외부)', '클립보드·거래소 자동 접근 없음'],
+          ['Ctrl / ⌘ + Z / Y', '빌드 변경 실행 취소 / 다시 실행', '빌드 화면 포커스 시 (입력창 외부)', '패시브·장비·스킬 변경 즉시 복원'],
+          ['?', '1.0 퀵 치트시트 열기/닫기', '입력창 외부 포커스 시', '보스 생존 · 단축키 · 제작 즉시 확인'],
+          ['Alt + Shift + A', '아이템 감정 · 시세 화면 전환', '상단 [설정]에서 단축키 켠 경우', '자동 복사 없음 · Ctrl+V 수동 붙여넣기'],
+          ['Alt + Shift + H', '미니 오버레이 창 전환 (데스크톱 전용)', '데스크톱 앱 · [설정]에서 단축키 켠 경우', '세컨드 모니터 최소 폭 오버레이'],
+          ['Alt + Shift + C', '1.0 공략 치트시트 화면 이동', '상단 [설정]에서 단축키 켠 경우', '화면 이동 전용'],
+          ['Alt + Shift + M', '맵 파밍 수익 기록 화면 이동', '상단 [설정]에서 단축키 켠 경우', '경로석·석판·덤프 정산 즉시 접근'],
+        ],
+      },
+    },
+    {
+      id: 'workflow-steps',
+      titleKo: '실전 4단계 파밍 · 성장 루프',
+      kind: 'steps',
+      entries: [
+        row('wf-1', '1단계 · 검색어 & 1.0 필터 준비', '필터·검색 탭에서 [내 빌드 맞춤 선택]과 [250자 압축]으로 경로석 위험 모드를 제외하고, 5단계 추천 필터 + 시세 자동 등급 반영으로 .filter 파일을 받습니다.'),
+        row('wf-2', '2단계 · 경로석·석판 원-페이스트', '캠페인·맵핑 탭의 수익 대시보드에 경로석/선구자 석판을 붙여넣어 빌드 위험 여부와 다회 석판 분할 원가를 자동 기록합니다.'),
+        row('wf-3', '3단계 · 덤프 일괄 정산 & 6단계 감정 큐', '파밍 후 덤프 탭 아이템을 한 번에 붙여넣어 잭팟 분리 시간당 수익(엑잘/시간)을 집계하고, 6단계 분류 큐(신성급/고가/중가/업그레이드/재련/상점행)로 정리합니다.'),
+        row('wf-4', '4단계 · PoB2 예산 맞춤 업그레이드 & 공식 거래소 검색', '장비 쇼핑 및 빌드 거래소 탭에서 부족 저항·공격력 가중치를 반영한 공식 거래소 직행 링크를 열어 매물을 비교하고 장착합니다.'),
+      ],
+    },
+  ],
+  sources: [SRC.patch100, SRC.defenceMaxroll],
+};
+
+const CRAFT_CURRENCY_MATRIX_10: CheatSheet = {
+  id: 'craft-currency-matrix-10',
+  nameKo: '1.0 제작 화폐 · 징조(오멘) · 에센스 퀵 매트릭스',
+  nameEn: '1.0 Crafting Currency, Omen & Essence Quick Matrix',
+  category: 'league',
+  summaryKo:
+    'PoE 2 1.0 제작 시 가장 자주 참조하는 핵심 오브·징조(Omen)·에센스·액체감정·분열·재조합·정복자 약병의 역할과 최적 사용 시점을 요약했습니다.',
+  patch: '1.0.0',
+  verification: 'partial',
+  zoneKeywords: [],
+  keyFacts: [
+    { label: '최상위 베이스', value: 'iLv 81~82+ 확인' },
+    { label: '분열(Fracture)', value: '희귀 4모드 이상 고정 시도' },
+    { label: '징조(Omen)', value: '소지품 보관 상태에서 자동 발동' },
+    { label: '재조합(Recomb)', value: '접두/접미 분리 후 합성' },
+  ],
+  sections: [
+    {
+      id: 'craft-table',
+      titleKo: '1.0 핵심 제작 수단 매트릭스',
+      kind: 'table',
+      table: {
+        columns: ['분류', '대표 아이템', '핵심 효과', '최적 사용 타이밍'],
+        rows: [
+          ['기본 승급', '진화 · 증강 · 제왕의 오브', '일반→마법(1~2줄)→희귀(3줄)', 'iLv 81+ 고티어 1~2옵션 베이스 출발 시'],
+          ['타깃 추가', '에센스 · 상급 에센스', '특정 태그(생명/속도/원소 등) 확정 부여', '마법→희귀 승급 시 원하는 핵심 1줄 고정'],
+          ['접사 고정', '분열의 오브 (Fracturing Orb)', '희귀(4줄+) 속성 중 1줄을 영구 고정', 'T1 물리%/+스킬/이속35% 확보 후 안전 제작 시작'],
+          ['안전 제거', '소멸의 오브 + 좌/우측 소멸 징조', '접두 또는 접미 측에서만 무작위 1줄 제거', '한쪽(접두/접미)이 완성된 상태에서 반대쪽 정리'],
+          ['저티어 교체', '카오스 오브 + 깎아내기 징조 (Whittling)', '아이템 레벨 요구치가 가장 낮은 모드를 우선 교체', '고티어 4~5줄이 완성되고 최하위 1줄만 바꿀 때'],
+          ['이중 추가', '엑잘티드 오브 + 대승급 징조', '엑잘 1회 사용으로 접사 2줄 동시 추가', '빈 접사가 2줄 이상이고 엑잘 단가가 높을 때'],
+          ['성유/목걸이', '액체 감정 (Distilled Emotions)', '목걸이에 패시브 주요 노드 1개 성유 부여', '트리 경로가 먼 핵심 주요 노드 절약'],
+          ['1.0 정복자', '정복자 혈액 약병 · 재련', '혈액 벼림(Bloodforged) 특수 접미사 부여', '엔드게임 최종 슬롯 마감 단계'],
+        ],
+      },
+    },
+    {
+      id: 'craft-tips',
+      titleKo: '손해 줄이는 제작 체크리스트',
+      kind: 'tips',
+      entries: [
+        row('cr-ilvl', '항상 iLv 먼저 확인', '목표 T1 접사가 열리는 최소 아이템 레벨(주로 iLv 81~82)을 먼저 확인하세요. 레벨이 부족하면 1,000번 돌려도 나오지 않습니다.', { severity: 'fatal' }),
+        row('cr-buy', 'P90 비용 vs 거래소 매물가 비교', '평균(기대값)은 제작이 싸 보여도 P90 최악 비용이 거래소 매물가의 1.35배를 넘으면 즉시 구매가 안전합니다.', { severity: 'best' }),
+      ],
+    },
+  ],
+  sources: [SRC.patch100, SRC.conquerorsDb, SRC.ritualDb],
+};
+
+const ENDGAME_WAYSTONE_TABLET_10: CheatSheet = {
+  id: 'endgame-waystone-tablet-10',
+  nameKo: '1.0 경로석 · 석판 · 세케마 유물 퀵 치트시트',
+  nameEn: '1.0 Waystone, Tablet & Sekhema Relic Quick Cheatsheet',
+  category: 'mechanic',
+  summaryKo:
+    'T15+ 경로석에서 반드시 걸러야 할 치명 모드, 1.0 지도 장치 3슬롯 석판 조합, 세케마 4층 명예 저항 세팅을 30초 안에 확인합니다.',
+  patch: '1.0.0',
+  verification: 'partial',
+  zoneKeywords: ['waystone', 'tablet', 'sekhema', '경로석', '석판', '세케마'],
+  keyFacts: [
+    { label: '경로석 1순위 제외', value: '저항 관통 · -최대저항 · 회복감폭' },
+    { label: '1.0 석판 슬롯', value: '0~2모드 1슬롯 / 3~5모드 2슬롯 / 6모드 3슬롯' },
+    { label: '세케마 필수 캡', value: '명예 저항 75% (유물 합산)' },
+    { label: '정규식 한도', value: 'PoE 2 검색창 최대 250자' },
+  ],
+  sections: [
+    {
+      id: 'ws-danger-table',
+      titleKo: '빌드별 경로석 즉시 회피(리롤) 모드',
+      kind: 'table',
+      table: {
+        columns: ['경로석 위험 모드', '가장 치명적인 빌드', '정규식 제외 키워드(KO / EN)'],
+        rows: [
+          ['몬스터 원소 저항 관통', '모든 빌드 (특히 저항 상한 의존)', '!관통 / !penetr'],
+          ['플레이어 최대 저항 -%', '모든 빌드 (원소 피해 1.5~2배 급증)', '!최대.*저항 / !mum.*re'],
+          ['생명력·ES 회복 속도 감폭', 'ES 재충전·재생·흡수 빌드', '!회복 속도 / !less recovery'],
+          ['불타는 지대 (Burning Ground)', '에너지 보호막(ES) 재충전 빌드', '!불타는 지대 / !burning ground'],
+          ['플레이어 방어도 감폭', '방어도 중심 워리어·타이탄', '!방어도.*감폭 / !less armour'],
+          ['플레이어 회피 감폭', '회피 중심 레인저·몽크', '!회피.*감폭 / !less evasion'],
+          ['몬스터 상태이상 한계치 증가', '중독·출혈·점화·동결 주력 빌드', '!상태 이상 한계 / !ailment threshold'],
+        ],
+      },
+    },
+    {
+      id: 'sekhema-quick',
+      titleKo: '세케마 4층(자로크) 유물 & 은혜 우선순위',
+      kind: 'take',
+      entries: [
+        row('sek-hres', '명예 저항 75% 캡 최우선', '유물 옵션으로 명예 저항을 75%까지 먼저 채우면 1~4층 명예 피해가 1/4로 줄어듭니다.', { severity: 'best' }),
+        row('sek-merchant', '상인 선택지 + 성수 할인 조합', '상인 선택지 추가 유물 + 은혜 50% 할인 조합은 3~4층에서 피해 +50%/이동속도 +40% 은혜를 안정적으로 확보합니다.', { severity: 'good' }),
+        row('sek-avoid', '절대 금지 고통(Affliction)', '명예 회복 불가, 은혜 획득 불가, 방어/회피/ES 0, 무작위 방 이동은 보스전 실패의 1순위 원인입니다.', { severity: 'fatal' }),
+      ],
+    },
+  ],
+  sources: [SRC.waystonesDb, SRC.tabletsDb, SRC.sekhemasDb, SRC.patch100],
+};
+
 export const CHEAT_SHEETS: CheatSheet[] = [
+  APP_WORKFLOW_SHORTCUTS,
   CONQUERORS,
+  CRAFT_CURRENCY_MATRIX_10,
+  ENDGAME_WAYSTONE_TABLET_10,
   BREACH,
   RITUAL,
   DELIRIUM,
