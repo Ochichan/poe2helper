@@ -61,7 +61,7 @@ export function runSequence(seq, { devModules = true, trace = false } = {}) {
     const bundleDir = join(tmp, 'bundle');
     unpackBundle(join(pob2, 'pob2-bundle.bin'), bundleDir);
     const resolved = seq.map((call) => {
-      const args = { ...(call.args ?? {}) };
+      const args = { ...call.args };
       if (args.xmlFile) {
         args.xml = readFileSync(resolve(root, args.xmlFile), 'utf8');
         delete args.xmlFile;

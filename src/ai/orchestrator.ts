@@ -1140,8 +1140,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             '- 예산 계층을 올리거나 리스펙 허용치·장비 보강 후 다시 탐색해 보세요.',
           ].join('\n');
     }
-  } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
-    await explainDeaths();
   } else if (/정신력|spirit|예약\s*초과/.test(q)) {
     if (!isTsComplete) {
       const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });

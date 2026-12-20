@@ -4,7 +4,7 @@ import {
   mergeBuildConfig,
   sameBuildConfig,
 } from '../engine/buildConfigEngine';
-import { gearTextSignature } from '../engine/pobItemText';
+import { gearTextSignature } from '../engine/gearTextSignature';
 import { itemCopyForParsing } from '../engine/itemCopyText';
 import { readWeaponDamageProperties } from '../engine/weaponDamageProperties';
 import { DEFAULT_PATCH_05_ESTIMATE_RULES } from './pob2Defaults';

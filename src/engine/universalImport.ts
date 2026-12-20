@@ -751,7 +751,7 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
     return { kind: 'pob2_code_or_xml', labelKo: xmlProbe.startsWith('<') ? 'PoB2 XML 코드' : '빌드 공유 코드' };
   }
 
-  if (/^\{/.test(trimmed)) {
+  if (trimmed.startsWith('{')) {
     const tryParseJsonObject = (rawJson: string): Record<string, unknown> | null => {
       try {
         const p = JSON.parse(rawJson) as unknown;
@@ -1882,6 +1882,7 @@ export function safeKoreanFileName(rawName: string, ext: string): string {
   const cleanExt = ext.startsWith('.') ? ext : `.${ext}`;
   const stem = rawName
     .trim()
+    // oxlint-disable-next-line no-control-regex -- Strip control bytes from exported filenames.
     .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ')
     .replace(/\s+/g, '-')
     .replace(/^[.-]+|[.-]+$/g, '')

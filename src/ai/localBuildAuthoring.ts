@@ -90,6 +90,7 @@ function jsonObject(text: string): Record<string, unknown> | null {
 }
 
 function safeFileStem(value: string) {
+  // oxlint-disable-next-line no-control-regex -- Strip control bytes from exported filenames.
   const stem = value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/[. ]+$/g, '').trim();
   return stem || 'guide';
 }
@@ -377,9 +378,18 @@ export async function runLocalBuildAuthoring(
   const supportIds = supportsMentioned
     ? [...userText.matchAll(/\b(Support[A-Za-z0-9_]*Player)\b/g)].map((match) => match[1])
     : [];
-  if (skillLevelMentioned) skillLevel === undefined ? missing.push('스킬 레벨 값') : skillPatch.gemLevel = Number(skillLevel);
-  if (qualityMentioned) quality === undefined ? missing.push('퀄리티 값') : skillPatch.quality = Number(quality);
-  if (activeSkillMentioned) activeSkillId === undefined ? missing.push('스킬 내부 ID') : skillPatch.activeSkillId = activeSkillId;
+  if (skillLevelMentioned) {
+    if (skillLevel === undefined) missing.push('스킬 레벨 값');
+    else skillPatch.gemLevel = Number(skillLevel);
+  }
+  if (qualityMentioned) {
+    if (quality === undefined) missing.push('퀄리티 값');
+    else skillPatch.quality = Number(quality);
+  }
+  if (activeSkillMentioned) {
+    if (activeSkillId === undefined) missing.push('스킬 내부 ID');
+    else skillPatch.activeSkillId = activeSkillId;
+  }
   if (supportsMentioned) {
     if (supportIds.length > 0) skillPatch.supportIds = [...new Set(supportIds)];
     else if (supportsExplicitIdMentioned) missing.push('보조 젬 내부 ID');
@@ -437,8 +447,14 @@ export async function runLocalBuildAuthoring(
   const enemyLevel = q.match(/적\s*레벨(?:을|를)?\s*(\d+)/i)?.[1];
   const enemyResistance = q.match(/적\s*(?:원소\s*)?저항(?:을|를)?\s*(-?\d+(?:\.\d+)?)\s*%?/i)?.[1];
   const enemyHitDamage = q.match(/적\s*피격\s*피해(?:를|을)?\s*(\d+(?:\.\d+)?)/i)?.[1];
-  if (enemyLevelMentioned) enemyLevel === undefined ? missing.push('적 레벨 값') : buildPatch.enemyLevel = Number(enemyLevel);
-  if (enemyResistanceMentioned) enemyResistance === undefined ? missing.push('적 저항 값') : buildPatch.enemyResPct = Number(enemyResistance);
+  if (enemyLevelMentioned) {
+    if (enemyLevel === undefined) missing.push('적 레벨 값');
+    else buildPatch.enemyLevel = Number(enemyLevel);
+  }
+  if (enemyResistanceMentioned) {
+    if (enemyResistance === undefined) missing.push('적 저항 값');
+    else buildPatch.enemyResPct = Number(enemyResistance);
+  }
   const configPatch = enemyHitMentioned && enemyHitDamage !== undefined ? { enemyHitDamage: Number(enemyHitDamage) } : null;
   if (enemyHitMentioned && enemyHitDamage === undefined) missing.push('적 피격 피해 값');
   if ((typeof buildPatch.enemyLevel === 'number' && (buildPatch.enemyLevel < 1 || buildPatch.enemyLevel > 100)) ||

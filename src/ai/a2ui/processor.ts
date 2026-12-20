@@ -359,7 +359,7 @@ function resolveComponentTypeAndProps(raw: Record<string, unknown>): {
   }
   let mergedProps: Record<string, unknown> | undefined =
     explicitProps || Object.keys(flatExtras).length > 0
-      ? { ...flatExtras, ...(explicitProps ?? {}) }
+      ? { ...flatExtras, ...explicitProps }
       : undefined;
 
   let embeddedChildren: unknown = undefined;
@@ -380,7 +380,7 @@ function resolveComponentTypeAndProps(raw: Record<string, unknown>): {
   if (alias) {
     rawType = alias.type;
     if (alias.defaultProps) {
-      mergedProps = { ...alias.defaultProps, ...(mergedProps ?? {}) };
+      mergedProps = { ...alias.defaultProps, ...mergedProps };
     }
   }
 

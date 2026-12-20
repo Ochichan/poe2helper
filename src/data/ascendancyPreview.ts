@@ -332,7 +332,7 @@ export const ascendancyPreviews: AscendancyPreview[] = [
       {
         name: 'Marked for Death',
         sheet: 2,
-        effectKo: "'Assassin\'s Mark'를 부여한다. 공개된 18레벨 스킬은 표식 대상에 대한 이동 불가 축적을 34% 늘린다. 표식 대상이 해당 디버프 예비 상태에서 명중당하면 그 디버프에 해당하는 동결·감전사·기절·고정 중 하나가 걸리고, 활성화 시 크기가 42% 증가한 Critical Weakness 10을 유발한다. 표식 지속시간은 4초다.",
+        effectKo: "'Assassin's Mark'를 부여한다. 공개된 18레벨 스킬은 표식 대상에 대한 이동 불가 축적을 34% 늘린다. 표식 대상이 해당 디버프 예비 상태에서 명중당하면 그 디버프에 해당하는 동결·감전사·기절·고정 중 하나가 걸리고, 활성화 시 크기가 42% 증가한 Critical Weakness 10을 유발한다. 표식 지속시간은 4초다.",
       },
     ],
   },

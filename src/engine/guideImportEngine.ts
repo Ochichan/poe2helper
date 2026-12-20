@@ -513,7 +513,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     );
   }
   const pageLines = rawLines.map(s => s.replace(/^\s*(?:#{1,6}|[-*•])\s+/, '').replace(/\*\*/g, '')
-    .replace(/!?\[([^\[\]\n]{1,512})\]\([^()\n]{1,4096}\)/g, '$1').trim()).filter(Boolean);
+    .replace(/!?\[([^[\]\n]{1,512})\]\([^()\n]{1,4096}\)/g, '$1').trim()).filter(Boolean);
   // The rendered Mobalytics page includes its game switcher and breadcrumbs before the article.
   const overview = pageLines.findIndex(line => /^(?:build (?:overview|variants)|빌드\s*(?:개요|변형|요약))$/i.test(line));
   const article = overview < 0 ? -1 : pageLines.slice(0, overview).findIndex(line => /^(?:poe\s*2|패스\s*오브\s*엑자일\s*2)\s+\S/i.test(line));

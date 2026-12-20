@@ -17,7 +17,7 @@ const output = join(dataDir, 'poe2-craft-db.json');
 // Only the literal table syntax in GGG's generated item data is accepted. Unknown syntax must
 // fail a sync instead of executing upstream code or silently dropping a field.
 function parseTable(source) {
-  const scanner = /\s+|--[^\n]*|"(?:\\.|[^"\\])*"|\[\[[\s\S]*?\]\]|-?\d+(?:\.\d+)?|[A-Za-z_]\w*|[{}\[\]=,]/gy;
+  const scanner = /\s+|--[^\n]*|"(?:\\.|[^"\\])*"|\[\[[\s\S]*?\]\]|-?\d+(?:\.\d+)?|[A-Za-z_]\w*|[{}[\]=,]/gy;
   const tokens = [];
   for (let offset = 0; offset < source.length;) {
     const token = scanner.exec(source);

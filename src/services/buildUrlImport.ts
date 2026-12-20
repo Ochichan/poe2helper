@@ -9,6 +9,7 @@ const RENTRY_SLUG_RE = /^[A-Za-z0-9_-]{2,64}$/;
 const GIST_USER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const GIST_HEX_RE = /^[a-f0-9]{16,40}$/i;
 const GIST_REV_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// oxlint-disable-next-line no-control-regex -- Reject control bytes in Gist filenames.
 const GIST_RAW_FILE_INVALID_RE = /[\u0000-\u001f\u007f/\\]/;
 const BANNED_GIST_EXT_RE =
   /\.(?:exe|dll|so|dylib|dmg|pkg|msi|zip|tar|gz|tgz|bz2|xz|7z|rar|png|jpg|jpeg|gif|webp|bmp|ico|svg|pdf|mp4|mov|avi|mkv|mp3|wav|bin|apk|jar|wasm|iso|bat|cmd|scr|ps1|vbs)$/i;

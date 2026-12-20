@@ -102,7 +102,7 @@ export function BuildConfigPanel({ store }: PanelProps) {
   const tooLongLine = draftLines.some((line) => line.length > CUSTOM_MOD_LINE_MAX_CHARS);
 
   const conditions = config.conditions;
-  const conditionValues = useMemo(() => ({ ...defaultCombatConditions(), ...(conditions ?? {}) }), [conditions]);
+  const conditionValues = useMemo(() => ({ ...defaultCombatConditions(), ...conditions }), [conditions]);
   // Debounced: runs a full build calc per custom line.
   const bundle = store.pob2Bundle;
   const [withoutEffect, setWithoutEffect] = useState<string[]>([]);

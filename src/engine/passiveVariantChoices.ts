@@ -75,7 +75,7 @@ export function setPassiveVariantChoice(
   const context = passiveVariantSelectionContext(tree, state, parentNodeId);
   if (!context) return { nextState: state, changed: false, errorKo: '선택 효과가 없는 패시브입니다.' };
   if (!context.applicable) return { nextState: state, changed: false, errorKo: '현재 전직에 속한 선택형 패시브가 아닙니다.' };
-  const next = { ...(state.variantOverrides ?? {}) };
+  const next = { ...state.variantOverrides };
   if (effectId === null) {
     if (!Object.hasOwn(next, parentNodeId)) return { nextState: state, changed: false };
     delete next[parentNodeId];
@@ -136,6 +136,6 @@ export function selectPassiveClassAscendancy(
     weaponSetNodes: { ...currentSets, set1, set2, set3 },
     socketedJewels,
     attributeNodeChoices,
-    variantOverrides: { ...(state.variantOverrides ?? {}) },
+    variantOverrides: { ...state.variantOverrides },
   });
 }

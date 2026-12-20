@@ -158,6 +158,7 @@ function decodeEntities(text: string): string {
 function escapeXml(text: string): string {
   return (
     text
+      // oxlint-disable-next-line no-control-regex -- Remove invalid XML controls while preserving tab, LF and CR.
       .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -930,7 +931,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   // Omit unchanged import-derived inputs so PoB2 keeps defaults; pobConfig wins.
   const untouched = state.pobMappedAtImport ?? {};
   const mapped = Object.fromEntries(Object.entries(settings.inputs).filter(([name, value]) => !(Object.hasOwn(untouched, name) && untouched[name] === value)));
-  const inputs: Record<string, PobInputValue> = { ...mapped, ...(state.pobConfig ?? {}) };
+  const inputs: Record<string, PobInputValue> = { ...mapped, ...state.pobConfig };
   w.open('Config', { activeConfigSet: 1 });
   w.open('ConfigSet', { id: 1, title: 'Default' });
   const explicit = state.pobConfig ?? {};
@@ -1534,7 +1535,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
         continue;
       }
       const isSupport =
-        supportGems.has(id) || /\/SupportGem/i.test(gemId) || (!activeGems.has(id) && (/^Support/.test(id) || byName?.support === true));
+        supportGems.has(id) || /\/SupportGem/i.test(gemId) || (!activeGems.has(id) && (id.startsWith('Support') || byName?.support === true));
       const level = Math.max(1, Math.min(40, Math.round(attrNumber(gem, 'level') ?? 20)));
       const quality = Math.max(0, Math.min(40, Math.round(attrNumber(gem, 'quality') ?? 0)));
       const enabled = attr(gem, 'enabled') !== 'false';

@@ -156,7 +156,7 @@ export function applyMarketTiering(
       if (!availableCurrencyTiers.has(nextTier)) continue;
       if (prevTier !== nextTier) {
         if (prevTier) {
-          for (const existing of [...buckets[prevTier]]) {
+          for (const existing of buckets[prevTier]) {
             if (existing.toLowerCase() === nameEn.toLowerCase()) buckets[prevTier].delete(existing);
           }
         }

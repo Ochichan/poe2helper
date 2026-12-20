@@ -183,7 +183,7 @@ export function getAnchorMetricCache(tree: Pob2TreeData, classStartId: string): 
 
   const M = anchorList.length;
   const anchors = Int32Array.from(anchorList);
-  const anchorIds: string[] = new Array(M);
+  const anchorIds: string[] = [];
   const anchorKind = new Uint8Array(M);
   const nodeToAnchor = new Int32Array(N);
   nodeToAnchor.fill(-1);
@@ -193,7 +193,7 @@ export function getAnchorMetricCache(tree: Pob2TreeData, classStartId: string): 
     const u = anchors[a];
     if (u === classStartIdx) startAnchorPos = a;
     nodeToAnchor[u] = a;
-    anchorIds[a] = i2id[u];
+    anchorIds.push(i2id[u]);
     anchorKind[a] = kind[u];
   }
 

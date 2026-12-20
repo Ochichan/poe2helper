@@ -6,7 +6,9 @@ import { AI_TOOL_DEFS } from '../src/ai/toolRegistry';
 // `command()` wraps `run`, so Function#toString on the registry is only the wrapper.
 // The source of src/agent/commands.ts is what the wrapper calls.
 const SOURCE = readFileSync(new URL('../src/agent/commands.ts', import.meta.url), 'utf8');
-const AI_TOOLS_SOURCE = readFileSync(new URL('../src/ai/toolRegistry.ts', import.meta.url), 'utf8');
+const AI_TOOLS_SOURCE = ['toolRegistry', 'toolDefinitions', 'buildAuthoringTools', 'craftToolDefs']
+  .map((name) => readFileSync(new URL(`../src/ai/${name}.ts`, import.meta.url), 'utf8'))
+  .join('\n');
 const CLIPBOARD_READ = /readClipboard|read_clipboard_text|navigator\.clipboard\.read|\.readText\(/;
 const TRADE_FETCH = /fetchTradeApi|fetch_trade_api|fetchOfficialTradeApi/;
 

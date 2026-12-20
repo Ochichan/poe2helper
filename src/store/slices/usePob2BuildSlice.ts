@@ -136,7 +136,7 @@ export function usePob2BuildSlice({
   const startupCalculationVersion = '1_0';
   const [displayPrefs, setDisplayPrefs] = useState<DisplayPreferences>(() => ({
     ...DEFAULT_DISPLAY_PREFS,
-    ...(saved.displayPrefs ?? {}),
+    ...saved.displayPrefs,
   }));
   const pob2StateRef = useRef(pob2State);
   pob2StateRef.current = pob2State;
@@ -830,7 +830,7 @@ export function usePob2BuildSlice({
   const setPobConfigValues = useCallback(
     (values: Record<string, number | boolean | string | null>) => {
       setPob2State((prev) => {
-        const next = { ...(prev.pobConfig ?? {}) };
+        const next = { ...prev.pobConfig };
         for (const [key, value] of Object.entries(values)) {
           if (key === '__proto__' || key === 'prototype' || Object.prototype.hasOwnProperty.call(Object.prototype, key)) {
             continue;
@@ -851,7 +851,7 @@ export function usePob2BuildSlice({
       const ids = Array.isArray(nodeIds) ? nodeIds : [nodeIds];
       if (ids.length === 0) return;
       setPob2State((prev) => {
-        const next = { ...(prev.attributeNodeChoices ?? {}) };
+        const next = { ...prev.attributeNodeChoices };
         for (const nodeId of ids) {
           if (attr === null) delete next[nodeId];
           else next[nodeId] = attr;

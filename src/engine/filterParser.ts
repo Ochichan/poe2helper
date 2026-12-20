@@ -453,7 +453,7 @@ export function serializePoe2Filter(doc: FilterDocumentAst): string {
       (line) =>
         line.trim().length > 0 &&
         !/^Wraeclast Ledger\s+/i.test(line) &&
-        !/^프리셋:/i.test(line) &&
+        !line.startsWith('프리셋:') &&
         !/^PoE 2 1\.0 문법 AST/i.test(line) &&
         !/^={3,}/.test(line),
     );

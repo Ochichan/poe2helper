@@ -502,7 +502,7 @@ export function CommandPalette({
             e.keywords.toLowerCase().includes(q),
         );
 
-    const out = [...matched.slice(0, 12)];
+    const out = matched.slice(0, 12);
 
     if (q.length >= 2 && indexedTreeNodes.length > 0) {
       for (const { node, nameKo } of searchPassiveNodesForPalette(indexedTreeNodes, q, 8)) {

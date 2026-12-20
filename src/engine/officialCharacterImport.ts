@@ -286,7 +286,7 @@ export async function importOfficialCharacterJson(
       : {}),
     ...((convertedDiagnostics || blocked.length > 0 || duplicateNodeIds.length > 0 || unknownNodeIds.length > 0)
       ? { formatDiagnostics: {
-          ...(convertedDiagnostics ?? {}),
+          ...convertedDiagnostics,
           source: 'official_character' as const,
           buildBlockedReasons: convertedDiagnostics?.buildBlockedReasons ?? [],
           ...(duplicateNodeIds.length > 0 ? { duplicateNodeIds } : {}),

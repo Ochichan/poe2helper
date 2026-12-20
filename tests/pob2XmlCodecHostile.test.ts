@@ -360,7 +360,7 @@ describe('malformed input handling and guard limits', () => {
   it('clips a custom modifier string over 1,000 characters instead of refusing the build', () => {
     const xml = wrap(`<Config activeConfigSet="1"><ConfigSet id="1"><Input name="customMods" string="${'a'.repeat(1500)}"/></ConfigSet></Config>`);
     const { state, warnings } = imported(xml);
-    expect((state.pobConfig?.customMods as string).length).toBe(1000);
+    expect(state.pobConfig?.customMods).toBe('a'.repeat(1000));
     expect(warnings.some((w) => w.includes('customMods'))).toBe(true);
   });
 

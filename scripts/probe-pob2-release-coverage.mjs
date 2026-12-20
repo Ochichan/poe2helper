@@ -92,7 +92,7 @@ function samples(nativeData, coverage) {
       name,
       baseType: base.type,
       subType: base.subType ?? null,
-      raws: /^One Hand /.test(family.name) ? [raw, raw] : [raw],
+      raws: family.name.startsWith('One Hand ') ? [raw, raw] : [raw],
     });
   }
   return { result, unavailable };

@@ -466,7 +466,7 @@ function createStatefulMockStore() {
     updatePob2Config: (patch: Pob2BuildConfigPatch) => setPob((prev) => ({ ...prev, config: mergeBuildConfig(prev.config, patch) })),
     setPobConfigValues: (values: Record<string, number | boolean | string | null>) =>
       setPob((prev) => {
-        const next = { ...(prev.pobConfig ?? {}) };
+        const next = { ...prev.pobConfig };
         for (const [key, value] of Object.entries(values)) {
           if (value === null || value === '') delete next[key];
           else next[key] = value;
@@ -475,7 +475,7 @@ function createStatefulMockStore() {
       }),
     setPob2AttributeNodeChoice: (nodeIds: string | string[], attr: 'str' | 'dex' | 'int' | null) =>
       setPob((prev) => {
-        const next = { ...(prev.attributeNodeChoices ?? {}) };
+        const next = { ...prev.attributeNodeChoices };
         for (const id of Array.isArray(nodeIds) ? nodeIds : [nodeIds]) {
           if (attr === null) delete next[id];
           else next[id] = attr;

@@ -89,7 +89,7 @@ import type {
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
 import { ALLOWED_A2UI_ACTIONS } from '../ai/a2ui/processor';
 import type { A2uiActionFunction } from '../ai/a2ui/types';
-import { AI_TOOL_DEFS } from '../ai/toolRegistry';
+import { AI_TOOL_DEFS } from '../ai/toolDefinitions';
 import {
   isValidModelId,
   type AiProviderId,

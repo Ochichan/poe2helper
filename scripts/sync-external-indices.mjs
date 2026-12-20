@@ -86,7 +86,7 @@ function waystones(byBase, mods) {
   return [...tagsByMod].map(([id, bases]) => {
     const m = mods[id];
     if (!m?.text || !['prefix', 'suffix'].includes(m.generation_type)) throw new Error('Unknown waystone affix: ' + id);
-    return { id, affix: m.name, text: m.text.replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2').replace(/[\[\]]/g, ''),
+    return { id, affix: m.name, text: m.text.replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2').replace(/[[\]]/g, ''),
       level: m.required_level, type: m.generation_type === 'prefix' ? 'Prefix' : 'Suffix',
       group: m.groups.join(' / '), tags: [...bases] };
   });

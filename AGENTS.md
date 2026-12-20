@@ -16,6 +16,9 @@ Run these before a pull request is ready:
 - `cd src-tauri && cargo test -p poe2helper --lib`
 - `cd src-tauri && cargo fmt --all --check`
 - `cd src-tauri && cargo clippy --workspace --all-targets -- -D warnings`
+- `npm run lint`
+- `npm run depcruise`
+- `npm run knip -- --no-exit-code` (report only)
 - `node scripts/tos-guard.mjs && semgrep --error --config .semgrep/tos.yml --metrics=off --exclude src-tauri/target --exclude src-tauri/gen src src-tauri && cargo deny --manifest-path src-tauri/Cargo.toml check bans && npx vitest run tests/tos.test.ts`
 - `node scripts/vendor-pob2.mjs --verify`
 

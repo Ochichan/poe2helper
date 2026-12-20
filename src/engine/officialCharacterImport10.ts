@@ -65,7 +65,7 @@ function resolveClass(raw: string, bundle: LoadedPob2Bundle): { classId: string;
 function displayText(value: unknown): string {
   return text(value)
     .replace(/<[\w-]+>\{([^{}]+)\}/gu, '$1')
-    .replace(/\[([^\[\]|]+)(?:\|([^\[\]]+))?\]/gu, (_, key: string, label?: string) => label ?? key);
+    .replace(/\[([^[\]|]+)(?:\|([^[\]]+))?\]/gu, (_, key: string, label?: string) => label ?? key);
 }
 
 function propertyLabel(value: unknown): string {

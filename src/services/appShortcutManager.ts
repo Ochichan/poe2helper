@@ -56,7 +56,7 @@ export function loadAppShortcutConfig(): AppShortcutConfig {
       enabled: Boolean(parsed.enabled),
       bindings: {
         ...DEFAULT_APP_SHORTCUT_CONFIG.bindings,
-        ...(parsed.bindings ?? {}),
+        ...parsed.bindings,
       },
     };
   } catch {

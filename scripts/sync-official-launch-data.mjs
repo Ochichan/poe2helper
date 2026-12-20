@@ -193,7 +193,7 @@ export function buildOfficialLaunchCatalog(payload) {
     const basename = path.split('/').at(-1) ?? '';
     const entry = baseEntry(path, 'new', { kind: 'metadata-id' });
     if (/^(?:Unique)?SkillGem/.test(basename)) skillMetadata.push(entry);
-    else if (/^SupportGem/.test(basename)) supportMetadata.push(entry);
+    else if (basename.startsWith('SupportGem')) supportMetadata.push(entry);
     else throw new Error(`Unclassified build-guide metadata path: ${path}`);
   }
   for (const [id, category, entries] of [

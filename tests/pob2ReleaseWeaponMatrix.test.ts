@@ -46,7 +46,7 @@ it.skipIf(!source)('checks every released weapon record at 40 gem levels, with a
     expect(skill.rateRequiresBothHands === true, `${skill.id} RequiresBothHands`).toBe(requiresBothHands);
     expect(skill.rateMinimumUseTimeMs, `${skill.id} minimum use time`).toBe(minimumUseTimeMs);
     expect(skill.rateAddedAttackTimeByDistanceMs, `${skill.id} distance time`).toBe(addedAttackTimeByDistanceMs);
-    const converted = (primary.static.stats ?? []).filter(row => /^active_skill_base_physical_damage_%_to_convert_to_/.test(row.id))
+    const converted = (primary.static.stats ?? []).filter(row => row.id.startsWith('active_skill_base_physical_damage_%_to_convert_to_'))
       .reduce((sum, row) => sum + row.value, 0);
     for (const [baseId, base] of weapons) {
       const stats = base.properties ?? {};

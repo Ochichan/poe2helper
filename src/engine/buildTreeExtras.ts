@@ -617,20 +617,20 @@ export function planPassiveUnallocation(
   const keepSet2 = reachableWithin(tree, new Set([...reachedShared, ...nextSet2]), roots);
   const keepSet3 = reachableWithin(tree, new Set([...reachedShared, ...nextSet3]), roots);
   const removed: PassiveAllocationPlan['removed'] = [{ nodeId: targetNodeId, from: scope }];
-  for (const id of [...nextShared]) if (!reachedShared.has(id)) { nextShared.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'shared' }); }
-  for (const id of [...nextSet1]) if (!keepSet1.has(id)) { nextSet1.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'set1' }); }
-  for (const id of [...nextSet2]) if (!keepSet2.has(id)) { nextSet2.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'set2' }); }
-  for (const id of [...nextSet3]) if (!keepSet3.has(id)) { nextSet3.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'set3' }); }
+  for (const id of nextShared) if (!reachedShared.has(id)) { nextShared.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'shared' }); }
+  for (const id of nextSet1) if (!keepSet1.has(id)) { nextSet1.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'set1' }); }
+  for (const id of nextSet2) if (!keepSet2.has(id)) { nextSet2.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'set2' }); }
+  for (const id of nextSet3) if (!keepSet3.has(id)) { nextSet3.delete(id); if (id !== targetNodeId) removed.push({ nodeId: id, from: 'set3' }); }
   if (!nextShared.has(MANIFOLD_MASTER_NODE_ID)) {
-    for (const id of [...nextSet3]) {
+    for (const id of nextSet3) {
       nextSet3.delete(id);
       if (id !== targetNodeId) removed.push({ nodeId: id, from: 'set3' });
     }
   }
   const removedIds = new Set(removed.map((entry) => entry.nodeId));
   const socketedJewels = { ...state.socketedJewels };
-  const attributeNodeChoices = { ...(state.attributeNodeChoices ?? {}) };
-  const variantOverrides = { ...(state.variantOverrides ?? {}) };
+  const attributeNodeChoices = { ...state.attributeNodeChoices };
+  const variantOverrides = { ...state.variantOverrides };
   for (const id of removedIds) {
     delete socketedJewels[id];
     delete attributeNodeChoices[id];
@@ -745,13 +745,13 @@ export function planPassiveRespec(
   const finalSet2 = new Set(workingWs.set2);
   const finalSet3 = new Set(workingWs.set3 ?? []);
   const reachedShared = reachableWithin(tree, finalShared, roots);
-  for (const id of [...finalShared]) if (!reachedShared.has(id)) finalShared.delete(id);
+  for (const id of finalShared) if (!reachedShared.has(id)) finalShared.delete(id);
   const reachedSet1 = reachableWithin(tree, new Set([...reachedShared, ...finalSet1]), roots);
   const reachedSet2 = reachableWithin(tree, new Set([...reachedShared, ...finalSet2]), roots);
   const reachedSet3 = reachableWithin(tree, new Set([...reachedShared, ...finalSet3]), roots);
-  for (const id of [...finalSet1]) if (!reachedSet1.has(id)) finalSet1.delete(id);
-  for (const id of [...finalSet2]) if (!reachedSet2.has(id)) finalSet2.delete(id);
-  for (const id of [...finalSet3]) if (!reachedSet3.has(id)) finalSet3.delete(id);
+  for (const id of finalSet1) if (!reachedSet1.has(id)) finalSet1.delete(id);
+  for (const id of finalSet2) if (!reachedSet2.has(id)) finalSet2.delete(id);
+  for (const id of finalSet3) if (!reachedSet3.has(id)) finalSet3.delete(id);
   if (!finalShared.has(MANIFOLD_MASTER_NODE_ID)) finalSet3.clear();
 
   const finalWs: Pob2WeaponSetNodes = { ...workingWs, set1: [...finalSet1], set2: [...finalSet2], ...(workingWs.set3 ? { set3: [...finalSet3] } : {}) };
@@ -772,8 +772,8 @@ export function planPassiveRespec(
   const setAdded = added.filter((id) => finalSet1.has(id) || finalSet2.has(id) || finalSet3.has(id));
   const removedIds = new Set(removed.map((entry) => entry.nodeId));
   const socketedJewels = { ...finalState.socketedJewels };
-  const attributeNodeChoices = { ...(finalState.attributeNodeChoices ?? {}) };
-  const variantOverrides = { ...(finalState.variantOverrides ?? {}) };
+  const attributeNodeChoices = { ...finalState.attributeNodeChoices };
+  const variantOverrides = { ...finalState.variantOverrides };
   for (const id of removedIds) {
     delete socketedJewels[id];
     delete attributeNodeChoices[id];
