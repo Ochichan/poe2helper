@@ -25,6 +25,11 @@ export interface BuildPreset {
   pendingKo: string[];
   /** Ascendancy notables by English name, in allocation order. */
   ascendancyTargets: string[];
+  /** Named 1.0 effects under their parent ascendancy notable. */
+  ascendancyChoices?: Record<string, string>;
+  /** 0.5 uses different skills in some slots and has no Keeper of the Flame branch. */
+  legacyAscendancyTargets?: string[];
+  legacyPassiveReplacements?: Record<string, string>;
   /** Main tree notables and keystones by English name. The resolver finds the paths. */
   passiveTargets: string[];
   /** One jewel per nearby jewel socket, nearest socket first. */
@@ -113,12 +118,13 @@ export const BUILD_PRESETS: BuildPreset[] = [
       '호신부 6칸 확장과 투구·갑옷 +1 호신부 룬이 Sacred Flow에 모두 중첩되는지 출시 당일 클라이언트에서 최종 확인한다',
     ],
     ascendancyTargets: ['Sacred Flow', 'Druidic Champion', 'Furious Wellspring', 'Turning of the Seasons'],
+    legacyPassiveReplacements: { "Tasalio's Torrent": 'Ancestral Reach', "Valako's Tempest": 'Supportive Ancestors' },
     passiveTargets: [
       'Ancestral Bond',
       'Anger Management',
-      'Ancestral Reach',
-      'Supportive Ancestors',
-      'Devoted Protector',
+      "Tasalio's Torrent",
+      "Valako's Tempest",
+      'Bastion of the Forest',
       'Sturdy Mind',
       'Open Mind',
       'Raw Power',
@@ -474,7 +480,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Soulless Form의 최대 생명력 6%/초 무한 마나 재생과 Eldritch Empowerment(ES 5% 희생 → 주문 30% 증폭, 재충전 방해 없음)가 완벽하게 맞물린다',
     ],
     weaknessesKo: [
-      'ES가 바닥나면 생명력이 34%라 즉시 위험해지므로 Rapid Recharge·Soul Bloom·Essence Infusion으로 ES 재충전 지연을 극한으로 줄여야 한다',
+      'ES가 바닥나면 생명력이 34%라 즉시 위험해지므로 Soul Bloom·Essence Infusion으로 ES 재충전 지연을 극한으로 줄여야 한다',
       '지도 진입 시 1회 저생명력(34%) 세팅이 필요하며, 시뮬레이터 기본 표시 DPS에는 저생명력 Pain Attunement와 카오스 점화·시체 폭파가 빠진다',
     ],
     pendingKo: [
@@ -483,14 +489,15 @@ export const BUILD_PRESETS: BuildPreset[] = [
       '입장 시 저생명력 세팅용 보조 스킬(생명력 전환 룬/스킬)의 가장 간편한 조작법을 출시 후 1회 확인한다',
     ],
     ascendancyTargets: ['Soulless Form', 'Eternal Life', 'Eldritch Empowerment', 'Rupture the Soul'],
+    legacyPassiveReplacements: { 'Practiced Signs': 'Moment of Truth' },
     passiveTargets: [
       'Blackflame Covenant',
       'Pain Attunement',
       'Heavy Buffer',
       'Pure Energy',
-      'Raw Power',
+      'Raw Destruction',
       'Dampening Shield',
-      'Rapid Recharge',
+      'Entropy',
       'Melding',
       'Insightfulness',
       'Essence Infusion',
@@ -501,7 +508,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Lingering Horror',
       'Zone of Control',
       'Critical Overload',
-      'Moment of Truth',
+      'Practiced Signs',
       'Sudden Escalation',
       'Potent Incantation',
       'Asceticism',
@@ -630,7 +637,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
           title: '3~4막: Eternal Life 개통 → 15% ES 관통 공짜 감폭 + 34% 박제',
           skills_note: '2차 전직 Eternal Life를 찍는 순간 Soulless Form(10%) + Heavy Buffer(5%)의 ES 관통 피해가 전부 0으로 증발한다. 3차 전직 Eldritch Empowerment로 주문 피해 +30% 증폭을 얻는다.',
           weapon_note: '1.0에서 쿨타임이 삭제된 화염 폭발을 보스 주력기로 세팅한다.',
-          armour_note: '갑옷에 Stoat Idol(5% ES 관통)까지 박아 총 20% 피해 증발을 완성하고, Rapid Recharge·Soul Bloom으로 ES 재충전 지연을 줄인다.',
+          armour_note: '갑옷에 Stoat Idol(5% ES 관통)까지 박아 총 20% 피해 증발을 완성하고, Soul Bloom·Essence Infusion으로 ES 재충전 지연을 줄인다.',
           ring_amulet_note: 'ES가 3,000+에 도달하면 Pain Attunement를 찍고 입장 전 생명력 34% 박제(+30% 치배 증폭)를 개시한다.',
         },
         {
@@ -671,7 +678,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
     ascendancyTargets: ['Stalking Panther', 'Critical Strike', 'Penetrate', 'Predatory Instinct'],
     passiveTargets: [
       'Blur',
-      'Honed Instincts',
+      'Primal Instinct',
       'Eagle Eye',
       'Catlike Agility',
       'Careful Aim',
@@ -689,7 +696,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Cooked',
       'Preemptive Strike',
       'Stand and Deliver',
-      'Clean Shot',
+      'Stalk and Leap',
       'Enhanced Reflexes',
     ],
     jewelIds: ['jewel-emerald-crit'],
@@ -1036,7 +1043,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
     strengthsKo: [
       '신규 Order of the Keepers의 분신이 장착한 쿼터스태프 공격을 쓴다',
       '신규 Shared Teachings로 나와 분신의 근접 적중이 서로에게 추가 카오스 피해를 쌓는다',
-      'Unravelling의 감전 선택지로 카오스 피해가 감전 확률에 기여한다',
+      'Threads of Chaos에서 Weaving Lightning을 선택하면 카오스 피해가 감전 확률에 기여한다',
       '신규 키스톤 Withering Disintegration으로 Withered가 카오스 적중 피해도 늘린다',
     ],
     weaknessesKo: [
@@ -1044,13 +1051,16 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Flame Training의 중첩당 수치가 패치 노트에 없다',
     ],
     pendingKo: [
-      'Order of the Keepers와 Shared Teachings는 트리 데이터에 아직 없다',
-      '0.5 트리에서는 Unravelling이 1.0에서 삭제되는 Inner Turmoil 뒤에 있어 그 노드가 같이 찍힌다',
-      '키스톤 Withering Disintegration과 Embrace the Night는 트리 데이터에 아직 없다',
+      '0.5에는 분신 전직 경로가 없어 Grasp of the Void와 Unravelling을 사용한다. 감전 효과를 고정하려면 1.0 트리를 사용한다.',
       "Dreamer's Path와 분신은 젬 데이터에 아직 없다",
       '젬 데이터의 Chaos Attunement는 아직 비카오스 피해 50% 감소가 남아 있다. 1.0에서는 사라진다',
     ],
-    ascendancyTargets: ['Waking Dream', 'Unravelling', 'Order of the Keepers', 'Shared Teachings'],
+    ascendancyTargets: ['Waking Dream', 'Threads of Chaos', 'Order of the Keepers', 'Shared Teachings'],
+    ascendancyChoices: { 'Threads of Chaos': 'Weaving Lightning' },
+    legacyAscendancyTargets: ['Waking Dream', 'Unravelling', 'Grasp of the Void'],
+    legacyPassiveReplacements: {
+      'Withering Disintegration': 'Martial Artistry', 'Embrace the Night': 'Distant Dreamer', Finesse: 'Sharp Sight',
+    },
     passiveTargets: [
       'Withering Disintegration',
       'Embrace the Night',
@@ -1064,7 +1074,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Madness in the Bones',
       'Tenfold Attacks',
       'Killer Instinct',
-      'Sharp Sight',
+      'Finesse',
       'Deep Trance',
       'Falcon Technique',
       'First Teachings of the Keeper',
@@ -1201,7 +1211,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
           min_level: 61,
           max_level: 90,
           title: '5~6막과 아틀라스',
-          skills_note: "Shared Teachings의 Dreamer's Path로 분신 자리로 이동하면 남긴 몸이 폭발한다. Unravelling은 감전을 고른다.",
+          skills_note: "Shared Teachings의 Dreamer's Path로 분신 자리로 이동하면 남긴 몸이 폭발한다. Threads of Chaos에서 Weaving Lightning을 골라 카오스 적중으로 감전을 노린다.",
           weapon_note: 'Withering Disintegration을 찍고 Withering Touch로 Withered를 쌓는다. 10중첩과 감전을 합쳐 받는 피해가 약 70% 늘어난다.',
           armour_note: '정신력을 쓸 곳이 적으면 Embrace the Night를 찍는다. 90레벨에 Nightguard 1,000을 얻는다.',
           ring_amulet_note: '분신에게 차율라의 손과 절망을 주는 변형은 출시 후 가능한지 확인한다.',
@@ -1228,12 +1238,14 @@ export const BUILD_PRESETS: BuildPreset[] = [
       '본체 주력기에 포악성(Brutality) 보조를 넣으면 카오스 피해가 0이 되므로 반드시 피해야 한다',
     ],
     pendingKo: [
-      'Order of the Keepers·Shared Teachings·Herald of the Dreamer는 0.5 트리 데이터에 아직 없다 (1.0 트리 교체 시 자동 연결된다)',
+      '0.5에는 분신 전직 경로가 없어 Waking Dream, Grasp of the Void, Sap of Nightmares를 사용한다.',
       "0.5 트리 데이터의 Chayula's Gift에는 1.0의 '받는 물리 피해 20%를 카오스로 전환' 줄이 아직 없어, 시뮬레이터는 CI 물리 20% 감폭을 계산하지 않는다",
       "Herald of Chayula·Dreamer's Wrath·Dreamer's Path와 불꽃 수호자 분신 스킬은 0.5 젬 데이터에 없어 출시 후 점유량과 분신 스킬 슬롯 수를 확인한다",
       '시뮬레이터의 공허의 손바닥 맨손 기본 피해는 20레벨 기준 추정치이며, 분신 협공·부패 연쇄 폭발·몸 자폭 피해는 표시 DPS에 포함되지 않는다',
     ],
     ascendancyTargets: ["Chayula's Gift", 'Order of the Keepers', 'Shared Teachings', 'Herald of the Dreamer'],
+    legacyAscendancyTargets: ["Chayula's Gift", 'Waking Dream', 'Grasp of the Void', 'Sap of Nightmares'],
+    legacyPassiveReplacements: { Throatseeker: 'For the Jugular' },
     passiveTargets: [
       'Hollow Palm Technique',
       'Chaos Inoculation',
@@ -1245,7 +1257,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Spaghettification',
       'Distant Dreamer',
       'The Soul Meridian',
-      'For the Jugular',
+      'Throatseeker',
       'Shatter Palm',
       'Martial Artistry',
       'Pure Energy',
@@ -1431,6 +1443,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       '1.0에서 중독 지속 4초 상향과 독가스 화살·괴사 중독의 실제 T15/T16 4서판 브리치 정리 속도를 출시 당일 확인한다',
       '1.0에서 추가된 플라스크 패시브 35개는 0.5 트리 데이터에 아직 없다',
     ],
+    legacyPassiveReplacements: { 'Weary Traveller': 'The Ancient Serpent' },
     ascendancyTargets: ['Relentless Pursuit', 'Running Assault', 'Sustainable Practices', 'Enduring Elixirs'],
     passiveTargets: [
       'Blur',
@@ -1455,7 +1468,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Honed Instincts',
       'Enhanced Reflexes',
       'Feel no Pain',
-      'The Ancient Serpent',
+      'Weary Traveller',
     ],
     jewelIds: ['jewel-emerald-crit'],
     gear: gearSet({
@@ -1641,7 +1654,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       '히든 전직 심연의 리치(Abyssal Lich) 해금을 위해 심연 보스 쿨레막(Kulemak)을 1회 격파해야 최종 시너지가 열린다',
     ],
     pendingKo: [
-      '0.5 트리 데이터에는 히든 전직 심연의 리치(Abyssal Lich) 노드가 비어 있어 리치(Lich) 전직으로 모델링했다 — 쿨레막 격파 후 Rupture the Soul을 물리 시너지 Rupture the Flesh로 전환한다',
+      '이 프리셋은 리치(Lich) 기준이다. 심연의 리치(Abyssal Lich)로 전환하면 Rupture the Soul 자리에 Rupture the Flesh가 표시된다',
       '시뮬레이터는 천둥폭풍 연계 과성장(Accelerated Growth) 식물 연쇄 폭파, Idol of Yeena의 25% 즉시 과성장, 아찌리의 경멸 생명력 25%→ES 추가를 계산하지 않아 실제 화력과 ES가 표시치보다 훨씬 높다',
       '1.0에서 무기 +스킬 레벨 접두가 축소된 대신 기본 주문 피해가 상향된 물리 주문 지팡이 최종 계수를 출시 당일 확인한다',
     ],
@@ -1654,7 +1667,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
     passiveTargets: [
       'Pure Energy',
       'Dampening Shield',
-      'Rapid Recharge',
+      'Raw Destruction',
       'Melding',
       'Soul Bloom',
       'Essence Infusion',
@@ -1799,7 +1812,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
           title: '1~2막: 1레벨 엉킴 + 천둥폭풍으로 막힘 없는 스타터 직진',
           skills_note: '1막부터 엉킴(Entangle)과 휘몰아치는 덩굴에 천둥폭풍을 겹쳐 과성장(Accelerated Growth) 폭발을 터뜨린다. 1차 전직 Soulless Form으로 최대 생명력 비례 마나 재생을 얻어 마나 걱정을 끝낸다.',
           weapon_note: '+물리 주문 스킬 레벨과 주문 피해·시전 속도가 붙은 지팡이를 최우선으로 교체한다.',
-          armour_note: 'Pure Energy·Dampening Shield·Rapid Recharge로 에너지 보호막과 재충전 속도를 초반부터 끌어올린다.',
+          armour_note: 'Pure Energy·Dampening Shield로 에너지 보호막을 초반부터 끌어올린다.',
           ring_amulet_note: '원소 저항과 최대 생명력(Soulless Form 마나 재생 원천)을 함께 챙긴다.',
         },
         {
@@ -1848,6 +1861,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       '1.0 패치에서 소집(Muster)의 소환수 종류 카운트 규칙 조정이 들어왔으므로, 출시 후 해골 5종(전사·성직자·저격수·야수·폭풍마법사) 각각의 중첩 인정 여부를 1회 확인한다',
       '극딜 우선 시 Stay Light, Use Cover 대신 Watch How I Do It(주무기 물리 피해 25% 아군 추가) 또는 Whoever Pays Best(깃발 무제한)로 스왑 가능하다',
     ],
+    legacyPassiveReplacements: { Authority: 'Distracting Presence', 'Natural Immunity': 'Unbreaking' },
     ascendancyTargets: [
       'Unleash Hell!',
       'A Solid Plan',
@@ -1865,13 +1879,13 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Warlord Leader',
       'Lead by Example',
       'Enveloping Presence',
-      'Distracting Presence',
+      'Authority',
       'Beef',
       'Jack of all Trades',
       'Knight of Izaro',
       'Polished Iron',
       'Blade Catcher',
-      'Unbreaking',
+      'Natural Immunity',
     ],
     jewelIds: ['jewel-sapphire-minion', 'jewel-ruby-dmg', 'jewel-sapphire-minion'],
     gear: gearSet({
@@ -2010,7 +2024,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
           skills_note: '2차 전직 A Solid Plan을 찍으면 지속 버프 정신력 점유가 절반으로 줄어 전쟁 깃발·긁어모은 판금과 해골 5종을 동시에 켤 수 있다. Bidding III + 쿨다운 회복 II로 화살비 쿨을 줄인다.',
           weapon_note: '셉터에 영장류 우상(아군 피해 40%)·곰 우상(아군 물리 추가 피해)을, 주무기에 지도력의 룬을 박는다.',
           armour_note: '투구에 아만나무의 시선(명령 스킬 사용 시 피해 상태이상 제거)을 박으면 지원 사격을 누를 때마다 출혈·점화·중독이 자동 정화된다.',
-          ring_amulet_note: 'Volatile Catalyst·Distracting Presence로 쿨감을 챙기고 원소 저항 75%를 맞춘다.',
+          ring_amulet_note: 'Volatile Catalyst·Authority로 쿨감을 챙기고 원소 저항 75%를 맞춘다.',
         },
         {
           id: 'sf-iv-3',
@@ -2048,6 +2062,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       '시뮬레이터는 슈퍼차지 강타의 풀차징 단계 배율, Earthbreaker 35% 추가 여진, 방패벽(Shield Wall)의 Ahn\'s Citadel·Kaom\'s Madness 균열 연쇄 폭파 피해와 방패 방어도 비례 스케일링을 별도 합산하지 않는다',
       '1.0에서 슈퍼차지 강타의 3배 빠른 스테이지 버그는 수정되었으나 이동 중 차징이 추가되었으므로, 출시 당일 매핑은 방패벽·보스는 슈퍼차지 강타 스왑 체감을 최종 점검한다',
     ],
+    legacyPassiveReplacements: { Unbending: 'Unbreaking' },
     ascendancyTargets: [
       'Earthbreaker',
       'Colossal Capacity',
@@ -2070,7 +2085,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Battle-hardened',
       "Titan's Determination",
       'Hard to Kill',
-      'Unbreaking',
+      'Unbending',
       'Beef',
     ],
     jewelIds: ['jewel-ruby-dmg', 'jewel-ruby-dmg', 'jewel-ruby-dmg'],

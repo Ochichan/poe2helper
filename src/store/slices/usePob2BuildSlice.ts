@@ -158,7 +158,7 @@ export function usePob2BuildSlice({
 
   const pob2Bundle = runtimeBundleForState(loadedPob2Bundles, pob2State);
   const pob2BundleForState = useCallback(
-    (state: Pick<Pob2BuildState, 'patchMode' | 'treeVersion'>) => runtimeBundleForState(loadedPob2Bundles, state),
+    (state: Parameters<typeof runtimeBundleForState>[1]) => runtimeBundleForState(loadedPob2Bundles, state),
     [loadedPob2Bundles],
   );
 
@@ -926,6 +926,8 @@ export function usePob2BuildSlice({
       const spec = (current.treeSpecs ?? []).find((entry) => entry.id === specId);
       if (!spec) return;
       const targetState = {
+        classId: spec.classId ?? current.classId,
+        ascendancyId: spec.ascendancyId ?? current.ascendancyId,
         treeVersion: spec.treeVersion ?? current.treeVersion,
         patchMode: spec.treeVersion ? (spec.treeVersion === '1_0' ? '1.0' as const : '0.5' as const) : current.patchMode,
       };

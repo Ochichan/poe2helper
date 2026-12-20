@@ -48,7 +48,7 @@ export function prepareTreeRenderCache(
   const visibleNodes: Pob2TreeNode[] = [];
   const visibleNodeSet = new Set<string>();
   for (const n of Object.values(tree.nodes)) {
-    if ((focusMode === 'ascendancy' ? Boolean(ascName && n.asc === ascName) : !n.asc)
+    if (!n.isOnlyImage && (focusMode === 'ascendancy' ? Boolean(ascName && n.asc === ascName) : !n.asc)
       && isPassiveNodeAvailableForVariants(tree, { variantOverrides }, n.id)) {
       visibleNodes.push(n);
       visibleNodeSet.add(n.id);

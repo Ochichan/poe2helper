@@ -1,3 +1,4 @@
+import { resolveClassTree } from './launchTreeClassOverrides';
 import type { Pob2BuildState, Pob2TreeChoiceEffect, Pob2TreeData } from '../types/pob2';
 import { MANIFOLD_MASTER_NODE_ID, normalizeWeaponSetNodes } from './buildTreeExtras';
 import { remapPassiveVariantBranchAllocations } from './passiveVariantBranches';
@@ -102,6 +103,7 @@ export function selectPassiveClassAscendancy(
   classId: string,
   ascendancyId?: string,
 ): Pob2BuildState {
+  tree = resolveClassTree(tree, classId, ascendancyId);
   const cls = tree.classes.find((entry) => entry.id === classId) ?? tree.classes[0];
   if (!cls) return state;
   const asc = cls.ascendancies.find((entry) => entry.id === ascendancyId) ?? cls.ascendancies[0] ?? null;

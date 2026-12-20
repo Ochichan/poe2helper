@@ -1,3 +1,4 @@
+import { resolveClassTree } from './launchTreeClassOverrides';
 import type { BuildPreset } from '../data/buildPresets';
 import { createAppStartupPob2State } from '../data/pob2Defaults';
 import type { Pob2BuildState, Pob2TreeData } from '../types/pob2';
@@ -36,8 +37,13 @@ export type PresetRoute = 'nearest' | 'listed' | 'reverse';
 export function resolveBuildPreset(
   tree: Pob2TreeData, preset: BuildPreset, route: PresetRoute = 'nearest',
 ): ResolvedBuildPreset {
+  tree = resolveClassTree(tree, preset.classId, preset.ascendancyId);
   const cls = tree.classes.find((c) => c.id === preset.classId);
   const asc = cls?.ascendancies.find((a) => a.id === preset.ascendancyId);
+  const legacy = tree.version === '0_5';
+  const mainTargets = preset.passiveTargets.map(name => legacy ? preset.legacyPassiveReplacements?.[name] ?? name : name);
+  const ascTargets = legacy ? preset.legacyAscendancyTargets ?? preset.ascendancyTargets : preset.ascendancyTargets;
+  const variantOverrides: Record<string, string> = {};
   const allocated = new Set<string>();
   const socketedJewels: Record<string, string> = {};
   const missingPassives: string[] = [];
@@ -56,7 +62,7 @@ export function resolveBuildPreset(
     }
 
     let remaining: string[] = [];
-    for (const name of preset.passiveTargets) {
+    for (const name of mainTargets) {
       if (mainIdsByName.has(name)) remaining.push(name);
       else missingPassives.push(name);
     }
@@ -108,23 +114,26 @@ export function resolveBuildPreset(
     const ascStartId = asc?.startNodeId ?? null;
     if (asc && ascStartId && tree.nodes[ascStartId]) {
       allocated.add(ascStartId);
-      for (const name of preset.ascendancyTargets) {
+      for (const name of ascTargets) {
         const targetId = Object.keys(tree.nodes).find(
           (id) => tree.nodes[id].asc === asc.name && tree.nodes[id].name === name,
         );
         const path = targetId ? findShortestPassivePath(tree, allocated, targetId, classStartId, ascStartId) : [];
-        if (path.length === 0) {
+        const choice = !legacy && preset.ascendancyChoices?.[name];
+        const effect = targetId && tree.nodes[targetId].choiceEffects?.find(option => option.name === choice);
+        if (path.length === 0 || !targetId || (choice && !effect)) {
           missingAscendancy.push(name);
           continue;
         }
         for (const id of path) allocated.add(id);
+        if (effect) variantOverrides[targetId] = effect.id;
       }
     } else {
-      missingAscendancy.push(...preset.ascendancyTargets);
+      missingAscendancy.push(...ascTargets);
     }
   } else {
-    missingPassives.push(...preset.passiveTargets);
-    missingAscendancy.push(...preset.ascendancyTargets);
+    missingPassives.push(...mainTargets);
+    missingAscendancy.push(...ascTargets);
   }
 
   let mainPointCount = 0;
@@ -147,6 +156,7 @@ export function resolveBuildPreset(
       rule10ZeroTreeCrit: true,
       rule10AllowDupSupports: false,
       allocatedNodeIds: [...allocated],
+      ...(Object.keys(variantOverrides).length ? { variantOverrides } : {}),
       socketedJewels,
       gear: structuredClone(preset.gear),
       skills: structuredClone(preset.skills),

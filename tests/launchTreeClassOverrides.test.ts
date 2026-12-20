@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import launchOverrides from '../src/data/launchTreeClassOverrides.json';
-import { resolveLaunchClassTree } from '../src/engine/launchTreeClassOverrides';
+import { resolveClassTree } from '../src/engine/launchTreeClassOverrides';
 import type { Pob2TreeData } from '../src/types/pob2';
 import launchTreeJson from '../public/data/poe2-tree-1-0.json';
 
@@ -73,7 +73,7 @@ describe('official launch class override generator', () => {
   });
 });
 
-describe('resolveLaunchClassTree', () => {
+describe('resolveClassTree', () => {
   it('shows the Duelist official node at the original graph slot without changing topology', () => {
     const base = launchTree.nodes['2455'];
     expect(base).toMatchObject({
@@ -82,7 +82,7 @@ describe('resolveLaunchClassTree', () => {
       officialPassiveId: 'projectiles19',
     });
 
-    const resolved = resolveLaunchClassTree(launchTree, 'Duelist');
+    const resolved = resolveClassTree(launchTree, 'Duelist');
     expect(resolved).not.toBe(launchTree);
     expect(resolved.nodes['2455']).toMatchObject({
       id: '2455',
@@ -100,8 +100,8 @@ describe('resolveLaunchClassTree', () => {
 
   it('applies ascendancy pairs after class pairs and identifies the official Abyssal Lich node', () => {
     const base = launchTree.nodes['20772'];
-    const lich = resolveLaunchClassTree(launchTree, 'Witch', 'Lich');
-    const abyssal = resolveLaunchClassTree(launchTree, 'Witch', 'Abyssal Lich');
+    const lich = resolveClassTree(launchTree, 'Witch', 'Lich');
+    const abyssal = resolveClassTree(launchTree, 'Witch', 'Abyssal Lich');
 
     expect(lich.nodes['20772']).toMatchObject({ name: 'Mana', officialPassiveId: base.officialPassiveId });
     expect(abyssal.nodes['20772']).toMatchObject({
@@ -118,7 +118,7 @@ describe('resolveLaunchClassTree', () => {
   });
 
   it('falls back without cloning for classes and ascendancies with no applicable pairs', () => {
-    expect(resolveLaunchClassTree(launchTree, 'Ranger')).toBe(launchTree);
-    expect(resolveLaunchClassTree(launchTree, 'missing-class')).toBe(launchTree);
+    expect(resolveClassTree(launchTree, 'Ranger')).toBe(launchTree);
+    expect(resolveClassTree(launchTree, 'missing-class')).toBe(launchTree);
   });
 });

@@ -151,7 +151,7 @@ export function getAnchorMetricCache(tree: Pob2TreeData, classStartId: string): 
 
   const walkable = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
-    walkable[i] = asc[i] === 0 && kind[i] < 5 && (kind[i] !== 0 || i === classStartIdx) ? 1 : 0;
+    walkable[i] = !tree.nodes[i2id[i]].isOnlyImage && asc[i] === 0 && kind[i] < 5 && (kind[i] !== 0 || i === classStartIdx) ? 1 : 0;
   }
 
   // Discover all reachable main-tree anchors from classStartIdx.

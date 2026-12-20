@@ -1,5 +1,5 @@
 import { guideEffectsByItem } from './guideGemIdentity';
-import { resolveLaunchClassTree } from './launchTreeClassOverrides';
+import { resolveClassTree } from './launchTreeClassOverrides';
 import releaseGemIds from '../data/pob2CodecGemIds10.json';
 import { officialAscendancyId } from './buildCalcEngine';
 import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide, type OfficialBuildPassive, type OfficialBuildSkill, type OfficialBuildInventorySlot } from '../data/buildData';
@@ -76,7 +76,7 @@ export function officialPassivesFromBuildState(
 ): OfficialPassiveExportResult {
   const warnings: string[] = [];
   const passives: Array<string | OfficialBuildPassive> = [];
-  const tree = bundle?.tree.version === '1_0' ? resolveLaunchClassTree(bundle.tree, state.classId, state.ascendancyId) : bundle?.tree;
+  const tree = bundle && resolveClassTree(bundle.tree, state.classId, state.ascendancyId);
   const owners = new Map<string, number[]>();
   for (const id of state.allocatedNodeIds) owners.set(id, [...(owners.get(id) ?? []), 0]);
   for (const [set, ids] of [[1, state.weaponSetNodes?.set1 ?? []], [2, state.weaponSetNodes?.set2 ?? []], [3, state.weaponSetNodes?.set3 ?? []]] as const) {
@@ -196,7 +196,8 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
 
 export function workstationFromGuide(guide: ImportedGuide, stageId: string, classId: string, bundle: LoadedPob2Bundle) {
   if (guide.dataVersion && guide.dataVersion !== bundle.tree.version) return null;
-  const cls = bundle.tree.classes.find((c) => c.id === classId);
+  const tree = resolveClassTree(bundle.tree, classId, guide.ascendancyId);
+  const cls = tree.classes.find((c) => c.id === classId);
   const stage = guide.stages.find((s) => s.id === stageId);
   if (!cls || !stage) return null;
   const byItem = guideEffectsByItem(bundle.gems.guideGemIds);
@@ -226,7 +227,6 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   const state = createAppStartupPob2State();
   for (const { slotId, runeSlotKeys } of Object.values(state.gear)) state.gear[slotId] = emptyGearSlot(slotId, runeSlotKeys);
   const asc = cls.ascendancies.find((a) => a.id === guide.ascendancyId);
-  const tree = bundle.tree.version === '1_0' ? resolveLaunchClassTree(bundle.tree, cls.id, asc?.id) : bundle.tree;
   const guideNodes = guide.passives.filter((passive) => {
     const node = tree.nodes[passive.id];
     return node && (!node.asc || node.asc === asc?.name);

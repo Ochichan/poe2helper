@@ -379,7 +379,7 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   }
   for (const node of Object.values(bundle.tree.nodes)) {
     if (node.choiceOption || ['keystone', 'notable', 'ascNotable'].includes(node.kind)) {
-      add({ id: node.id, nameEn: node.name, nameKo: Object.hasOwn(NODE_NAME_KO, node.name) ? NODE_NAME_KO[node.name] : node.name, kind: 'passive', officialPassiveId: node.officialPassiveId });
+      add({ id: node.id, nameEn: node.name, nameKo: node.nameKo || (Object.hasOwn(NODE_NAME_KO, node.name) ? NODE_NAME_KO[node.name] : node.name), kind: 'passive', officialPassiveId: node.officialPassiveId });
     }
     for (const effect of node.choiceEffects ?? []) {
       if (!effect.name) continue;

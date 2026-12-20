@@ -1,8 +1,9 @@
+import { resolveClassTree } from './launchTreeClassOverrides';
 import type { LoadedPob2Bundle, Pob2CalculationVersion } from '../services/pob2DataLoader';
 import type { Pob2XmlTreeVersionInspection } from './pob2XmlCodec';
 
-function nodeLabel(bundle: LoadedPob2Bundle, id: string): string {
-  const node = bundle.tree.nodes[id];
+function nodeLabel(tree: LoadedPob2Bundle['tree'], id: string): string {
+  const node = tree.nodes[id];
   if (!node) return `${id} (없음)`;
   const name = node.nameKo || node.name;
   return `${id} ${name}`;
@@ -13,14 +14,24 @@ export function describePob2NodeMeanings(
   version: Pob2CalculationVersion,
   bundle: LoadedPob2Bundle,
   otherBundle: LoadedPob2Bundle,
+  characterClass?: string,
+  ascendancy?: string,
 ): string {
+  // Official characters put either the base class or its ascendancy in the class field.
+  const forCharacter = ({ tree }: LoadedPob2Bundle) => {
+    if (!characterClass) return tree;
+    const cls = tree.classes.find(c => c.id === characterClass || c.ascendancies.some(a => a.id === characterClass));
+    return cls ? resolveClassTree(tree, cls.id, ascendancy ?? characterClass) : tree;
+  };
+  const current = forCharacter(bundle);
+  const other = forCharacter(otherBundle);
   const differing = nodeIds.filter((id) => {
-    const here = bundle.tree.nodes[id];
-    const there = otherBundle.tree.nodes[id];
+    const here = current.nodes[id];
+    const there = other.nodes[id];
     return !here || !there || here.name !== there.name || here.nameKo !== there.nameKo;
   });
   const sample = (differing.length > 0 ? differing : nodeIds).slice(0, 5);
-  return `${version.replace('_', '.')} 노드 의미 · ${sample.length > 0 ? sample.map((id) => nodeLabel(bundle, id)).join(', ') : '선택 노드 없음'}`;
+  return `${version.replace('_', '.')} 노드 의미 · ${sample.length > 0 ? sample.map((id) => nodeLabel(current, id)).join(', ') : '선택 노드 없음'}`;
 }
 
 export interface OfficialCharacterTreeEvidence {
@@ -86,5 +97,5 @@ export function describePob2TreeCandidate(
   const identity = [cls?.nameKo || cls?.name || candidate.classId || '직업 불명', asc?.nameKo || asc?.name || candidate.ascendancyId]
     .filter(Boolean)
     .join(' / ');
-  return `${version.replace('_', '.')} 해석 · ${identity} · ${describePob2NodeMeanings(inspection.nodeIds, version, bundle, otherBundle)}`;
+  return `${version.replace('_', '.')} 해석 · ${identity} · ${describePob2NodeMeanings(inspection.nodeIds, version, bundle, otherBundle, cls?.id, asc?.id)}`;
 }

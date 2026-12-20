@@ -514,8 +514,8 @@ export function useUniversalImporter(store: AppStore) {
                 counts: `패시브 ${treeEvidence.nodeIds.length}개 · 패치 버전 표시 없음`,
                 warnings: [
                   '이 직업·전직은 0.5와 1.0에 모두 있어 이름만으로 트리를 정할 수 없습니다. 캐릭터를 저장한 패치를 선택하세요.',
-                  describePob2NodeMeanings(treeEvidence.nodeIds, '0_5', legacy, release),
-                  describePob2NodeMeanings(treeEvidence.nodeIds, '1_0', release, legacy),
+                  describePob2NodeMeanings(treeEvidence.nodeIds, '0_5', legacy, release, treeEvidence.className),
+                  describePob2NodeMeanings(treeEvidence.nodeIds, '1_0', release, legacy, treeEvidence.className),
                 ],
               },
               [

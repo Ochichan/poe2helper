@@ -1,3 +1,4 @@
+import { withLegacyTreeCorrections } from '../engine/launchTreeClassOverrides';
 import type { CraftBase, CraftDb, ReleaseCraftDb } from '../types/craftDb';
 import type { Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../types/pob2';
 import type { TradeStatDictionaryEntry, TradeStatDictionaryPayload } from './tradeStatDictionary';
@@ -36,7 +37,7 @@ export function loadPob2TreeData(version: Pob2CalculationVersion = '0_5'): Promi
           fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json')),
           fetchJson<Record<string, string>>('/data/poe2-launch-node-names-ko.json'),
         ]).then(([tree, names]) => withLaunchNames(tree, names))
-      : fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json'))
+      : fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json')).then(withLegacyTreeCorrections)
   ).catch((error) => {
     if (treePromises.get(version) === pending) treePromises.delete(version);
     throw error;

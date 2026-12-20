@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../src/data/buildPresets';
+import { resolveClassTree } from '../src/engine/launchTreeClassOverrides';
+import { validatePassiveAllocations } from '../src/engine/buildTreeExtras';
 import { resolveBuildPreset } from '../src/engine/buildPresetEngine';
 import { calculatePob2Build, isSocketableCompatibleWithSlot } from '../src/engine/pob2Engine';
 import type { GearSlotId, Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../src/types/pob2';
@@ -26,18 +28,7 @@ const GEAR_SLOTS: GearSlotId[] = [
   'belt',
 ];
 
-// Nodes the 1.0.0 patch notes add. A preset may name them while the bundled tree is still the 0.5 export.
-// Once a newer export is bundled every name has to resolve, so a misspelt name cannot hide here.
-const ADDED_IN_1_0 = new Set([
-  'Withering Disintegration',
-  'Embrace the Night',
-  'Order of the Keepers',
-  'Shared Teachings',
-  'Herald of the Dreamer',
-  'Loyal Pack',
-  "Vassal of K'Tash",
-  'Infernal Covenant',
-]);
+const releaseTree: Pob2TreeData = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2/1_0/poe2-tree.json'), 'utf8'));
 
 const QUEST_PASSIVE_POINTS = 24;
 const ASCENDANCY_POINTS = 8;
@@ -52,6 +43,14 @@ describe('build presets', () => {
         expect(preset.ratings[key], `${preset.id} ${key}`).toBeLessThanOrEqual(5);
       }
     }
+  });
+
+  it('selects the shock effect on Threads of Chaos only in 1.0', () => {
+    const preset = BUILD_PRESETS.find(p => p.id === 'chayula-twin-dreamer')!;
+    const release = resolveBuildPreset(releaseTree, preset).state;
+    expect(release.allocatedNodeIds).toContain('3781');
+    expect(release.variantOverrides).toEqual({ '3781': '53592' });
+    expect(resolveBuildPreset(tree, preset).state.variantOverrides).toBeUndefined();
   });
 
   for (const preset of BUILD_PRESETS) {
@@ -93,15 +92,24 @@ describe('build presets', () => {
         for (const id of preset.jewelIds) expect(jewelIds.has(id), id).toBe(true);
       });
 
-      it('resolves every passive the tree has, inside the point budget', () => {
-        for (const name of [...resolved.missingPassives, ...resolved.missingAscendancy]) {
-          expect(tree.version === '0_5' && ADDED_IN_1_0.has(name), `${name} is not in the tree data`).toBe(true);
+      it.each([tree, releaseTree])('allocates all targets and jewels on playable paths in $version', raw => {
+        const graph = resolveClassTree(raw, preset.classId, preset.ascendancyId);
+        const result = resolveBuildPreset(graph, preset);
+        expect(result.missingPassives).toEqual([]);
+        expect(result.missingAscendancy).toEqual([]);
+        expect(result.classFound).toBe(true);
+        expect(result.mainPointCount).toBeGreaterThan(40);
+        expect(result.mainPointCount).toBeLessThanOrEqual(preset.level - 1 + QUEST_PASSIVE_POINTS);
+        expect(result.ascendancyPointCount).toBeLessThanOrEqual(ASCENDANCY_POINTS);
+        expect(Object.keys(result.state.socketedJewels)).toHaveLength(preset.jewelIds.length);
+        expect(validatePassiveAllocations(graph, result.state, { ordinaryPoints: preset.level - 1 + QUEST_PASSIVE_POINTS })).toEqual([]);
+        for (const id of result.state.allocatedNodeIds) {
+          const node = graph.nodes[id];
+          expect(node.isOnlyImage, id).not.toBe(true);
+          if (node.choiceEffects?.length) {
+            expect(node.choiceEffects.map(choice => choice.id)).toContain(result.state.variantOverrides?.[id]);
+          }
         }
-        expect(resolved.classFound).toBe(true);
-        expect(resolved.mainPointCount).toBeGreaterThan(40);
-        expect(resolved.mainPointCount).toBeLessThanOrEqual(preset.level - 1 + QUEST_PASSIVE_POINTS);
-        expect(resolved.ascendancyPointCount).toBeLessThanOrEqual(ASCENDANCY_POINTS);
-        expect(Object.keys(resolved.state.socketedJewels).length).toBe(preset.jewelIds.length);
       });
 
       it('fills a jewel socket its paths cross before paying for a dead-end one', () => {

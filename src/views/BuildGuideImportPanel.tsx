@@ -1,6 +1,6 @@
 import { useBuildTransfer } from './build/BuildTransfer';
 import { reviewBuild, useImportReview } from './build/ImportReview';
-import { resolveLaunchClassTree } from '../engine/launchTreeClassOverrides';
+import { resolveClassTree } from '../engine/launchTreeClassOverrides';
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { recommendedGuideSupports } from '../engine/guideRecommendations';
 import { CheckCircle2, Download, ExternalLink, FolderOpen, Sparkles, Star, Upload } from 'lucide-react';
@@ -97,8 +97,8 @@ async function readGuideWithData(source: string, version: Pob2CalculationVersion
     [bundle, db] = await Promise.all([loadFullPob2Bundle('1_0'), loadCraftDb('1_0')]);
     guide = parseBuildGuide(source, bundle, db);
   }
-  if (bundle.tree.version === '1_0' && id) {
-    const tree = resolveLaunchClassTree(bundle.tree, id, id === guide.classId ? guide.ascendancyId : null);
+  if (id) {
+    const tree = resolveClassTree(bundle.tree, id, id === guide.classId ? guide.ascendancyId : null);
     if (tree !== bundle.tree) guide = parseBuildGuide(source, { ...bundle, tree }, db);
   }
   return guide;

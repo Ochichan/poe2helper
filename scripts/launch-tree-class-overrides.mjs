@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
+import { GGG_TREE_COMMIT, GGG_TREE_URL } from './sync-verified-tree-data.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUTPUT = path.join(ROOT, 'src', 'data', 'launchTreeClassOverrides.json');
+const DATA = path.join(ROOT, 'src', 'data');
 
 export const GGG_LAUNCH_TREE_SOURCE = Object.freeze({
   repo: 'grindinggear/poe2-skilltree-export',
@@ -118,9 +119,44 @@ export function formatLaunchTreeClassOverrides(data) {
   return `${JSON.stringify(data, null, 2)}\n`;
 }
 
-async function loadOfficial(input) {
+export function buildLegacyTreeClassOverrides(official) {
+  const data = buildLaunchTreeClassOverrides(official, {
+    repo: 'grindinggear/poe2-skilltree-export', commit: GGG_TREE_COMMIT, url: GGG_TREE_URL,
+  });
+  if (data.counts.classPairs !== 61 || data.counts.ascendancyPairs !== 13 || data.counts.skillOverrides !== 80) {
+    throw new Error('Unexpected 0.5 class override counts');
+  }
+  // Reuse translations only for matching metadata IDs. Stats always come from 0.5.
+  const names = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/poe2-launch-node-names-ko.json'), 'utf8'));
+  for (const skill of Object.values(data.skills)) skill.nameKo = names[skill.officialPassiveId];
+
+  // Known differences between the bundled 0.5 PoB graph and the 0.5.5 export.
+  // PoB supplies the graph and ascendancy membership. Never overwrite a populated
+  // node with a blank GGG placeholder (30100 and 38813).
+  const corrections = {};
+  for (const slot of [4367, 9994, 12795, 23710, 33812, 37778, 55536, 57253]) {
+    const node = official.nodes[slot];
+    if (!node?.id || !node.name) throw new Error(`Missing legacy passive ${slot}`);
+    corrections[slot] = {
+      officialPassiveId: node.id, name: readableText(node.name), nameKo: names[node.id],
+      stats: node.stats.map(readableText),
+    };
+  }
+  const anoints = {};
+  const sockets = {};
+  for (const node of Object.values(official.nodes)) {
+    if (!node.isBlighted || node.in.length || node.out.length || !node.id) continue;
+    const entry = { nodeId: String(node.skill), officialPassiveId: node.id, name: readableText(node.name), nameKo: names[node.id] };
+    if (node.isJewelSocket && !node.recipe) sockets[node.skill] = entry;
+    else if (node.recipe?.length === 3) anoints[node.skill] = { ...entry, recipe: node.recipe, inGraph: false };
+  }
+  if (Object.keys(anoints).length !== 17 || Object.keys(sockets).length !== 5) throw new Error('Unexpected legacy off-tree passives');
+  return { ...data, corrections, anoints, sockets };
+}
+
+async function loadOfficial(input, url) {
   if (input) return JSON.parse(fs.readFileSync(path.resolve(input), 'utf8'));
-  const response = await fetch(GGG_LAUNCH_TREE_SOURCE.url, {
+  const response = await fetch(url, {
     headers: { 'user-agent': 'poe2helper-launch-tree-override-sync' },
     signal: AbortSignal.timeout(30_000),
   });
@@ -133,19 +169,21 @@ async function main() {
   const inputIndex = process.argv.indexOf('--input');
   const input = inputIndex >= 0 ? process.argv[inputIndex + 1] : null;
   if (inputIndex >= 0 && !input) throw new Error('--input requires a path.');
-  const data = validatePinnedLaunchTreeClassOverrides(
-    buildLaunchTreeClassOverrides(await loadOfficial(input)),
-  );
-  const output = formatLaunchTreeClassOverrides(data);
+  const legacy = process.argv.includes('--legacy');
+  const file = path.join(DATA, legacy ? 'legacyTreeClassOverrides.json' : 'launchTreeClassOverrides.json');
+  const official = await loadOfficial(input, legacy ? GGG_TREE_URL : GGG_LAUNCH_TREE_SOURCE.url);
+  const output = legacy
+    ? JSON.stringify(buildLegacyTreeClassOverrides(official)) + '\n'
+    : formatLaunchTreeClassOverrides(validatePinnedLaunchTreeClassOverrides(buildLaunchTreeClassOverrides(official)));
   if (verify) {
-    if (!fs.existsSync(OUTPUT) || fs.readFileSync(OUTPUT, 'utf8') !== output) {
-      throw new Error(`out of date: ${path.relative(ROOT, OUTPUT)}`);
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== output) {
+      throw new Error(`out of date: ${path.relative(ROOT, file)}`);
     }
-    console.log(`verified launch tree class overrides: ${path.relative(ROOT, OUTPUT)}`);
+    console.log(`verified tree class overrides: ${path.relative(ROOT, file)}`);
     return;
   }
-  fs.writeFileSync(OUTPUT, output, 'utf8');
-  console.log(`wrote ${path.relative(ROOT, OUTPUT)}`);
+  fs.writeFileSync(file, output, 'utf8');
+  console.log(`wrote ${path.relative(ROOT, file)}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
