@@ -37,7 +37,6 @@ keyring = { version = "3", features = ["apple-native"] }
 keyring = { version = "3", features = ["windows-native"] }
 # ChatGPT subscription requests use Windows certificate chain validation.
 rustls-platform-verifier = "0.7"
-reqwest = { version = "0.12", default-features = false, features = ["system-proxy"] }
 
 [target.'cfg(all(not(target_os = "macos"), not(target_os = "windows")))'.dependencies]
 keyring = { version = "3" }
