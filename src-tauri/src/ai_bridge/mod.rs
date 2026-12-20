@@ -224,11 +224,24 @@ impl AiBridgeState {
     }
 }
 
-fn ai_http_client() -> Result<&'static reqwest::Client, String> {
+fn ai_http_client(provider: &str) -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
+    static SIWC_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let subscription = provider == "openai_siwc";
+    let cache = if subscription { &SIWC_CLIENT } else { &CLIENT };
+    cache
         .get_or_init(|| {
-            reqwest::Client::builder()
+            let builder = reqwest::Client::builder();
+            #[cfg(windows)]
+            let builder = if subscription {
+                use rustls_platform_verifier::ConfigVerifierExt;
+                let config = rustls::ClientConfig::with_platform_verifier()
+                    .map_err(|_| "Windows 인증서 검증을 초기화하지 못했습니다.".to_string())?;
+                builder.use_preconfigured_tls(config)
+            } else {
+                builder
+            };
+            builder
                 .user_agent("WraeclastLedger/0.2.0 (PoE2-AI-Bridge)")
                 .connect_timeout(Duration::from_secs(15))
                 .build()
@@ -547,7 +560,7 @@ pub fn ai_claude_cli_probe() -> ClaudeCliProbeResult {
 #[tauri::command]
 pub async fn ai_openai_siwc_login() -> Result<AiAuthStatus, String> {
     let vault = CredentialVault::default_app_vault();
-    let client = ai_http_client()?;
+    let client = ai_http_client("openai_siwc")?;
     let _session = openai_siwc::run_siwc_login(&vault, client).await?;
     Ok(build_auth_status(&vault))
 }
@@ -587,7 +600,7 @@ pub async fn ai_fetch_models(
     provider: String,
 ) -> Result<Vec<models::RemoteModelInfo>, String> {
     let vault = CredentialVault::default_app_vault();
-    let client = ai_http_client()?;
+    let client = ai_http_client(&provider)?;
     models::fetch_provider_models(&vault, client, &state.siwc_refresh_lock, &provider).await
 }
 
@@ -603,7 +616,7 @@ pub async fn ai_chat_start(
     request: AiChatRequest,
 ) -> Result<(), String> {
     let vault = CredentialVault::default_app_vault();
-    let client = ai_http_client()?;
+    let client = ai_http_client(&request.provider)?;
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut map = state.active_cancels.lock().map_err(|e| e.to_string())?;
@@ -691,6 +704,21 @@ pub fn ai_mcp_tool_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn subscription_client_is_reused_and_isolated_from_api_keys() {
+        let subscription = ai_http_client("openai_siwc").unwrap();
+        assert!(std::ptr::eq(
+            subscription,
+            ai_http_client("openai_siwc").unwrap()
+        ));
+        for provider in ["openai_api", "anthropic_api"] {
+            assert!(!std::ptr::eq(
+                subscription,
+                ai_http_client(provider).unwrap()
+            ));
+        }
+    }
 
     #[test]
     fn external_url_allowlist_blocks_arbitrary_hosts_and_schemes() {

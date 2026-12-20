@@ -211,6 +211,49 @@ async fn resolve_endpoints(client: &reqwest::Client) -> (String, String) {
     (auth, tok)
 }
 
+// tokio-rustls wraps handshake errors in io::Error. Inspect typed causes only,
+// since URLs, proxy details and OAuth request data should stay out of the UI.
+fn tls_failure(mut cause: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    loop {
+        if let Some(error) = cause.downcast_ref::<rustls::Error>() {
+            return Some(match error {
+                rustls::Error::InvalidCertificate(_) =>
+                    "인증서 검증 실패. PC 날짜와 시간을 확인하고, 공용 PC에서는 관리자에게 HTTPS 검사 설정을 문의하세요.",
+                _ => "TLS 연결 실패. 네트워크 관리자에게 보안 연결 설정을 문의하세요.",
+            });
+        }
+        cause = match cause
+            .downcast_ref::<std::io::Error>()
+            .and_then(|io| io.get_ref())
+        {
+            Some(inner) => inner,
+            None => cause.source()?,
+        };
+    }
+}
+
+async fn send_token_request(
+    request: reqwest::RequestBuilder,
+    operation: &str,
+) -> Result<reqwest::Response, String> {
+    request
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|e| {
+            let reason = if e.is_timeout() {
+                "연결 시간 초과. 잠시 후 다시 시도하세요."
+            } else if let Some(reason) = tls_failure(&e) {
+                reason
+            } else if e.is_connect() {
+                "연결 실패. auth.openai.com 접속 허용 여부와 프록시 설정을 확인하세요."
+            } else {
+                "요청을 완료하지 못했습니다. 네트워크 상태를 확인하고 다시 시도하세요."
+            };
+            format!("OpenAI 토큰 {operation} 요청 실패: {reason}")
+        })
+}
+
 pub async fn run_siwc_login(
     vault: &CredentialVault,
     client: &reqwest::Client,
@@ -259,13 +302,7 @@ pub async fn run_siwc_login(
     form.insert("ext_agent_host_id", host_id.clone());
     form.insert("resource", OPENAI_RESOURCE_URI.to_string());
 
-    let resp = client
-        .post(&token_ep)
-        .form(&form)
-        .timeout(Duration::from_secs(20))
-        .send()
-        .await
-        .map_err(|e| format!("OpenAI 토큰 교환 요청 실패: {e}"))?;
+    let resp = send_token_request(client.post(&token_ep).form(&form), "교환").await?;
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -460,13 +497,7 @@ pub async fn get_valid_siwc_access_token(
     form.insert("ext_agent_host_id", fresh.ext_agent_host_id.clone());
     form.insert("resource", OPENAI_RESOURCE_URI.to_string());
 
-    let resp = client
-        .post(&token_ep)
-        .form(&form)
-        .timeout(Duration::from_secs(20))
-        .send()
-        .await
-        .map_err(|e| format!("OpenAI 토큰 갱신 실패: {e}"))?;
+    let resp = send_token_request(client.post(&token_ep).form(&form), "갱신").await?;
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -503,6 +534,27 @@ pub async fn get_valid_siwc_access_token(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifies_wrapped_certificate_failure() {
+        let error = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer),
+        );
+        assert!(tls_failure(&error).unwrap().contains("인증서 검증 실패"));
+    }
+
+    #[tokio::test]
+    async fn failed_exchange_explains_connection_without_exposing_url() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        drop(listener);
+        let request = client.post(format!("http://{addr}/token?code=private"));
+        let message = send_token_request(request, "교환").await.unwrap_err();
+        assert!(message.contains("연결 실패"), "{message}");
+        assert!(!message.contains("private"));
+    }
 
     #[test]
     fn pkce_challenge_matches_sha256_s256() {
