@@ -1062,10 +1062,10 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                           className={`btn btn-sm ${(entry.isCurated ? localVotes[entry.id] : serverVotedIds[entry.id]) ? 'btn-primary' : ''}`}
                           aria-pressed={Boolean(entry.isCurated ? localVotes[entry.id] : serverVotedIds[entry.id])}
                           onClick={() => void handleVote(entry)}
-                          aria-label={`${entry.title} 추천`}
                         >
                           <ThumbsUp size={12} />
                           <span className="num">{voteTotal}</span>
+                          <span className="sr-only">명 추천 · {entry.title} 추천 전환</span>
                         </button>
                         <button
                           type="button"

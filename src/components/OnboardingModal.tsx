@@ -83,8 +83,8 @@ const PURPOSES: Array<{
   },
   {
     topic: 'pob2-export',
-    title: '게임이나 다른 프로그램에서 볼래요',
-    description: 'PoB2 · 다른 PC · 친구 · 게임 중 보낼 곳에 맞는 형식을 찾습니다.',
+    title: '빌드를 게임으로 옮기거나 공유할래요',
+    description: '게임에서 볼 가이드, 다른 PC로 옮길 파일, 친구에게 보낼 코드를 고릅니다.',
     icon: ExternalLink,
     tone: 'jade',
   },
@@ -130,6 +130,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
   const [checkedSteps, setCheckedSteps] = useState<boolean[]>([false, false, false]);
   const [launching, setLaunching] = useState(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const requestedTopicRef = useRef<OnboardingTopic | null>(null);
 
   const beginnerStarter = useMemo(
@@ -176,6 +177,14 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
       setStage('choose');
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !bodyRef.current) return;
+    bodyRef.current.scrollTop = 0;
+    if (stage !== 'choose' || !modalRef.current?.contains(document.activeElement)) {
+      bodyRef.current.querySelector('h3')?.focus({ preventScroll: true });
+    }
+  }, [open, stage, topic]);
 
   if (!open) return null;
 
@@ -246,16 +255,16 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
         </div>
 
         <div className="onboarding-progress" aria-label="안내 진행 단계">
-          <span className="is-active">목적 선택</span>
-          <span className={stage !== 'choose' ? 'is-active' : ''}>순서 확인</span>
-          <span className={stage === 'ready' ? 'is-active' : ''}>직접 해 보기</span>
+          <span className="is-active" aria-current={stage === 'choose' ? 'step' : undefined}>목적 선택</span>
+          <span aria-current={stage === 'guide' ? 'step' : undefined} className={stage !== 'choose' ? 'is-active' : ''}>순서 확인</span>
+          <span aria-current={stage === 'ready' ? 'step' : undefined} className={stage === 'ready' ? 'is-active' : ''}>직접 해 보기</span>
         </div>
 
-        <div className="panel-body onboarding-body">
+        <div className="panel-body onboarding-body" ref={bodyRef}>
           {stage === 'choose' && (
             <>
               <div className="onboarding-intro">
-                <h3>무엇을 해 볼까요?</h3>
+                <h3 tabIndex={-1}>무엇을 해 볼까요?</h3>
                 <p>게임을 켜지 않아도 예제로 연습할 수 있어요. 연동이나 로그인은 필요해질 때만 안내합니다.</p>
               </div>
               <div className="onboarding-purpose-list">
@@ -326,8 +335,8 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
           {stage === 'ready' && (
             <div className="onboarding-ready">
               <span className="onboarding-ready-icon" aria-hidden="true"><Check size={24} /></span>
-              <h3>이제 직접 해 볼 차례예요</h3>
-              <p>아래 화면에서 실제 작업을 마친 뒤 이 안내로 돌아오면 완료로 표시할 수 있어요.</p>
+              <h3 tabIndex={-1}>이제 직접 해 볼 차례예요</h3>
+              <p>아래 버튼으로 작업 화면을 여세요. 이 안내는 설정에서 다시 볼 수 있어요.</p>
               <button type="button" className="btn btn-primary" disabled={launching} onClick={() => performAction('action-started')}>
                 {TOPIC_ACTION_LABELS[topic]}
                 <ArrowRight size={15} />
@@ -364,7 +373,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                 onClick={() => setStage('ready')}
               >
                 <Check size={14} />
-                순서 확인 완료
+                다음 단계
               </button>
               <button type="button" className="btn btn-primary btn-sm" disabled={launching} onClick={() => performAction('action-started')}>
                 {launching ? '예제 준비 중…' : TOPIC_ACTION_LABELS[topic]}

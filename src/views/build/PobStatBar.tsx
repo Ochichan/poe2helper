@@ -142,9 +142,9 @@ function estimateGroups(r: Pob2CalcReport, isSimple: boolean, pobAvailable: bool
       cells: [
         {
           key: 'dps',
-          labelKo: '전체 DPS',
+          labelKo: isSimple ? '전체 초당 피해' : '전체 DPS',
           value: incomplete
-            ? (!pobAvailable ? '데스크톱 앱 필요' : pobPending ? 'PoB2 정밀 계산 중' : isSimple ? '정밀 계산 대기' : '검증 불가')
+            ? (!pobAvailable ? '데스크톱 앱 필요' : pobPending ? (isSimple ? '계산 중…' : 'PoB2 정밀 계산 중') : isSimple ? '정밀 계산 대기' : '검증 불가')
             : fmtCompact(r.effectiveDps),
           tone: 'gold',
         },
@@ -263,7 +263,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
             <Cpu size={12} />
             {isSimple ? (busy || view.stale ? '상세 수치 계산 중…' : '빌드 요약 수치') : '1.0 부분 검증'}
             {!isSimple && (
-              <span className="pob-engine-meta">{forceEstimate ? '간이 추정 선택' : view.state === 'error' ? '정밀 계산 재시도 필요' : busy || view.stale || pobPending ? 'PoB2 정밀 계산 중' : '전체 DPS 검증 불가'}</span>
+              <span className="pob-engine-meta">{forceEstimate ? '간이 추정 선택' : view.state === 'error' ? '정밀 계산 재시도 필요' : busy || view.stale || pobPending ? (isSimple ? '계산 중…' : 'PoB2 정밀 계산 중') : '전체 DPS 검증 불가'}</span>
             )}
           </span>
         ) : forceEstimate ? (
@@ -294,7 +294,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
         <div className="pob-statbar-flags">
           {precise && fullDps !== null && fullDps > 0 && (
             <span className="meta-chip gold num" title="Full DPS 포함 체크된 스킬 그룹의 합산 초당 피해량">
-              합산 Full DPS {fmtCompact(fullDps)}
+              {isSimple ? '합산 초당 피해' : '합산 Full DPS'} {fmtCompact(fullDps)}
             </span>
           )}
           {!isSimple && trustTier === 'scoped_only' && (
@@ -334,13 +334,13 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
         {groups.map((group) => (
           <div key={group.titleKo} className="pob-stat-group">
             <div className="pob-stat-group-title">{group.titleKo}</div>
-            <dl className="pob-stat-cells">
+            <div className="pob-stat-cells" role="group" aria-label={group.titleKo}>
               {group.cells.map((cell) => {
                 const clickable = Boolean(precise && onInspect && cell.stat);
                 const body = (
                   <>
-                    <dt>{cell.labelKo}</dt>
-                    <dd className={`num ${cell.tone ? `tone-${cell.tone}` : ''}`}>{cell.value}</dd>
+                    <span className="stat-name">{isSimple && cell.labelKo === 'DPS' ? '초당 피해' : isSimple && cell.labelKo === 'Full DPS' ? '합산 초당 피해' : cell.labelKo}</span>
+                    <span className={`stat-value num ${cell.tone ? `tone-${cell.tone}` : ''}`}>{cell.value}</span>
                   </>
                 );
                 return clickable ? (
@@ -359,7 +359,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
                   </div>
                 );
               })}
-            </dl>
+            </div>
           </div>
         ))}
       </div>

@@ -51,6 +51,10 @@ function localizeSkillOptionKo(raw: string): string {
   if (!trimmed || /[가-힣]/.test(trimmed)) return trimmed;
   const exactMap: Record<string, string> = {
     default: '기본',
+    base: '기본',
+    'cold-infused': '냉기 주입',
+    'fire-infused': '화염 주입',
+    'lightning-infused': '번개 주입',
     average: '평균',
     'all projectiles': '모든 투사체',
     'single projectile': '단일 투사체',
@@ -503,7 +507,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         {groupParts.length > 1 && (
                           <select
                             className="select"
-                            style={{ height: 22, fontSize: 11, padding: '0 6px' }}
+                            style={{ minHeight: 28, fontSize: 12, padding: '2px 6px' }}
                             aria-label={`${row.skillNameKo} 스킬 파트`}
                             value={selectedSettings?.skillPart ?? pobGroup?.part ?? 1}
                             onClick={(e) => e.stopPropagation()}
@@ -523,7 +527,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         {groupStatSets.length > 1 && (
                           <select
                             className="select"
-                            style={{ height: 22, fontSize: 11, padding: '0 6px' }}
+                            style={{ minHeight: 28, fontSize: 12, padding: '2px 6px' }}
                             aria-label={`${row.skillNameKo} 스탯 세트`}
                             value={selectedSettings?.statSet ?? pobGroup?.statSet ?? 1}
                             onClick={(e) => e.stopPropagation()}

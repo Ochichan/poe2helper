@@ -19,8 +19,8 @@ export function LinkCopyFallback() {
     return () => window.removeEventListener('wl:manual-copy', show);
   }, []);
   useEffect(() => { if (text) ref.current?.showModal(); }, [text]);
-  return text ? <dialog className="panel transfer-dialog" ref={ref} aria-label="공개 링크 복사" onClose={() => setText('')}>
-    <h2 className="panel-title">공개 링크가 만들어졌습니다</h2>
+  return text ? <dialog className="panel transfer-dialog" ref={ref} aria-label="공유 내용 직접 복사" onClose={() => setText('')}>
+    <h2 className="panel-title">{text.startsWith('https://') ? '공개 링크 직접 복사' : '빌드 코드 직접 복사'}</h2>
     <ManualCopy text={text}/>
     <button className="btn" onClick={() => setText('')}>닫기</button>
   </dialog> : null;

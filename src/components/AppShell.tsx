@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   ArrowUpCircle,
   Cloud,
@@ -55,15 +55,33 @@ interface AppShellProps {
 
 const NAV_ITEMS: Array<{ id: ViewId; label: string; shortLabel: string; icon: typeof Swords }> = [
   { id: 'build', label: '내 빌드', shortLabel: '빌드', icon: GitBranch },
-  { id: 'ai', label: 'AI 빌드 코치', shortLabel: 'AI 코치', icon: Sparkles },
+  { id: 'ai', label: 'AI 빌드 코치', shortLabel: 'AI', icon: Sparkles },
   { id: 'shop', label: '장비 쇼핑', shortLabel: '쇼핑', icon: ShoppingBag },
-  { id: 'reforge', label: '감정 · 제작 · 시세', shortLabel: '제작·시세', icon: Hammer },
+  { id: 'reforge', label: '감정 · 제작 · 시세', shortLabel: '감정', icon: Hammer },
   { id: 'regex', label: '필터 · 상점 검색어', shortLabel: '필터', icon: Filter },
-  { id: 'cheatsheet', label: '공략 치트시트', shortLabel: '치트시트', icon: NotebookText },
-  { id: 'campaign', label: '캠페인 · 맵핑 · 사망', shortLabel: '캠페인', icon: Compass },
+  { id: 'cheatsheet', label: '공략 치트시트', shortLabel: '공략', icon: NotebookText },
+  { id: 'campaign', label: '캠페인 · 맵핑 · 사망', shortLabel: '진행', icon: Compass },
   { id: 'command', label: '지휘관 · 거래 장부', shortLabel: '거래', icon: Swords },
-  { id: 'squad', label: '커뮤니티 · 파티', shortLabel: '커뮤니티', icon: Users },
+  { id: 'squad', label: '커뮤니티 · 파티', shortLabel: '파티', icon: Users },
 ];
+
+function navigateTabs(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isImeComposing(event)) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const tab = event.target;
+  if (!(tab instanceof HTMLButtonElement) || tab.getAttribute('role') !== 'tab') return;
+  const list = tab.closest('[role="tablist"]');
+  if (!list || list.getAttribute('aria-orientation') === 'vertical') return;
+  const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('button[role="tab"]:enabled'))
+    .filter(item => item.closest('[role="tablist"]') === list && item.getAttribute('aria-disabled') !== 'true' && item.getClientRects().length);
+  const index = tabs.indexOf(tab);
+  if (index < 0) return;
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+    : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  event.preventDefault();
+  tabs[next].focus();
+  if (tabs[next] !== tab) tabs[next].click();
+}
 
 export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellProps) {
   const [openPopover, setOpenPopover] = useState<'dataset' | null>(null);
@@ -247,12 +265,16 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
     }
   };
 
+  const saveStatus = store.saveFailed ? '저장 실패' : store.syncStatus === 'error' ? '동기화 실패'
+    : store.syncStatus === 'saved' ? '동기화됨' : store.syncStatus === 'syncing' ? '저장 중'
+    : store.squadToken && !store.squadUser ? '오프라인' : '내 PC';
   const activeCommander = store.commanders.find((c) => c.status === 'active');
   const divineItem = store.marketRates.items.find((i) => i.id === 'divine');
 
   return (
     <div
       className="app-shell"
+      onKeyDown={navigateTabs}
       data-view={store.activeView}
       data-font-scale={store.displayPrefs.fontScale}
       data-density={store.displayPrefs.density}
@@ -361,13 +383,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           <button
             type="button"
             className="status-row status-row-btn"
-            aria-label={
-              store.isDesktop
-                ? store.logWatchActive
-                  ? '게임 자동 연동 연결됨 · 설정 열기'
-                  : '게임 자동 연동 대기 · 설정 열기'
-                : '웹 미리보기 모드 · 설정 열기'
-            }
             title={
               store.isDesktop
                 ? store.logWatchActive
@@ -383,33 +398,27 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               <span className="status-label">{store.isDesktop ? '게임 연동' : '웹 모드'}</span>
             </span>
             <span className="num status-label">{store.isDesktop ? (store.logWatchActive ? '연결됨' : '대기') : '설정'}</span>
+            <span className="sr-only">{store.isDesktop ? '게임 연동 설정 열기' : '화면 설정 열기'}</span>
           </button>
           <button
             type="button"
             className="status-row status-row-btn"
-            aria-label={
-              store.syncStatus === 'error'
-                ? '클라우드 동기화 실패 · 계정 관리 열기'
-                : store.squadUser
-                  ? '클라우드 동기화 연결됨 · 계정 관리 열기'
-                  : '이 PC에 자동 저장 중 · 계정 연결 열기'
-            }
-            title={
-              store.squadUser
-                ? '클라우드 동기화 연결됨'
-                : store.squadToken
-                  ? '저장된 로그인 세션이 있지만 서버에 연결되지 않음 · 클릭해 확인'
-                  : '이 PC에 자동 저장 중 · 클릭해 계정 연결'
-            }
+            title={store.saveFailed ? '기기에 저장하지 못했습니다. 보관함에서 파일로 백업하세요.' : `저장 상태 ${saveStatus} · 계정 관리 열기`}
             onClick={() => {
               closeShellModals();
+              if (store.saveFailed) {
+                store.setBuildSubTab('vault');
+                store.setActiveView('build');
+                mainRef.current?.scrollTo(0, 0);
+                return;
+              }
               store.setAuthModalOpen(true);
             }}
           >
             <span className="status-row-left">
               <span
                 className={`status-dot ${
-                  store.syncStatus === 'error'
+                  store.saveFailed || store.syncStatus === 'error'
                     ? 'crimson'
                     : store.squadUser
                       ? 'online'
@@ -421,29 +430,15 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               <Cloud size={13} className="status-icon-compact" aria-hidden="true" />
               <span className="status-label">저장 상태</span>
             </span>
-            <span className="num status-label" style={store.syncStatus === 'error' ? { color: '#f39595' } : undefined}>
-              {store.syncStatus === 'error'
-                ? '동기화 실패'
-                : store.syncStatus === 'saved'
-                  ? '동기화됨'
-                  : store.syncStatus === 'syncing'
-                    ? '저장 중'
-                    : store.squadToken && !store.squadUser
-                      ? '오프라인'
-                      : '내 PC'}
+            <span className="num status-label" style={store.saveFailed || store.syncStatus === 'error' ? { color: 'var(--crimson)' } : undefined}>
+              {saveStatus}
             </span>
+            <span className="sr-only">{store.saveFailed ? '보관함 백업 열기' : '계정 관리 열기'}</span>
           </button>
           {agent.supported && agent.enabled && <AgentStatusRow agent={agent} />}
           <button
             type="button"
             className={`version-pill-row ${updater.hasVisibleUpdate ? 'has-update' : ''}`}
-            aria-label={
-              updater.hasVisibleUpdate && updater.checkResult
-                ? `새 버전 v${updater.checkResult.latestVersion} 업데이트`
-                : store.isDesktop
-                  ? `현재 버전 v${updater.currentVersion} · 업데이트 확인`
-                  : `현재 버전 v${updater.currentVersion} · 데스크톱 앱 안내`
-            }
             title={store.isDesktop ? '클릭해 앱 업데이트 확인' : '현재 버전 · 데스크톱 앱 다운로드 안내'}
             onClick={() => {
               closeShellModals();
@@ -594,7 +589,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           <button
             type="button"
             className="topbar-btn topbar-import-btn"
-            aria-label="빌드 · 파일 가져오기"
+            aria-label="빌드 가져오기 · 파일 또는 코드"
             title={
               store.isDesktop
                 ? 'Mobalytics · Maxroll · poe.ninja · pobb.in 링크 또는 .build · PoB2 파일 끌어넣기'
@@ -609,7 +604,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           <button
             type="button"
             className={`topbar-btn-quiet keep-label topbar-mode-btn ${uiMode === 'expert' ? 'active' : ''}`}
-            aria-label={`화면 난이도 전환 (현재 ${uiMode === 'simple' ? '간편 모드' : '전문가 모드'})`}
+            aria-label={uiMode === 'simple' ? '간편 모드 사용 중 · 전문가 모드로 전환' : '전문가 모드 사용 중 · 간편 모드로 전환'}
             title="간편 모드(핵심만 보기)와 전문가 모드(PoB2 전체 도구)를 전환합니다"
             onClick={() => {
               const nextMode = uiMode === 'simple' ? 'expert' : 'simple';
@@ -630,7 +625,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           <button
             type="button"
             className="topbar-btn-quiet"
-            aria-label="빠른 치트시트 열기 (?)"
+            aria-label="퀵 치트시트 열기 (?)"
             title="보스 최대 생존 · 단축키 · 제작 퀵 치트시트 (?)"
             onClick={() => {
               closeShellModals();
@@ -660,7 +655,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               type="button"
               className={`topbar-btn-quiet ${store.aiDrawerOpen ? 'active' : ''}`}
               data-ai-drawer-trigger
-              aria-label={store.isDesktop ? 'AI 빌드 코치 옆창 열기 (Ctrl+L)' : 'AI 빌드 코치 옆창 열기 (Alt+L)'}
+              aria-label={`AI 코치 옆창 ${store.aiDrawerOpen ? '닫기' : '열기'} (${store.isDesktop ? 'Ctrl' : 'Alt'}+L)`}
               aria-expanded={store.aiDrawerOpen}
               title={store.isDesktop ? 'AI 빌드 코치 옆창 (Ctrl / ⌘ + L)' : 'AI 빌드 코치 옆창 (Alt + L)'}
               onClick={() => {
@@ -695,7 +690,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <button
               type="button"
               className="topbar-btn-quiet"
-              aria-label="클라우드 · 파티 계정"
+              aria-label={store.squadToken ? '동기화 오프라인 · 계정 다시 연결' : '파티 · 동기화 계정 열기'}
               title={
                 store.squadToken
                   ? '저장된 로그인 세션이 오프라인 상태입니다 · 클릭해 재연결 또는 초기화'
@@ -907,7 +902,7 @@ function QuickStart({
 }) {
   return (
     <nav className="road-actions road-start" aria-label="처음 시작하기">
-      <button type="button" className="btn btn-sm" onClick={onResume}>첫 안내 이어 보기</button>
+      <button type="button" className="btn btn-sm" onClick={onResume}>처음 할 일 찾기</button>
       <button
         type="button"
         className="btn btn-sm btn-primary"
@@ -916,7 +911,7 @@ function QuickStart({
         }}
       >
         <Upload size={12} />
-        {store.isDesktop ? '링크 · .build 파일 바로 가져오기' : '.build 파일 · 코드 바로 가져오기'}
+        빌드 가져오기
       </button>
       <button
         type="button"
@@ -925,7 +920,7 @@ function QuickStart({
           store.setActiveView('ai');
         }}
       >
-        새 캐릭터 · 스타터 비교
+        AI에게 빌드 물어보기
       </button>
       <button
         type="button"
@@ -948,7 +943,7 @@ function QuickStart({
       </button>
 
       <button type="button" className="btn btn-sm btn-ghost" onClick={onDismiss}>
-        닫기
+        시작 메뉴 숨기기
       </button>
     </nav>
   );

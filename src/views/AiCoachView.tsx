@@ -161,8 +161,8 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             type="button"
             className="btn btn-sm"
             aria-expanded={showInspector}
-            aria-label={showInspector ? '인스펙터 숨김' : '빌드 인스펙터'}
-            title="빌드 인스펙터"
+            aria-label={showInspector ? '빌드 정보 숨기기' : '빌드 정보 보기'}
+            title="빌드 정보 보기 또는 숨기기"
             onClick={toggleInspector}
           >
             <PanelRight size={15} /><span>빌드 정보</span>
@@ -221,7 +221,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              aria-label="새 AI 대화 시작"
+              aria-label="새 대화 시작"
               onClick={() => { store.createAiThread(); setSide(null); }}
             >
               <MessageSquarePlus size={12} />

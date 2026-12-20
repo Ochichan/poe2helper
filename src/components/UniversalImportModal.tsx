@@ -1031,7 +1031,7 @@ export function useUniversalImporter(store: AppStore) {
         }
 
         return fail(
-          '인식할 수 없는 형식입니다. Mobalytics/Maxroll/pobb.in 링크, .build 파일, PoB2 코드, 아이템 복사 원문, 또는 .filter 파일을 넣어 주세요.',
+          '빌드나 아이템을 찾지 못했습니다. 공략의 공유 코드 전체를 복사하거나 게임에서 아이템에 마우스를 올리고 Ctrl+C로 복사해 다시 붙여넣으세요.',
           false,
           retrySnippet,
         );
@@ -1523,7 +1523,13 @@ export function UniversalImportModal({
   const importer = useUniversalImporter(store);
 
   useDismiss(open && !importer.busy, onClose, null);
-  useModalFocus(open, modalRef);
+  useModalFocus(open, modalRef, { initialFocusRef: textareaRef });
+  const errorRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (open && importer.errorText && !importer.busy) {
+      errorRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, importer.errorText, importer.busy]);
 
   useEffect(() => {
     const onOpenEvent = (ev: Event) => {
@@ -1588,12 +1594,17 @@ export function UniversalImportModal({
   };
 
   const handleManualClipboardPaste = async () => {
+    const field = textareaRef.current;
     const clip = await readClipboard();
+    // Permission prompts may outlive the dialog or a new draft.
+    if (!field || field !== textareaRef.current || field.value !== draft || sharedImportState.busy) return;
+    field.focus();
     if (!clip?.trim()) {
-      importer.setErrorText('클립보드가 비어 있거나 읽을 수 없습니다. 위 입력란에 직접 Ctrl+V로 붙여넣어 주세요.');
+      importer.setErrorText('붙여넣지 못했습니다. 내용을 다시 복사한 뒤 입력칸에서 Ctrl+V 또는 ⌘V를 누르세요.');
       return;
     }
     setDraft(clip.trim());
+    importer.setRequiresAuth(false);
     importer.setErrorText(null);
   };
 
@@ -1611,7 +1622,7 @@ export function UniversalImportModal({
         if (e.target === e.currentTarget && !importer.busy) onClose();
       }}
     >
-      <div className="modal-card universal-import-modal" ref={modalRef} tabIndex={-1}>
+      <div className="modal-card universal-import-modal" aria-busy={importer.busy} ref={modalRef} tabIndex={-1}>
         <div className="panel-header">
           <h2 className="panel-title">
             <Upload size={15} style={{ color: 'var(--gold)' }} />
@@ -1629,20 +1640,13 @@ export function UniversalImportModal({
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-            {store.isDesktop ? (
-              <>
-                형식을 고를 필요 없이 <strong>해외 빌드 링크</strong>를 붙여넣거나 <strong>내 캐릭터 <code>.build</code> 파일</strong>을 끌어다 놓으면 자동으로 인식해 바로 열어줍니다.
-              </>
-            ) : hasRemoteServer ? (
-              <>
-                형식을 고를 필요 없이 <strong><code>.build</code> · <code>.filter</code> 파일</strong>, <strong>PoB2 공유 코드</strong>, <strong>가이드 본문 복사</strong>를 바로 열 수 있습니다. 외부 사이트 주소 자동 수집은 파티 서버 로그인 후(또는 데스크톱 앱에서) 이용할 수 있습니다.
-              </>
-            ) : (
-              <>
-                형식을 고를 필요 없이 <strong><code>.build</code> · <code>.filter</code> 파일</strong>, <strong>PoB2 공유 코드</strong>, <strong>GitHub Raw 파일</strong>, <strong>가이드 본문 복사(Ctrl+A → Ctrl+C)</strong>를 넣으면 바로 열어줍니다. (해외 사이트 주소 원클릭 수집은 데스크톱 앱에서 지원)
-              </>
-            )}
+          <p className="import-instructions" id="import-instructions">
+            {store.isDesktop
+              ? '공략의 빌드 주소나 코드를 붙여넣거나, 아래에서 파일을 선택하세요.'
+              : '빌드 코드나 공략 본문을 붙여넣거나, 아래에서 파일을 선택하세요.'}
+            {!store.isDesktop && (hasRemoteServer
+              ? ' 외부 공략 주소는 파티 서버에 로그인하거나 데스크톱 앱에서 열 수 있습니다.'
+              : ' 외부 공략 주소는 데스크톱 앱에서 열 수 있습니다.')}
           </p>
 
           <div
@@ -1664,7 +1668,6 @@ export function UniversalImportModal({
             role="button"
             tabIndex={importer.busy ? -1 : 0}
             aria-disabled={importer.busy}
-            aria-label="빌드 또는 필터 파일 선택하거나 끌어다 놓기"
             onKeyDown={(e) => {
               if (!importer.busy && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
@@ -1674,10 +1677,10 @@ export function UniversalImportModal({
           >
             <FolderOpen size={22} style={{ color: 'var(--gold)' }} />
             <div>
-              <strong>파일을 여기로 끌어다 놓거나 클릭해 선택하세요</strong>
+              <strong>파일 선택 또는 여기로 끌어놓기</strong>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                지원: 인게임·외부 툴 <code>.build</code> · PoB2 <code>.xml</code> · <code>.wlp2</code> · 캐릭터 <code>.json</code> · 아이템 <code>.filter</code>
-                <br />공식 캐릭터 JSON 4MB · 그 외 파일 8MB · 한 번에 최대 12개. 초과 파일은 미처리 목록에 남습니다.
+                .build · .xml · .wlp2 · .json · .filter
+                <br />캐릭터 파일은 4MB, 그 외는 8MB까지 · 한 번에 12개
               </div>
             </div>
             <input
@@ -1709,7 +1712,7 @@ export function UniversalImportModal({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <label htmlFor="universal-import-input" style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Link2 size={13} style={{ color: 'var(--gold)' }} />
-                링크 · 코드 · 아이템 원문 붙여넣기
+                빌드 주소 · 코드 · 아이템 설명
               </label>
               <button
                 type="button"
@@ -1718,7 +1721,7 @@ export function UniversalImportModal({
                 onClick={() => void handleManualClipboardPaste()}
               >
                 <ClipboardPaste size={12} />
-                클립보드에서 붙여넣기
+                붙여넣기
               </button>
             </div>
             <textarea
@@ -1726,11 +1729,10 @@ export function UniversalImportModal({
               id="universal-import-input"
               className="textarea"
               rows={3}
-              placeholder={
-                store.isDesktop
-                  ? 'Mobalytics · Maxroll(플래너/가이드) · poe.ninja · pobb.in · Pastebin · PoE-Vault · Icy Veins · 인벤 주소, PoB2 코드, 아이템 Ctrl+C 원문 (유튜브/채팅 문장째 붙여넣어도 OK)'
-                  : 'PoB2 공유 코드, .build JSON, 가이드 본문(Ctrl+A → Ctrl+C), GitHub Raw 주소, 아이템 Ctrl+C 원문 (해외 사이트 주소 원클릭 수집은 데스크톱 앱 또는 서버 로그인 시 지원)'
-              }
+              placeholder="여기에 붙여넣으세요. 비밀번호와 인증 코드는 넣지 마세요."
+              readOnly={importer.busy}
+              aria-invalid={Boolean(importer.errorText && draft.trim() && !importer.retryFiles.length)}
+              aria-describedby={importer.errorText ? 'import-feedback' : 'import-instructions'}
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
@@ -1758,7 +1760,7 @@ export function UniversalImportModal({
           </div>
 
           {importer.errorText && (
-            <div className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div ref={errorRef} id="import-feedback" className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span>{importer.errorText}</span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 {importer.retryFiles.length > 0 && (
@@ -1821,7 +1823,7 @@ export function UniversalImportModal({
                     textareaRef.current?.focus();
                   }}
                 >
-                  입력 비우고 본문/PoB 붙여넣기
+                  입력 지우고 다시 쓰기
                 </button>
                 {importer.requiresAuth && !hasRemoteServer && !store.isDesktop ? (
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
@@ -1840,8 +1842,8 @@ export function UniversalImportModal({
           )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {importer.busy ? importer.statusText || '분석 중…' : '앱 화면 어디든 파일 드래그 또는 Ctrl+V로 바로 열 수 있습니다.'}
+            <span role="status" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {importer.busy ? importer.statusText || '분석 중…' : '붙여넣은 뒤 Ctrl+Enter 또는 ⌘Enter로 열기'}
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               {importer.busy ? (
@@ -1860,7 +1862,7 @@ export function UniversalImportModal({
                 onClick={() => void handleSubmit()}
               >
                 {importer.busy ? <Loader2 size={14} className="spin" /> : <FileCode2 size={14} />}
-                {importer.busy ? '불러오는 중…' : '자동 인식해 바로 열기'}
+                {importer.busy ? '불러오는 중…' : '붙여넣은 내용 열기'}
               </button>
             </div>
           </div>
@@ -1868,7 +1870,7 @@ export function UniversalImportModal({
           <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}>
               <Sparkles size={12} style={{ color: 'var(--gold)' }} />
-              링크나 파일이 없다면? 1.0 인기 스타터로 1클릭 시작
+              자료가 없다면 추천 빌드로 시작하세요
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 8 }}>
               {BUILD_PRESETS.slice(0, 4).map((preset) => (
