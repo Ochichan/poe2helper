@@ -93,52 +93,54 @@ function SectionCard({
               <h3 className="pobx-sheet-sub-title">{pobCalcLabelKo(sub.label)}</h3>
               {sub.extra && <span className="pobx-sheet-extra num">{sub.extra}</span>}
             </div>
-            <table className={`pobx-sheet-table ${columns > 1 ? 'is-wide' : ''}`}>
-              <tbody>
-                {rows.map((row, ri) =>
-                  isHeaderRow(row) ? (
-                    <tr key={ri} className="pobx-sheet-head-row">
-                      <th />
-                      {row.cells.map((cell, ci) => (
-                        <th key={ci} scope="col">
-                          {pobCalcLabelKo(cell.text)}
-                        </th>
-                      ))}
-                    </tr>
-                  ) : (
-                    <tr key={ri}>
-                      <th scope="row">{pobCalcLabelKo(row.label)}</th>
-                      {row.cells.map((cell, ci) => {
-                        const id = cell.breakdownId;
-                        return (
-                          <td key={ci} className="num" colSpan={ci === row.cells.length - 1 ? columns - ci : 1}>
-                            {id ? (
-                              <button
-                                type="button"
-                                className="pobx-cell-btn"
-                                title="계산 근거 보기"
-                                onClick={() =>
-                                  onOpen({
-                                    kind: 'cell',
-                                    id,
-                                    coordinate: {section:section.id,sub:sub.label,row:row.label,column:ci},
-                                    titleKo: `${pobCalcLabelKo(sub.label)} · ${pobCalcLabelKo(row.label)}`,
-                                  })
-                                }
-                              >
-                                {cell.text}
-                              </button>
-                            ) : (
-                              cell.text
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ),
-                )}
-              </tbody>
-            </table>
+            <div className="pobx-table-scroll" role="group" aria-label={`${pobCalcLabelKo(sub.label)} 계산표`} tabIndex={columns > 1 ? 0 : undefined}>
+              <table className={`pobx-sheet-table ${columns > 1 ? 'is-wide' : ''}`}>
+                <tbody>
+                  {rows.map((row, ri) =>
+                    isHeaderRow(row) ? (
+                      <tr key={ri} className="pobx-sheet-head-row">
+                        <th />
+                        {row.cells.map((cell, ci) => (
+                          <th key={ci} scope="col">
+                            {pobCalcLabelKo(cell.text)}
+                          </th>
+                        ))}
+                      </tr>
+                    ) : (
+                      <tr key={ri}>
+                        <th scope="row">{pobCalcLabelKo(row.label)}</th>
+                        {row.cells.map((cell, ci) => {
+                          const id = cell.breakdownId;
+                          return (
+                            <td key={ci} className="num" colSpan={ci === row.cells.length - 1 ? columns - ci : 1}>
+                              {id ? (
+                                <button
+                                  type="button"
+                                  className="pobx-cell-btn"
+                                  title="계산 근거 보기"
+                                  onClick={() =>
+                                    onOpen({
+                                      kind: 'cell',
+                                      id,
+                                      coordinate: {section:section.id,sub:sub.label,row:row.label,column:ci},
+                                      titleKo: `${pobCalcLabelKo(sub.label)} · ${pobCalcLabelKo(row.label)}`,
+                                    })
+                                  }
+                                >
+                                  {cell.text}
+                                </button>
+                              ) : (
+                                cell.text
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ),
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         );
       })}

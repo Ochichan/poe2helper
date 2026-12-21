@@ -8,6 +8,7 @@ import type { AppStore } from '../store/useAppStore';
 import type { Pob2TreeNode } from '../types/pob2';
 import { isImeComposing } from '../utils/ime';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { requestRegexWorkspace } from './onboardingGuides';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
 
@@ -91,6 +92,22 @@ export function searchPassiveNodesForPalette(
   return matches.slice(0, limit);
 }
 
+// A short Korean query often omits spaces or combines words from different labels.
+export function rankPaletteEntries<T extends Pick<PaletteEntry, 'titleKo' | 'subtitleKo' | 'keywords'>>(entries: T[], query: string): T[] {
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const compact = words.join('');
+  if (!compact) return entries.slice(0, 12);
+  return entries.flatMap(entry => {
+    const title = entry.titleKo.toLowerCase().replace(/\s+/g, '');
+    const subtitle = entry.subtitleKo.toLowerCase();
+    const haystack = [title, subtitle, entry.keywords.toLowerCase()].join(' ');
+    const score = title === compact ? 5 : title.startsWith(compact) ? 4 : title.includes(compact) ? 3
+      : words.every(word => title.includes(word)) ? 2
+      : words.every(word => haystack.includes(word)) || subtitle.replace(/\s+/g, '').includes(compact) ? 1 : 0;
+    return score ? [{ entry, score }] : [];
+  }).sort((a, b) => b.score - a.score).slice(0, 12).map(result => result.entry);
+}
+
 interface CommandPaletteProps {
   store: AppStore;
   open: boolean;
@@ -138,9 +155,10 @@ export function CommandPalette({
     if (open) {
       activeOptionRef.current?.scrollIntoView({ block: 'nearest' });
     }
-  }, [open, cursor]);
+  }, [open, cursor, query]);
 
   const staticEntries = useMemo<PaletteEntry[]>(() => {
+    if (!open) return [];
     const currentSet = activeGearSet(store.pob2State);
     const nextSet = currentSet === 1 ? 2 : currentSet === 2 && hasThirdWeaponSet(store.pob2State) ? 3 : 1;
     const entries: PaletteEntry[] = [
@@ -149,7 +167,7 @@ export function CommandPalette({
             {
               id: 'act-universal-import',
               groupKo: '빠른 동작',
-              titleKo: '빌드 · 링크 · .build 파일 가져오기',
+              titleKo: '빌드 가져오기 · 링크나 파일 열기',
               subtitleKo: 'Mobalytics · Maxroll · poe.ninja · pobb.in · .build · .filter 자동 인식',
               keywords: 'import mobalytics maxroll pobbin ninja pastebin build filter 가져오기 링크 드롭',
               run: onOpenImport,
@@ -193,7 +211,7 @@ export function CommandPalette({
             {
               id: 'act-ai-drawer',
               groupKo: 'AI 빌드 코치',
-              titleKo: `AI 코치 옆창 토글 (${store.isDesktop ? 'Ctrl+L' : 'Alt+L'})`,
+              titleKo: `AI 코치 옆창 열기 / 닫기 (${store.isDesktop ? 'Ctrl+L' : 'Alt+L'})`,
               subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
               keywords: 'ai drawer ctrl+l alt+l 드로어 옆창 사이드 채팅',
               run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
@@ -222,12 +240,20 @@ export function CommandPalette({
         id: 'nav-build-vault',
         groupKo: '빌드 화면',
         titleKo: '빌드 보관함 · 홈 · 1.0 모드',
-        subtitleKo: '로컬 다중 빌드 관리, PoB2 XML 가져오기, 화면 설정',
+        subtitleKo: '내 PC에 빌드 저장, 이름 변경, 파일 백업과 복구',
         keywords: 'vault home builds 보관함 홈 설정 1.0 xml',
         run: () => {
           store.setBuildSubTab('vault');
           store.setActiveView('build');
         },
+      },
+      {
+        id: 'nav-build-simulator',
+        groupKo: '빌드 화면',
+        titleKo: '패시브 시뮬레이터',
+        subtitleKo: '포인트를 쓰기 전에 찍을 경로와 효과 비교',
+        keywords: 'simulation simulator 패시브시뮬레이터 시뮬 모의 투자',
+        run: () => { store.setBuildSubTab('simulator'); store.setActiveView('build'); },
       },
       {
         id: 'nav-build-tree',
@@ -243,7 +269,7 @@ export function CommandPalette({
       {
         id: 'nav-build-skills',
         groupKo: '빌드 화면',
-        titleKo: '스킬 그룹 · 링크 · Full DPS',
+        titleKo: '스킬 · 보조 젬 · 초당 피해',
         subtitleKo: '2~6링크, 보조 젬 개별 토글, 부여 스킬, 정신력 오라',
         keywords: 'skills gems links full dps 스킬 젬 링크 버프 오라',
         run: () => {
@@ -265,7 +291,7 @@ export function CommandPalette({
       {
         id: 'nav-build-config',
         groupKo: '빌드 화면',
-        titleKo: '빌드 설정 (저항 페널티 · 전투 조건 · 적)',
+        titleKo: '전투 설정 · 적과 저항 페널티',
         subtitleKo: '캠페인 보상, 38종 전투 조건, 사용자 지정 옵션',
         keywords: 'config settings conditions quest 설정 조건 퀘스트 적',
         run: () => {
@@ -276,7 +302,7 @@ export function CommandPalette({
       {
         id: 'nav-build-calcs',
         groupKo: '빌드 화면',
-        titleKo: '빌드 계산 내역 (최대 피격 · EHP 분해)',
+        titleKo: '상세 계산 · 최대 피격과 생존력',
         subtitleKo: '생명력·방어·저항 기본/증가/배수 및 5종 피해 최대 피격',
         keywords: 'calcs breakdown maxhit ehp 계산 내역 최대 피격',
         run: () => {
@@ -339,26 +365,98 @@ export function CommandPalette({
       {
         id: 'nav-command',
         groupKo: '앱 화면',
-        titleKo: '지휘관 · 거래 장부',
-        subtitleKo: '정복자 요새 지휘관 파견 타이머 및 거래 수익 장부',
-        keywords: 'command dispatch trade 지휘관 파견 거래 장부',
-        run: () => store.setActiveView('command'),
+        titleKo: '지휘관 파견',
+        subtitleKo: '정복자 요새에서 보낸 지휘관의 남은 시간',
+        keywords: 'command dispatch 타이머 파견',
+        run: () => { store.setCommandSubTab('dispatch'); store.setActiveView('command'); },
+      },
+      {
+        id: 'nav-ledger',
+        groupKo: '앱 화면',
+        titleKo: '거래 장부',
+        subtitleKo: '거래 수익을 기록하고 확인',
+        keywords: 'ledger 수익 기록',
+        run: () => { store.setCommandSubTab('trade'); store.setActiveView('command'); },
       },
       {
         id: 'nav-reforge',
         groupKo: '앱 화면',
-        titleKo: '감정 · 제작 · 시세',
-        subtitleKo: '아이템 감정, 화폐 시세 알림, 제작 시뮬레이터, 옵션 사전',
-        keywords: 'reforge appraise market craft db 감정 재련 제작 시세',
-        run: () => store.setActiveView('reforge'),
+        titleKo: '아이템 감정 · 재련',
+        subtitleKo: '아이템 설명을 복사해 붙여넣고 옵션 확인',
+        keywords: 'reforge appraise 감정 가격 확인 얼마',
+        run: () => { store.setReforgeSubTab('appraise'); store.setActiveView('reforge'); },
+      },
+      {
+        id: 'nav-market',
+        groupKo: '앱 화면',
+        titleKo: '실시간 시세 · 환산',
+        subtitleKo: '화폐 가격과 환율 확인',
+        keywords: 'market 화폐 디바인 엑잘 환율 시세',
+        run: () => { store.setReforgeSubTab('market'); store.setActiveView('reforge'); },
+      },
+      {
+        id: 'nav-craft',
+        groupKo: '앱 화면',
+        titleKo: '제작 시뮬레이터',
+        subtitleKo: '재료를 쓰기 전에 제작 연습',
+        keywords: 'craft 제작 연습',
+        run: () => { store.setReforgeSubTab('craft'); store.setActiveView('reforge'); },
+      },
+      {
+        id: 'nav-dictionary',
+        groupKo: '앱 화면',
+        titleKo: '한영 사전 · 제작 도감',
+        subtitleKo: '영문 옵션과 한글 이름 찾기',
+        keywords: '번역 사전',
+        run: () => { store.setReforgeSubTab('bridge'); store.setActiveView('reforge'); },
+      },
+      {
+        id: 'nav-db',
+        groupKo: '앱 화면',
+        titleKo: '제작 데이터 검색',
+        subtitleKo: '제작에 쓸 옵션과 재료 찾기',
+        keywords: 'db 제작 검색',
+        run: () => { store.setReforgeSubTab('db'); store.setActiveView('reforge'); },
       },
       {
         id: 'nav-campaign',
         groupKo: '앱 화면',
-        titleKo: '캠페인 · 맵핑 · 사망',
-        subtitleKo: '1~6막 보상 체크리스트, 맵핑 수익 기록, 사망 원인 분석',
-        keywords: 'campaign atlas deaths 캠페인 맵핑 사망',
-        run: () => store.setActiveView('campaign'),
+        titleKo: '캠페인 보상',
+        subtitleKo: '막별 진행 상황과 보상 체크리스트',
+        keywords: 'campaign 육성 액트 보상',
+        run: () => { store.setCampaignSubTab('campaign'); store.setActiveView('campaign'); },
+      },
+      {
+        id: 'nav-mapping',
+        groupKo: '앱 화면',
+        titleKo: '맵핑 수익 기록',
+        subtitleKo: '아틀라스에서 번 화폐 확인',
+        keywords: 'atlas 매핑 지도 수익',
+        run: () => { store.setCampaignSubTab('atlas'); store.setActiveView('campaign'); },
+      },
+      {
+        id: 'nav-deaths',
+        groupKo: '앱 화면',
+        titleKo: '사망 분석',
+        subtitleKo: '죽은 원인과 다음에 피할 옵션 확인',
+        keywords: 'death 사망 원인 왜 죽었지 죽음 데스',
+        run: () => { store.setCampaignSubTab('deaths'); store.setActiveView('campaign'); },
+      },
+      {
+        id: 'nav-regex',
+        groupKo: '앱 화면',
+        titleKo: '아이템 필터',
+        subtitleKo: '바닥에 보이는 아이템 표시 변경',
+        keywords: 'filter 바닥 드랍 드롭 필터',
+        run: () => { requestRegexWorkspace('filter'); store.setActiveView('regex'); },
+      },
+      {
+        id: 'nav-storage',
+        groupKo: '앱 화면',
+        titleKo: '창고 · 상점 검색어',
+        subtitleKo: '게임 검색창에 붙여넣을 한 줄 만들기',
+        keywords: 'regex 정규식 상인 경로석 유물 서판 창고검색 상점검색',
+        run: () => { requestRegexWorkspace('search'); store.setActiveView('regex'); },
       },
       {
         id: 'nav-cheatsheet',
@@ -367,14 +465,6 @@ export function CommandPalette({
         subtitleKo: '시련·균열·의식·탐험·환영·정복자 핵심 공략',
         keywords: 'cheatsheet league 치트시트 공략',
         run: () => store.setActiveView('cheatsheet'),
-      },
-      {
-        id: 'nav-regex',
-        groupKo: '앱 화면',
-        titleKo: '필터 · 상점 검색어',
-        subtitleKo: '아이템 필터 생성·설치 및 경로석·상인·서판·유물 250자 검색어',
-        keywords: 'regex filter relic waystone tablet 정규식 유물 필터 경로석 서판 석판 상점 검색어',
-        run: () => store.setActiveView('regex'),
       },
       {
         id: 'nav-squad',
@@ -423,12 +513,10 @@ export function CommandPalette({
         subtitleKo: '클립보드에 전체 빌드 공유 코드를 복사합니다',
         keywords: 'copy code export share 코드 복사 공유',
         run: () => {
-          void writeClipboard(store.exportPob2ShareCode()).then((ok) => {
-            store.pushToast(
-              ok ? 'jade' : 'crimson',
-              ok ? '빌드 코드 복사 완료' : '빌드 코드 복사 실패',
-              ok ? '전체 빌드 공유 코드를 클립보드에 복사했습니다.' : '클립보드 권한을 확인해 주세요.',
-            );
+          const code = store.exportPob2ShareCode();
+          void writeClipboard(code).then(ok => {
+            if (ok) store.pushToast('jade', '빌드 코드 복사 완료', '친구에게 보낼 메시지에 붙여넣으세요.');
+            else window.dispatchEvent(new CustomEvent('wl:manual-copy', { detail: code }));
           });
         },
       },
@@ -442,7 +530,7 @@ export function CommandPalette({
         subtitleKo: `${saved.state.classId} Lv.${saved.state.level}${saved.tags.length ? ` · ${saved.tags.join(', ')}` : ''}`,
         keywords: `${saved.nameKo} ${saved.state.classId} ${saved.tags.join(' ')}`,
         run: () => {
-          store.loadSavedBuildFromVault(saved.id);
+          if (!store.loadSavedBuildFromVault(saved.id)) return;
           store.setActiveView('build');
         },
       });
@@ -457,7 +545,7 @@ export function CommandPalette({
         keywords: `${preset.nameKo} ${preset.classId} ${preset.ascendancyId} ${preset.taglineKo}`,
         run: () => {
           if (store.isDemoDataActive) store.clearDemoData();
-          store.applyBuildPreset(preset.id);
+          if (!store.applyBuildPreset(preset.id)) return;
           store.setBuildSubTab('tree');
           store.setActiveView('build');
         },
@@ -484,25 +572,16 @@ export function CommandPalette({
     }
 
     return entries;
-  }, [store, onOpenImport, onOpenSettings]);
+  }, [open, store, onOpenImport, onOpenSettings]);
 
   const indexedTreeNodes = useMemo(
-    () => (store.pob2Bundle ? indexPassiveNodesForPalette(store.pob2Bundle.tree.nodes) : []),
-    [store.pob2Bundle],
+    () => (open && store.pob2Bundle ? indexPassiveNodesForPalette(store.pob2Bundle.tree.nodes) : []),
+    [open, store.pob2Bundle],
   );
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matched = !q
-      ? staticEntries.slice(0, 14)
-      : staticEntries.filter(
-          (e) =>
-            e.titleKo.toLowerCase().includes(q) ||
-            e.subtitleKo.toLowerCase().includes(q) ||
-            e.keywords.toLowerCase().includes(q),
-        );
-
-    const out = matched.slice(0, 12);
+    const out = rankPaletteEntries(staticEntries, q);
 
     if (q.length >= 2 && indexedTreeNodes.length > 0) {
       for (const { node, nameKo } of searchPassiveNodesForPalette(indexedTreeNodes, q, 8)) {
@@ -546,7 +625,7 @@ export function CommandPalette({
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'center',
-        padding: '72px 16px 24px',
+        padding: 'min(72px, 9vh) 16px 12px',
       }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -561,6 +640,7 @@ export function CommandPalette({
         style={{
           width: '100%',
           maxWidth: 620,
+          maxHeight: '100%',
           background: 'var(--bg-surface)',
           border: '1px solid var(--gold-border)',
           borderRadius: 10,
@@ -570,7 +650,8 @@ export function CommandPalette({
           flexDirection: 'column',
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !isImeComposing(e)) {
+          if (isImeComposing(e)) return;
+          if (e.key === 'Escape') {
             e.preventDefault();
             onClose();
             return;
@@ -615,8 +696,8 @@ export function CommandPalette({
             aria-controls="wl-quick-search-listbox"
             aria-activedescendant={results[cursor] ? `wl-quick-opt-${results[cursor].id}` : undefined}
             aria-autocomplete="list"
-            style={{ border: 'none', background: 'transparent', padding: 0, flex: 1, fontSize: 14 }}
-            placeholder="화면, 빌드, 프리셋, 패시브 노드, 고유 아이템, 동작 검색... (↑↓ 이동 · Enter 실행)"
+            style={{ border: 'none', background: 'transparent', padding: 0, flex: 1, minWidth: 0, minHeight: 32, fontSize: 14 }}
+            placeholder="예: 창고 검색, 사망 분석, 패시브"
             aria-label="빠른 검색어 입력"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -627,6 +708,10 @@ export function CommandPalette({
               }
             }}
           />
+          {query && <button type="button" className="btn btn-sm" onClick={() => {
+            setQuery('');
+            inputRef.current?.focus();
+          }}>지우기</button>}
           <button type="button" className="btn btn-sm btn-ghost" aria-label="빠른 검색 닫기" onClick={onClose}>
             <X size={14} />
           </button>
@@ -635,68 +720,66 @@ export function CommandPalette({
         <div
           id="wl-quick-search-listbox"
           role="listbox"
+          hidden={!results.length}
           aria-label="검색 결과"
-          style={{ maxHeight: 'min(420px, calc(100dvh - 170px))', overflowY: 'auto', padding: '6px' }}
+          style={{ maxHeight: '420px', overflowY: 'auto', padding: '6px' }}
         >
-          {results.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              일치하는 항목이 없습니다.
-            </div>
-          ) : (
-            results.map((entry, idx) => {
-              const active = idx === cursor;
-              return (
-                <button
-                  key={entry.id}
-                  id={`wl-quick-opt-${entry.id}`}
-                  ref={active ? activeOptionRef : null}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  onMouseMove={(e) => {
-                    const prev = lastPointerRef.current;
-                    if (prev && prev.x === e.clientX && prev.y === e.clientY) return;
-                    lastPointerRef.current = { x: e.clientX, y: e.clientY };
-                    setCursor(idx);
-                  }}
-                  onFocus={() => setCursor(idx)}
-                  onClick={() => execute(entry)}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    border: 'none',
-                    borderRadius: 6,
-                    padding: '9px 11px',
-                    background: active ? 'rgba(212, 168, 83, 0.14)' : 'transparent',
-                    color: 'var(--text-primary)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{entry.titleKo}</div>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {entry.subtitleKo}
-                    </div>
+          {results.map((entry, idx) => {
+            const active = idx === cursor;
+            return (
+              <button
+                key={entry.id}
+                id={`wl-quick-opt-${entry.id}`}
+                ref={active ? activeOptionRef : null}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={active}
+                onMouseMove={(e) => {
+                  const prev = lastPointerRef.current;
+                  if (prev && prev.x === e.clientX && prev.y === e.clientY) return;
+                  lastPointerRef.current = { x: e.clientX, y: e.clientY };
+                  setCursor(idx);
+                }}
+                onFocus={() => setCursor(idx)}
+                onClick={() => execute(entry)}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  border: 'none',
+                  borderRadius: 6,
+                  padding: '9px 11px',
+                  background: active ? 'rgba(212, 168, 83, 0.14)' : 'transparent',
+                  color: 'var(--text-primary)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{entry.titleKo}</div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--text-muted)',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {entry.subtitleKo}
                   </div>
-                  <span className="tag tag-quiet nowrap" style={{ flexShrink: 0 }}>
-                    {entry.groupKo}
-                  </span>
-                </button>
-              );
-            })
-          )}
+                </div>
+                <span className="tag tag-quiet nowrap" style={{ flexShrink: 0 }}>
+                  {entry.groupKo}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div role="status" className="palette-hint">
+          {!results.length ? '검색 결과가 없습니다. 짧은 단어로 다시 찾아보세요.'
+            : '↑ ↓ 이동 · Enter 선택 · Esc 닫기'}
         </div>
       </div>
     </div>

@@ -238,13 +238,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   };
 
   const currentClass = useMemo(
-    () => bundle?.tree.classes.find((c) => c.id === pob.classId) ?? bundle?.tree.classes[0] ?? null,
+    () => bundle?.tree.classes.find((c) => c.id === pob.classId) ?? null,
     [bundle, pob.classId],
   );
   const currentAsc = useMemo(
     () =>
       currentClass?.ascendancies.find((a) => a.id === pob.ascendancyId) ??
-      currentClass?.ascendancies[0] ??
       null,
     [currentClass, pob.ascendancyId],
   );
@@ -672,28 +671,20 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       : null;
   const activeAnointRecipe = activeNode ? getAnointRecipeForNode(activeNode, bundle?.tree) : null;
 
-  const pageTitle =
-    store.buildSubTab === 'simulator' ? '패시브 시뮬레이터' : store.buildSubTab === 'vault'
-      ? '내 빌드 보관함'
-      : store.buildSubTab === 'tree'
-        ? treeFocus === 'atlas'
-          ? 'PoE 2 아틀라스 패시브 트리'
-          : '전체 패시브 트리 · 무기 세트 · 성유 · 주얼'
-        : store.buildSubTab === 'skills'
-          ? '스킬 그룹 · 쥬얼러 링크 · Full DPS'
-          : store.buildSubTab === 'gear'
-            ? '장비 · 무기 세트 · 플라스크 · 호신부 · 고유'
-            : store.buildSubTab === 'config'
-              ? '계산 설정 · 전투 조건 · 적 능력치'
-              : store.buildSubTab === 'calcs'
-                ? '계산 내역 · 방어 분해 · 최대 피격'
-                : store.buildSubTab === 'trade'
-                  ? '빌드 거래 · 옵션 가중치 · 매물 비교'
-                  : store.buildSubTab === 'compare'
-                    ? '빌드 비교 · 수치 · 구성 차이'
-                    : store.buildSubTab === 'history'
-                      ? '변경 기록 · 빌드 메모'
-                      : '공식 .build 한글 인게임 가이드';
+  const pageTitle = {
+    simulator: '패시브 시뮬레이터',
+    vault: '내 빌드 보관함',
+    tree: treeFocus === 'atlas' ? 'PoE 2 아틀라스 패시브 트리'
+      : isExpert ? '전체 패시브 트리 · 무기 세트 · 성유 · 주얼' : '패시브 트리',
+    skills: isExpert ? '스킬 그룹 · 쥬얼러 링크 · Full DPS' : '주력 스킬과 보조 젬',
+    gear: isExpert ? '장비 · 무기 세트 · 플라스크 · 호신부 · 고유' : '장비와 물약',
+    config: isExpert ? '계산 설정 · 전투 조건 · 적 능력치' : '전투 설정',
+    calcs: isExpert ? '계산 내역 · 방어 분해 · 최대 피격' : '상세 계산',
+    trade: isExpert ? '빌드 거래 · 옵션 가중치 · 매물 비교' : '거래소 매물 비교',
+    compare: '빌드 비교 · 수치 · 구성 차이',
+    history: '변경 기록 · 빌드 메모',
+    guide: isExpert ? '공식 .build 한글 인게임 가이드' : '게임용 빌드 가이드',
+  }[store.buildSubTab];
 
   return (
     <div className="view-container">
@@ -790,7 +781,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
           </div>
           <div className="inline-summary">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <strong>{currentClass?.nameKo ?? '소서리스'}</strong> · {currentAsc?.nameKo ?? '스톰위버'}
+              <strong>{currentClass?.nameKo || pob.classId || '직업 미선택'}</strong> · {currentAsc?.nameKo || pob.ascendancyId || '전직 미선택'}
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 4 }}>
                 Lv.
                 <NumericInput
@@ -866,7 +857,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               }}
             >
               <Save size={13} />
-              {store.activeSavedBuildId ? '현재 칸에 저장' : '새 칸에 저장'}
+              {store.activeSavedBuildId ? '현재 빌드 저장' : '보관함에 새로 저장'}
             </button>
           )}
           {bundle && store.buildSubTab === 'tree' && (
@@ -880,7 +871,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 name: pob.buildName, class: pob.classId, ascendancy: pob.ascendancyId,
                 version: guide.version, level_intervals: [], passives: exported.passives,
               } });
-            }}><Download size={13} />패시브 .build 저장</button>
+            }}><Download size={13} />{isExpert ? '패시브 .build 저장' : '게임용 패시브 내보내기'}</button>
           )}
           {store.buildSubTab === 'guide' && isTauriRuntime() && (
             <button type="button" className="btn btn-ghost" onClick={() =>
@@ -1014,7 +1005,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       )}
 
       <nav className="page-tabbar" aria-label="빌드 메뉴 탭" style={{ flexWrap: 'wrap', rowGap: 8 }}>
-        <div className="underline-tabs" role="tablist" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
+        <div className="underline-tabs" role="tablist" aria-label="빌드 도구" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           {(
             [
               { id: 'vault', label: '보관함', advanced: false },
@@ -1043,17 +1034,18 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 {tab.label}
               </button>
             ))}
-          {!isExpert && (
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              style={{ marginLeft: 4 }}
-              onClick={() => setShowAdvancedTabs((v) => !v)}
-            >
-              {showAdvancedTabs ? '상세 탭 접기' : '상세 탭 +'}
-            </button>
-          )}
         </div>
+        {!isExpert && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-expanded={showAdvancedTabs}
+            title="전투 설정, 상세 계산, 빌드 비교, 기록과 메모"
+            onClick={() => setShowAdvancedTabs((v) => !v)}
+          >
+            {showAdvancedTabs ? '상세 탭 접기' : '상세 탭 +'}
+          </button>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -1306,7 +1298,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               </div>
               <span className="pobx-engine-note">
                 {calcsEngine === 'pob2'
-                  ? '밑줄 친 수치를 누르면 계산 근거가 열립니다.'
+                  ? '밑줄 친 수치를 눌러 계산 근거를 보세요. 넓은 표는 좌우로 움직일 수 있습니다.'
                   : '앱 내장 계산기의 추정치입니다. PoB2 수치와 다를 수 있습니다.'}
               </span>
             </div>
@@ -1333,6 +1325,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 value={pob.classId}
                 onChange={(e) => store.setPob2ClassAndAscendancy(e.target.value)}
               >
+                {!currentClass && <option disabled value={pob.classId}>{pob.classId || '직업 미선택'}</option>}
                 {bundle.tree.classes.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nameKo} ({c.attr})
@@ -1343,9 +1336,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <select
                 className="select"
                 aria-label="전직 클래스 선택"
+                disabled={!currentClass?.ascendancies.length}
                 value={pob.ascendancyId}
                 onChange={(e) => store.setPob2ClassAndAscendancy(pob.classId, e.target.value)}
               >
+                {!currentAsc && <option disabled value={pob.ascendancyId}>{pob.ascendancyId || '전직 미선택'}</option>}
                 {(currentClass?.ascendancies ?? []).map((a) => (
                   <option key={a.id} value={a.id}>
                     전직: {a.nameKo}

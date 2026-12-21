@@ -1,0 +1,15 @@
+PASS touch onboarding, scroll reset, heading focus, progress, search destination
+PASS failed import, draft retention, clear, refocus, Escape
+PASS no results recovery and Korean IME
+PASS 사망분석 → 사망 분석
+PASS 맵핑 수익 → 맵핑 효율
+PASS 캠페인 → 캠페인
+PASS 실시간 시세 → 시세
+PASS 아이템 감정 → 감정
+PASS 아이템필터 → 아이템 필터
+PASS 창고 검색 → 창고 검색어
+PASS 패시브 시뮬레이터 → 시뮬레이터
+PASS 전투설정 → 전투 설정
+PASS config fits, reset needs confirmation and cancel preserves choice
+PASS arrows, Home, End, wrap, selected tab focus
+PASS manual copy fallback

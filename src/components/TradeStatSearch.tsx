@@ -57,7 +57,7 @@ export function TradeStatSearchResults({
   };
 
   return (
-    <div className="flat-list" aria-label="거래 옵션 검색 결과">
+    <div className="flat-list" role="group" aria-label="거래 옵션 검색 결과">
       {openError && (
         <p className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ margin: '0 0 8px', fontSize: 12.5 }}>
           {openError}

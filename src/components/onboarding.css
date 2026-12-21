@@ -24,6 +24,10 @@
   font-size: calc(12px * var(--font-scale, 1));
 }
 
+.onboarding-v2 h3:focus {
+  outline: none;
+}
+
 .onboarding-progress {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -60,7 +64,7 @@
 }
 
 .onboarding-body {
-  min-height: 390px;
+  min-height: min(390px, 35vh);
   max-height: min(610px, calc(92vh - 168px));
   overflow-y: auto;
   padding: 22px;
@@ -342,6 +346,7 @@
 }
 
 .onboarding-footer {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -403,6 +408,23 @@
 
   .onboarding-safe-note {
     justify-content: center;
+  }
+}
+
+@media (max-height: 480px) {
+  .onboarding-v2 {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .onboarding-v2 .onboarding-body {
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .onboarding-ready {
+    margin-top: 0;
   }
 }
 

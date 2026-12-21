@@ -37,7 +37,7 @@ export function useModalFocus(
       if (activeModalStack[activeModalStack.length - 1] !== dialogRef) return;
       const container = dialogRef.current;
       const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (el) => el.offsetParent !== null || el === document.activeElement,
+        (el) => el.tabIndex >= 0 && !el.closest('[inert]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden',
       );
       if (focusable.length === 0) {
         event.preventDefault();
@@ -52,7 +52,9 @@ export function useModalFocus(
         (event.shiftKey ? last : first).focus();
         return;
       }
-      if (event.shiftKey && (active === first || active === container)) {
+      // A programmatically focused heading can sit between the close button and the first field.
+      if (event.shiftKey && (active === first || active === container ||
+          (active.tabIndex < 0 && (active.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)))) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && active === last) {
@@ -70,7 +72,8 @@ export function useModalFocus(
       if (activeModalStack.length > 0) {
         const nextTop = activeModalStack[activeModalStack.length - 1]?.current;
         if (nextTop && nextTop.isConnected) {
-          nextTop.focus();
+          if (opener && nextTop.contains(opener)) opener.focus();
+          else if (!nextTop.contains(document.activeElement)) nextTop.focus();
         }
       } else if (opener && opener.isConnected) {
         opener.focus();

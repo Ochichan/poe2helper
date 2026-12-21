@@ -14,10 +14,10 @@ export function OnboardingGuide({ topic, checkedSteps, onToggleStep }: Onboardin
     <section className="onboarding-guide" aria-labelledby={`onboarding-guide-${topic}`}>
       <div className="onboarding-guide-heading">
         <div>
-          <h3 id={`onboarding-guide-${topic}`}>{guide.title}</h3>
+          <h3 tabIndex={-1} id={`onboarding-guide-${topic}`}>{guide.title}</h3>
           <p>{guide.summary}</p>
         </div>
-        <span className="tag tag-quiet">약 2분</span>
+        <span className="tag tag-quiet" role="status">확인 {checkedSteps.filter(Boolean).length} / {guide.steps.length}</span>
       </div>
 
       <ol className="onboarding-checklist">

@@ -622,7 +622,7 @@ export function TradeLiveRanker({
                           min={0}
                           emptyFallback={0}
                           className="input num"
-                          style={{ width: 68, padding: '2px 6px', fontSize: 12, textAlign: 'right' }}
+                          style={{ width: 76, minHeight: 28, padding: '3px 6px', fontSize: 12, textAlign: 'right' }}
                           aria-label={`${row.labelKo} 가중값`}
                           value={row.weight}
                           onChangeValue={(weight) =>

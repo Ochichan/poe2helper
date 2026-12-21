@@ -193,6 +193,7 @@ function OptionControl({
 export function PobConfigPanel({ store }: Props) {
   const precise = store.pobPrecise;
   const [showAll, setShowAll] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [search, setSearch] = useState('');
   const [optimistic, setOptimistic] = useState<Record<string, OptimisticConfigValue>>({});
   const overrides = useMemo(() => store.pob2State.pobConfig ?? {}, [store.pob2State.pobConfig]);
@@ -215,13 +216,15 @@ export function PobConfigPanel({ store }: Props) {
     }
   }, [query.data, stale]);
 
+  useEffect(() => { setConfirmReset(false); }, [overrides, search, showAll, store.activeSavedBuildId]);
+
   const needle = search.trim().toLowerCase();
   const sections = useMemo(() => {
     const out = new Map<string, PobConfigOption[]>();
     for (const option of query.data ?? []) {
       if (!showAll && !option.shown && !Object.prototype.hasOwnProperty.call(overrides, option.var)) continue;
       if (needle) {
-        const hay = `${option.label} ${pobConfigLabelKo(option)} ${option.var}`.toLowerCase();
+        const hay = `${option.label} ${pobConfigLabelKo(option)} ${option.var} ${tooltipOf(option) ?? ''} ${option.list?.map(item => pobChoiceKo(item.label)).join(' ') ?? ''}`.toLowerCase();
         if (!hay.includes(needle)) continue;
       }
       const list = out.get(option.section);
@@ -248,7 +251,7 @@ export function PobConfigPanel({ store }: Props) {
       <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <h2 className="panel-title">PoB2 계산 옵션</h2>
         <span className="panel-hint num">
-          {showAll ? `전체 ${total}개` : `이 빌드에 영향을 주는 ${visible}개`}
+          {needle ? `검색 결과 ${visible}개` : showAll ? `전체 ${total}개` : `이 빌드에 영향을 주는 ${visible}개`}
           {overrideCount > 0 ? ` · 바꾼 값 ${overrideCount}개` : ''}
         </span>
       </div>
@@ -258,11 +261,12 @@ export function PobConfigPanel({ store }: Props) {
             <button
               type="button"
               className={`segmented-btn ${!showAll ? 'active' : ''}`}
+              aria-pressed={!showAll}
               onClick={() => setShowAll(false)}
             >
               관련 옵션만
             </button>
-            <button type="button" className={`segmented-btn ${showAll ? 'active' : ''}`} onClick={() => setShowAll(true)}>
+            <button type="button" className={`segmented-btn ${showAll ? 'active' : ''}`} aria-pressed={showAll} onClick={() => setShowAll(true)}>
               전체 옵션
             </button>
           </div>
@@ -282,6 +286,11 @@ export function PobConfigPanel({ store }: Props) {
             className="btn btn-ghost btn-sm"
             disabled={overrideCount === 0}
             onClick={() => {
+              if (!confirmReset) {
+                setConfirmReset(true);
+                return;
+              }
+              setConfirmReset(false);
               const keys = Object.keys(overrides);
               setOptimistic((prev) => ({
                 ...prev,
@@ -290,8 +299,9 @@ export function PobConfigPanel({ store }: Props) {
               store.setPobConfigValues(Object.fromEntries(keys.map((key) => [key, null])));
             }}
           >
-            <RotateCcw size={12} /> 바꾼 값 모두 되돌리기
+            <RotateCcw size={12} /> {confirmReset ? `검색 밖 항목 포함 ${overrideCount}개 초기화 확인` : '바꾼 값 모두 되돌리기'}
           </button>
+          {confirmReset && <button type="button" className="btn btn-sm" onClick={() => setConfirmReset(false)}>취소</button>}
         </div>
 
         {query.error && <p className="pobx-error">{query.error}</p>}
@@ -300,7 +310,11 @@ export function PobConfigPanel({ store }: Props) {
             <Loader2 size={13} className="spin" /> PoB2 옵션을 불러오는 중
           </p>
         )}
-        {query.data && visible === 0 && <p className="pobx-muted">검색과 일치하는 옵션이 없습니다.</p>}
+        {query.data && visible === 0 && <div className="pobx-muted" role="status">
+          {needle ? '일치하는 전투 설정이 없습니다. ' : '현재 빌드에 표시할 설정이 없습니다. '}
+          {needle && <button type="button" className="btn btn-sm" onClick={() => setSearch('')}>검색 지우기</button>}
+          {!showAll && <button type="button" className="btn btn-sm" onClick={() => setShowAll(true)}>전체 설정에서 찾기</button>}
+        </div>}
 
         <div className={`pobx-config-grid ${precise.view.stale ? 'is-stale' : ''}`}>
           {sections.map(([section, options]) => (
