@@ -38,6 +38,7 @@ pub const DEFAULT_OVERLAY_OPACITY: f64 = 0.92;
 
 const CONFIG_FILE_NAME: &str = "craft-overlay.json";
 const BOUNDS_SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
+const PHYSICAL_COORD_SPACE_VERSION: u8 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +57,9 @@ pub struct CraftOverlayConfig {
     pub x: Option<i32>,
     #[serde(default)]
     pub y: Option<i32>,
+    /// Coordinate-space version for `x`/`y` (v2 = physical pixels; older unversioned configs stored logical pixels).
+    #[serde(default)]
+    pub coord_space_version: u8,
     #[serde(default)]
     pub global_shortcuts_enabled: bool,
     #[serde(default = "default_toggle_shortcut")]
@@ -98,6 +102,7 @@ impl Default for CraftOverlayConfig {
             height: DEFAULT_OVERLAY_HEIGHT,
             x: None,
             y: None,
+            coord_space_version: PHYSICAL_COORD_SPACE_VERSION,
             global_shortcuts_enabled: false,
             toggle_shortcut: DEFAULT_TOGGLE_SHORTCUT.to_string(),
             click_through_shortcut: DEFAULT_CLICK_THROUGH_SHORTCUT.to_string(),
@@ -133,6 +138,13 @@ impl CraftOverlayConfig {
         {
             self.toggle_shortcut = DEFAULT_TOGGLE_SHORTCUT.to_string();
             self.click_through_shortcut = DEFAULT_CLICK_THROUGH_SHORTCUT.to_string();
+        }
+        if self.coord_space_version < PHYSICAL_COORD_SPACE_VERSION {
+            // Legacy configs saved logical pixels; discard saved (x, y) once on upgrade so scaled
+            // displays re-anchor cleanly onto the visible work area in physical pixels.
+            self.x = None;
+            self.y = None;
+            self.coord_space_version = PHYSICAL_COORD_SPACE_VERSION;
         }
         self
     }
@@ -196,8 +208,9 @@ struct OverlayInner {
 
 pub struct CraftOverlayState {
     inner: Mutex<OverlayInner>,
-    /// Serializes lazy overlay window creation so concurrent toggles never race on the label.
-    window_build_lock: Mutex<()>,
+    /// Serializes overlay window creation, visibility, click-through, and bounds/config transitions
+    /// so overlapping global shortcut presses and async Tauri commands never apply stale state out of order.
+    window_op_lock: Mutex<()>,
     /// Serializes disk persistence so concurrent bounds/config updates always write the newest snapshot.
     persist_lock: Mutex<()>,
 }
@@ -211,7 +224,7 @@ impl Default for CraftOverlayState {
                 bounds_save_gen: 0,
                 bounds_dirty: false,
             }),
-            window_build_lock: Mutex::new(()),
+            window_op_lock: Mutex::new(()),
             persist_lock: Mutex::new(()),
         }
     }
@@ -564,16 +577,10 @@ fn emit_status(app: &AppHandle) -> CraftOverlayStatus {
     status
 }
 
-fn ensure_overlay_window(
+fn ensure_overlay_window_locked(
     app: &AppHandle,
     config: &CraftOverlayConfig,
 ) -> Result<WebviewWindow, String> {
-    let state = app.state::<CraftOverlayState>();
-    let _build_guard = match state.window_build_lock.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-
     if let Some(existing) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         apply_window_overlay_flags(&existing, config);
         return Ok(existing);
@@ -673,7 +680,14 @@ fn ensure_overlay_window(
     Ok(window)
 }
 
-fn show_or_hide_overlay(app: &AppHandle, show: bool) -> Result<CraftOverlayStatus, String> {
+fn lock_window_ops(state: &CraftOverlayState) -> std::sync::MutexGuard<'_, ()> {
+    match state.window_op_lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+fn show_or_hide_overlay_locked(app: &AppHandle, show: bool) -> Result<CraftOverlayStatus, String> {
     let config = {
         let state = app.state::<CraftOverlayState>();
         let guard = state.inner.lock().map_err(|e| e.to_string())?;
@@ -681,7 +695,7 @@ fn show_or_hide_overlay(app: &AppHandle, show: bool) -> Result<CraftOverlayStatu
     };
 
     if show {
-        let win = ensure_overlay_window(app, &config)?;
+        let win = ensure_overlay_window_locked(app, &config)?;
         // Re-clamp existing hidden windows in case an external monitor was disconnected while hidden.
         let monitors = collect_monitor_rects(app);
         if let Ok(pos) = win.outer_position() {
@@ -709,17 +723,26 @@ fn show_or_hide_overlay(app: &AppHandle, show: bool) -> Result<CraftOverlayStatu
     Ok(emit_status(app))
 }
 
+fn show_or_hide_overlay(app: &AppHandle, show: bool) -> Result<CraftOverlayStatus, String> {
+    let state = app.state::<CraftOverlayState>();
+    let _op_guard = lock_window_ops(&state);
+    show_or_hide_overlay_locked(app, show)
+}
+
 fn toggle_overlay_visibility(app: &AppHandle) -> Result<CraftOverlayStatus, String> {
+    let state = app.state::<CraftOverlayState>();
+    let _op_guard = lock_window_ops(&state);
     let currently_visible = app
         .get_webview_window(OVERLAY_WINDOW_LABEL)
         .and_then(|win| win.is_visible().ok())
         .unwrap_or(false);
-    show_or_hide_overlay(app, !currently_visible)
+    show_or_hide_overlay_locked(app, !currently_visible)
 }
 
 fn toggle_overlay_click_through(app: &AppHandle) -> Result<CraftOverlayStatus, String> {
+    let state = app.state::<CraftOverlayState>();
+    let _op_guard = lock_window_ops(&state);
     let next_config = {
-        let state = app.state::<CraftOverlayState>();
         let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
         guard.config.click_through = !guard.config.click_through;
         guard.config.clone()
@@ -826,140 +849,157 @@ pub fn craft_overlay_get_state(
     current_status(&app, &state)
 }
 
-// Async so lazy WebviewWindowBuilder::build() runs off the UI thread (prevents Windows WebView2 deadlock).
-#[tauri::command(async)]
-pub fn craft_overlay_toggle(app: AppHandle) -> Result<CraftOverlayStatus, String> {
-    toggle_overlay_visibility(&app)
-}
-
-#[tauri::command(async)]
-pub fn craft_overlay_set_open(app: AppHandle, open: bool) -> Result<CraftOverlayStatus, String> {
-    show_or_hide_overlay(&app, open)
+// Async so overlay window creation and serialized state transitions run off the main UI thread
+// (prevents Windows WebView2 COM deadlock and serializes overlapping toggle/config calls).
+#[tauri::command]
+pub async fn craft_overlay_toggle(app: AppHandle) -> Result<CraftOverlayStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || toggle_overlay_visibility(&app))
+        .await
+        .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub fn craft_overlay_update_config(
+pub async fn craft_overlay_set_open(
     app: AppHandle,
-    state: State<'_, CraftOverlayState>,
+    open: bool,
+) -> Result<CraftOverlayStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || show_or_hide_overlay(&app, open))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn craft_overlay_update_config(
+    app: AppHandle,
     update: CraftOverlayUpdate,
 ) -> Result<CraftOverlayStatus, String> {
-    let (next_config, shortcuts_changed, unlocked_click_through) = {
-        let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
-        let prev_click_through = guard.config.click_through;
-        let had_shortcut_error = guard.shortcut_error.is_some();
-        let mut candidate = guard.config.clone();
-        let mut sc_changed = false;
-        let mut touched_shortcut_field = false;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<CraftOverlayState>();
+        let _op_guard = lock_window_ops(&state);
+        let (next_config, shortcuts_changed, unlocked_click_through) = {
+            let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+            let prev_click_through = guard.config.click_through;
+            let had_shortcut_error = guard.shortcut_error.is_some();
+            let mut candidate = guard.config.clone();
+            let mut sc_changed = false;
+            let mut touched_shortcut_field = false;
 
-        if let Some(click_through) = update.click_through {
-            candidate.click_through = click_through;
-        }
-        if let Some(opacity) = update.opacity {
-            if opacity.is_finite() {
-                candidate.opacity = opacity.clamp(MIN_OVERLAY_OPACITY, MAX_OVERLAY_OPACITY);
+            if let Some(click_through) = update.click_through {
+                candidate.click_through = click_through;
             }
-        }
-        if let Some(pinned) = update.pinned_all_spaces {
-            candidate.pinned_all_spaces = pinned;
-        }
-        if let Some(enabled) = update.global_shortcuts_enabled {
-            touched_shortcut_field = true;
-            if candidate.global_shortcuts_enabled != enabled {
+            if let Some(opacity) = update.opacity {
+                if opacity.is_finite() {
+                    candidate.opacity = opacity.clamp(MIN_OVERLAY_OPACITY, MAX_OVERLAY_OPACITY);
+                }
+            }
+            if let Some(pinned) = update.pinned_all_spaces {
+                candidate.pinned_all_spaces = pinned;
+            }
+            if let Some(enabled) = update.global_shortcuts_enabled {
+                touched_shortcut_field = true;
+                if candidate.global_shortcuts_enabled != enabled {
+                    sc_changed = true;
+                }
+                candidate.global_shortcuts_enabled = enabled;
+            }
+            if let Some(raw_toggle) = update.toggle_shortcut {
+                touched_shortcut_field = true;
+                let (display, _) = validate_global_shortcut_combo(&raw_toggle)?;
+                if candidate.toggle_shortcut != display {
+                    sc_changed = true;
+                }
+                candidate.toggle_shortcut = display;
+            }
+            if let Some(raw_click) = update.click_through_shortcut {
+                touched_shortcut_field = true;
+                let (display, _) = validate_global_shortcut_combo(&raw_click)?;
+                if candidate.click_through_shortcut != display {
+                    sc_changed = true;
+                }
+                candidate.click_through_shortcut = display;
+            }
+            // Allow retrying registration with the same combo after resolving an external shortcut conflict.
+            if had_shortcut_error && touched_shortcut_field {
                 sc_changed = true;
             }
-            candidate.global_shortcuts_enabled = enabled;
-        }
-        if let Some(raw_toggle) = update.toggle_shortcut {
-            touched_shortcut_field = true;
-            let (display, _) = validate_global_shortcut_combo(&raw_toggle)?;
-            if candidate.toggle_shortcut != display {
-                sc_changed = true;
+
+            if canonical_shortcut_key(&candidate.toggle_shortcut)
+                == canonical_shortcut_key(&candidate.click_through_shortcut)
+            {
+                return Err(
+                    "오버레이 표시 단축키와 클릭 통과 단축키는 서로 달라야 합니다.".to_string(),
+                );
             }
-            candidate.toggle_shortcut = display;
-        }
-        if let Some(raw_click) = update.click_through_shortcut {
-            touched_shortcut_field = true;
-            let (display, _) = validate_global_shortcut_combo(&raw_click)?;
-            if candidate.click_through_shortcut != display {
-                sc_changed = true;
+
+            guard.config = candidate.clone();
+            let unlocked = prev_click_through && !candidate.click_through;
+            (candidate, sc_changed, unlocked)
+        };
+
+        if shortcuts_changed {
+            let sc_err = sync_global_shortcuts(&app, &next_config);
+            if let Ok(mut guard) = state.inner.lock() {
+                guard.shortcut_error = sc_err;
             }
-            candidate.click_through_shortcut = display;
-        }
-        // Allow retrying registration with the same combo after resolving an external shortcut conflict.
-        if had_shortcut_error && touched_shortcut_field {
-            sc_changed = true;
         }
 
-        if canonical_shortcut_key(&candidate.toggle_shortcut)
-            == canonical_shortcut_key(&candidate.click_through_shortcut)
-        {
-            return Err(
-                "오버레이 표시 단축키와 클릭 통과 단축키는 서로 달라야 합니다.".to_string(),
-            );
+        persist_latest_config(&app);
+
+        if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
+            apply_window_overlay_flags(&win, &next_config);
+            // Only focus the overlay when explicitly unlocking click-through so dragging opacity or
+            // toggling settings inside SettingsModal never steals focus away from the main window.
+            if unlocked_click_through && win.is_visible().unwrap_or(false) {
+                let _ = win.set_focus();
+            }
         }
 
-        guard.config = candidate.clone();
-        let unlocked = prev_click_through && !candidate.click_through;
-        (candidate, sc_changed, unlocked)
-    };
-
-    if shortcuts_changed {
-        let sc_err = sync_global_shortcuts(&app, &next_config);
-        if let Ok(mut guard) = state.inner.lock() {
-            guard.shortcut_error = sc_err;
-        }
-    }
-
-    persist_latest_config(&app);
-
-    if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
-        apply_window_overlay_flags(&win, &next_config);
-        // Only focus the overlay when explicitly unlocking click-through so dragging opacity or
-        // toggling settings inside SettingsModal never steals focus away from the main window.
-        if unlocked_click_through && win.is_visible().unwrap_or(false) {
-            let _ = win.set_focus();
-        }
-    }
-
-    Ok(emit_status(&app))
+        Ok(emit_status(&app))
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
-pub fn craft_overlay_reset_bounds(
-    app: AppHandle,
-    state: State<'_, CraftOverlayState>,
-) -> Result<CraftOverlayStatus, String> {
-    let monitors = collect_monitor_rects(&app);
-    let placement = clamp_bounds_to_monitors(
-        None,
-        DEFAULT_OVERLAY_WIDTH,
-        DEFAULT_OVERLAY_HEIGHT,
-        &monitors,
-    );
-    let next_config = {
-        let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
-        guard.config.width = DEFAULT_OVERLAY_WIDTH;
-        guard.config.height = DEFAULT_OVERLAY_HEIGHT;
-        guard.config.x = placement.map(|(x, _)| x);
-        guard.config.y = placement.map(|(_, y)| y);
-        guard.config.click_through = false;
-        guard.bounds_save_gen = guard.bounds_save_gen.wrapping_add(1);
-        guard.config.clone()
-    };
-    persist_latest_config(&app);
+pub async fn craft_overlay_reset_bounds(app: AppHandle) -> Result<CraftOverlayStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<CraftOverlayState>();
+        let _op_guard = lock_window_ops(&state);
+        let monitors = collect_monitor_rects(&app);
+        let placement = clamp_bounds_to_monitors(
+            None,
+            DEFAULT_OVERLAY_WIDTH,
+            DEFAULT_OVERLAY_HEIGHT,
+            &monitors,
+        );
+        let next_config = {
+            let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+            guard.config.width = DEFAULT_OVERLAY_WIDTH;
+            guard.config.height = DEFAULT_OVERLAY_HEIGHT;
+            guard.config.x = placement.map(|(x, _)| x);
+            guard.config.y = placement.map(|(_, y)| y);
+            guard.config.coord_space_version = PHYSICAL_COORD_SPACE_VERSION;
+            guard.config.click_through = false;
+            guard.bounds_save_gen = guard.bounds_save_gen.wrapping_add(1);
+            guard.config.clone()
+        };
+        persist_latest_config(&app);
 
-    if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
-        let _ = win.set_size(Size::Logical(LogicalSize::new(
-            next_config.width,
-            next_config.height,
-        )));
-        if let Some((x, y)) = placement {
-            let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+        if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
+            let _ = win.set_size(Size::Logical(LogicalSize::new(
+                next_config.width,
+                next_config.height,
+            )));
+            if let Some((x, y)) = placement {
+                let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+            }
+            apply_window_overlay_flags(&win, &next_config);
         }
-        apply_window_overlay_flags(&win, &next_config);
-    }
 
-    Ok(emit_status(&app))
+        Ok(emit_status(&app))
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
@@ -1091,6 +1131,7 @@ mod tests {
             height: 9999.0,
             x: Some(300),
             y: Some(120),
+            coord_space_version: PHYSICAL_COORD_SPACE_VERSION,
             global_shortcuts_enabled: false,
             toggle_shortcut: "Ctrl+C".to_string(),
             click_through_shortcut: "Alt+Shift+X".to_string(),
@@ -1099,12 +1140,46 @@ mod tests {
         assert_eq!(clean.opacity, MIN_OVERLAY_OPACITY);
         assert_eq!(clean.width, MIN_OVERLAY_WIDTH);
         assert_eq!(clean.height, MAX_OVERLAY_HEIGHT);
+        assert_eq!(clean.x, Some(300));
+        assert_eq!(clean.y, Some(120));
+        assert_eq!(clean.coord_space_version, PHYSICAL_COORD_SPACE_VERSION);
         assert_eq!(clean.toggle_shortcut, DEFAULT_TOGGLE_SHORTCUT);
         assert_eq!(clean.click_through_shortcut, DEFAULT_CLICK_THROUGH_SHORTCUT);
 
         save_config_to_path(&path, &clean).expect("save config");
         let loaded = load_config_from_path(&path);
         assert_eq!(loaded, clean);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discards_legacy_logical_coordinates_once_on_upgrade() {
+        let dir = std::env::temp_dir().join(format!("wl-overlay-legacy-{}", std::process::id()));
+        let path = dir.join("craft-overlay.json");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+
+        // Pre-v2 config saved logical pixels without coordSpaceVersion.
+        let legacy_json = r#"{
+            "clickThrough": false,
+            "opacity": 0.9,
+            "pinnedAllSpaces": true,
+            "width": 480.0,
+            "height": 820.0,
+            "x": 960,
+            "y": 40,
+            "globalShortcutsEnabled": true,
+            "toggleShortcut": "Alt+Shift+G",
+            "clickThroughShortcut": "Alt+Shift+X"
+        }"#;
+        fs::write(&path, legacy_json).expect("write legacy config");
+
+        let loaded = load_config_from_path(&path);
+        assert_eq!(loaded.x, None);
+        assert_eq!(loaded.y, None);
+        assert_eq!(loaded.coord_space_version, PHYSICAL_COORD_SPACE_VERSION);
+        assert!(loaded.global_shortcuts_enabled);
 
         let _ = fs::remove_dir_all(&dir);
     }

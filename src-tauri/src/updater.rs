@@ -1842,19 +1842,7 @@ fn apply_verified_update(
 set -eu
 exec > "$WL_LOG_PATH" 2>&1
 UPDATED=0
-cleanup() {
-  hdiutil detach "$WL_MOUNT_DIR" -quiet 2>/dev/null || hdiutil detach "$WL_MOUNT_DIR" -force -quiet 2>/dev/null || true
-  if [ "$UPDATED" -ne 1 ]; then
-    if [ -d "$WL_BACKUP_APP" ] && [ ! -d "$WL_TARGET_APP" ]; then
-      mv "$WL_BACKUP_APP" "$WL_TARGET_APP" || true
-    fi
-    if [ -d "$WL_TARGET_APP" ]; then
-      open -n "$WL_TARGET_APP" || true
-    fi
-    open "$WL_DMG_PATH" || true
-  fi
-}
-trap cleanup EXIT
+SWAPPED=0
 i=0
 while kill -0 "$WL_PID" 2>/dev/null; do
   i=$((i + 1))
@@ -1863,6 +1851,19 @@ while kill -0 "$WL_PID" 2>/dev/null; do
   fi
   sleep 0.2
 done
+cleanup() {
+  hdiutil detach "$WL_MOUNT_DIR" -quiet 2>/dev/null || hdiutil detach "$WL_MOUNT_DIR" -force -quiet 2>/dev/null || true
+  if [ "$UPDATED" -ne 1 ]; then
+    if [ "$SWAPPED" -eq 1 ] && [ -d "$WL_BACKUP_APP" ] && [ ! -d "$WL_TARGET_APP" ]; then
+      mv "$WL_BACKUP_APP" "$WL_TARGET_APP" || true
+    fi
+    if [ -d "$WL_TARGET_APP" ] && ! kill -0 "$WL_PID" 2>/dev/null; then
+      open -n "$WL_TARGET_APP" || true
+    fi
+    open "$WL_DMG_PATH" || true
+  fi
+}
+trap cleanup EXIT
 rm -rf "$WL_MOUNT_DIR"
 mkdir -p "$WL_MOUNT_DIR"
 hdiutil attach -nobrowse -readonly -mountpoint "$WL_MOUNT_DIR" "$WL_DMG_PATH"
@@ -1879,12 +1880,13 @@ fi
 codesign --verify --deep --strict "$SRC_APP"
 rm -rf "$WL_BACKUP_APP"
 mv "$WL_TARGET_APP" "$WL_BACKUP_APP"
+SWAPPED=1
 if ditto "$SRC_APP" "$WL_TARGET_APP"; then
-  rm -rf "$WL_BACKUP_APP"
   UPDATED=1
+  rm -rf "$WL_BACKUP_APP" || true
 else
-  rm -rf "$WL_TARGET_APP"
-  mv "$WL_BACKUP_APP" "$WL_TARGET_APP"
+  rm -rf "$WL_TARGET_APP" || true
+  mv "$WL_BACKUP_APP" "$WL_TARGET_APP" || true
   exit 1
 fi
 hdiutil detach "$WL_MOUNT_DIR" -quiet 2>/dev/null || hdiutil detach "$WL_MOUNT_DIR" -force -quiet 2>/dev/null || true
