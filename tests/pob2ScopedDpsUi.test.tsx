@@ -121,7 +121,7 @@ Implicits: 0`);
     } as unknown as AppStore;
     const html = renderToStaticMarkup(<BuildCalcsPanel store={store} />);
     expect(html).toContain('무보조 주무기 물리 기본률');
-    expect(html).toContain('277.2');
+    expect(html).toContain('356.4');
     expect(html).toContain('무기 자체 물리 DPS');
     expect(html).toContain('150');
     expect(html).toContain('전체 캐릭터 DPS가 아닙니다');
@@ -143,7 +143,7 @@ Implicits: 0`);
       reorderPob2SkillSetup: () => {},
     } as unknown as AppStore;
     const html = renderToStaticMarkup(<BuildSkillsPanel store={store} />);
-    expect(html).toContain('277.2');
+    expect(html).toContain('356.4');
     expect(html).toContain('무보조 기본률');
     expect(html).not.toContain('검증 불가</td>');
   });
@@ -157,7 +157,7 @@ Implicits: 0`);
     }
     const html = renderToStaticMarkup(<TestView />);
     expect(html).toContain('무보조 주무기 물리 기본률');
-    expect(html).toContain('277.2 DPS');
+    expect(html).toContain('356.4 DPS');
     expect(html).toContain('전체 캐릭터 제외');
   });
 

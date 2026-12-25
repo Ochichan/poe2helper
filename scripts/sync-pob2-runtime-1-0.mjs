@@ -12,18 +12,48 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unpackBundle } from './pob2-run.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = path.join(ROOT, 'public', 'data', 'pob2', '1_0');
-const SOURCE_SHA256 = 'ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec';
-const SOURCE_PREFIX = 'poe2-1.0.0.1';
-const SOURCE_URL = 'https://data.exiledata.dev/poe2/1.0.0.1/poe2-1.0.0.1.zip';
+const SOURCE_SHA256 = '2dc206549f9a11f98aa30991bbe261e3d0f60734cb5ff918a2510238d1e86620';
+const SOURCE_PREFIX = 'poe2-1.0.1.2.2';
+const SOURCE_URL = 'https://data.exiledata.dev/poe2/1.0.1.2.2/poe2-1.0.1.2.2.zip';
 
 const VERIFIED_ATTACKS_PATH = path.join(ROOT, 'scripts', 'data', 'verified-launch-attacks.json');
 const clientNames = JSON.parse(readFileSync(path.join(ROOT, 'scripts/data/release-client-names-ko.json'), 'utf8'));
+const tradeStaticNames = new Map(
+  JSON.parse(readFileSync(path.join(ROOT, 'public/data/poe2-kakao-static-ko.json'), 'utf8')).items.map((item) => [item.nameEn, item.nameKo]),
+);
+const tradeItemNames = JSON.parse(readFileSync(path.join(ROOT, 'scripts/data/craft-item-names.json'), 'utf8')).bases ?? {};
+const guideGemNames = JSON.parse(readFileSync(path.join(ROOT, 'src/data/guideGemNames.json'), 'utf8'));
+const tradeSkillNamesKo = new Map();
+for (const pair of JSON.parse(readFileSync(path.join(ROOT, 'public/data/poe2-kakao-stats-ko.json'), 'utf8')).pairs) {
+  if (!pair.id.startsWith('skill.')) continue;
+  const en = /^Grants Skill:\s*(?:Level #\s+)?(.+)$/i.exec(pair.textEn)?.[1]?.trim();
+  const ko = /^스킬 부여:\s*(?:#레벨\s+)?(.+)$/.exec(pair.textKo)?.[1]?.trim();
+  if (en && ko) tradeSkillNamesKo.set(en.toLowerCase(), ko);
+}
+const CONQUEROR_TRIGGER_NAME_KO = {
+  TriggeredElementalDischargeOnConsumeIgnitePlayer: '원소 방출',
+  TriggeredAcceleratedGrowthOnDrenchPlayer: '가속된 성장',
+  TriggeredBloodNovaFromLifeFlaskPlayer: '피 폭발',
+  TriggeredBoneShrapnelOnPinPlayer: '뼈 파편',
+  TriggeredBuriedBladeFromFrenzyChargePlayer: '묻힌 칼날',
+  TriggeredCraterFromEnduranceChargePlayer: '분화구',
+  TriggeredFleshChunksOnKillPlayer: '살점 덩어리',
+  TriggeredIceFragmentsOnHitPlayer: '얼음 파편',
+  TriggeredImpalingBladeOnStunPlayer: '꿰뚫는 칼날',
+  TriggeredMoonbeamFromPowerChargePlayer: '달의 광선',
+  TriggeredToxicPustuleOnPoisonPlayer: '독성 농포',
+  TriggeredSkitteringStoneOnSlamPlayer: '달리는 돌',
+  TriggeredSandDiskBloodGroundPlayer: '피 웅덩이',
+  EngulfedInDarknessFromHitWithChaosSkillsPlayer: '어둠의 장악',
+};
 const VERIFIED_RATE_SKILL_IDS = new Set([
   'ArmourBreakerPlayer', 'BloodHuntPlayer', 'CullTheWeakPlayer', 'CyclonePlayer', 'DisengagePlayer',
   'EarthquakePlayer', 'EngagePlayer', 'FlickerStrikePlayer', 'GlacialCascadePlayer', 'HaemorrhagePlayer',
@@ -32,19 +62,16 @@ const VERIFIED_RATE_SKILL_IDS = new Set([
   'StormWavePlayer', 'ThunderousLeapPlayer', 'WaveOfFrostPlayer', 'GaleStrikePlayer', 'WingBlastPlayer',
 ]);
 const INDEPENDENT_FILES = {
-  'Skills/act_str.min.json': 'd6bcfcd176e7f2aecb7eeef2c7eea19bf3a00dea7f1d62a18d811e754d726ac3',
-  'Skills/act_dex.min.json': '4b637c51ce54d648acbc131f2e77ed96541d72f9dc317e4beb9b0c048ecba559',
-  'Skills/act_int.min.json': 'deba7e3dc1cdd34e9f1168b6f7c2aac369fe0516f2a6f7804fea5a022eb0741a',
-  'Skills/sup_str.min.json': '38b6e89346f683cca07dc4e760067d6fbaf99b794f5e633de911305d2f74e7d8',
-  'ModRunes.min.json': '50b3da39e8e4d8c45b021cfb6b25896d3ceffe29c55b2849ceeaf9120d88be77',
+  'Skills/act_str.lua': '6c0a2f47202e88752d3aa9e30b5e30702bd48ec7e70dc22b22643a1cb6b2ac17',
+  'Skills/act_dex.lua': '8165aa675b1fee1ee3cdfcac7f44bcab9cd927596459c5d5b92a56f2bda499d6',
+  'Skills/act_int.lua': 'cc2360dbe848680d1367abfbf3d19ac215790ccf0a33b7ee30c61be57767c97f',
+  'Skills/sup_str.lua': '3baa3287f5c58c3150a7bdb5bdd175a90159b128c2e1f9fb8f6df28c5e933566',
+  'ModRunes.lua': 'faf4464807b2c960913739377237d9024996bca3cc24ae74531da1b3fe0e1db8',
 };
 const EXPECTED_SOCKETABLE_TEXT_VARIANCES = {
   normal: [],
   bonded: ['Rune of the Blossom'],
 };
-// The independent export stores active skill types as one-based numeric keys;
-// active_skill_types.min.json identifies zero-based entry 247 as RequiresBothHands.
-const INDEPENDENT_REQUIRES_BOTH_HANDS_SKILL_TYPE = '248';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const stableJson = (value) => `${JSON.stringify(value)}\n`;
@@ -106,7 +133,7 @@ function buildSocketables(augments, baseItems) {
     return {
       id,
       name: base.name,
-      nameKo: clientNames.names[id] ?? base.name,
+      nameKo: clientNames.names[id] ?? tradeStaticNames.get(base.name) ?? base.name,
       kind: augment.type_id ?? augment.type_name ?? base.item_class,
       levelReq: Number(augment.required_level ?? 0),
       slots,
@@ -158,51 +185,91 @@ function convertedPhysicalProfile(entries) {
   return { pct: total, damageType: total === 0 ? undefined : types.length === 1 ? types[0] : 'generic' };
 }
 
-function verifyIndependentExport(directory, verifiedSkills, brutality, socketables) {
-  const loaded = {};
-  let modRunes;
+function verifyIndependentExport(pobRoot, verifiedSkills, brutality, socketables) {
+  const dataDir = path.join(pobRoot, 'src', 'Data');
   for (const [relative, expected] of Object.entries(INDEPENDENT_FILES)) {
-    const bytes = readFileSync(path.join(directory, relative));
+    const bytes = readFileSync(path.join(dataDir, relative));
     const actual = sha256(bytes);
-    if (actual !== expected) throw new Error(`independent GGPK export hash mismatch for ${relative}: expected ${expected}, got ${actual}`);
-    if (relative === 'ModRunes.min.json') modRunes = JSON.parse(bytes);
-    else Object.assign(loaded, JSON.parse(bytes));
+    if (actual !== expected) throw new Error(`pinned PoB2 export hash mismatch for ${relative}: expected ${expected}, got ${actual}`);
   }
+  const wantedIds = [...VERIFIED_RATE_SKILL_IDS, 'SupportBrutalityPlayer'];
+  const lua = `
+local json = require("dkjson")
+SkillType = setmetatable({}, { __index = function(_, k) return k end })
+ModFlag = setmetatable({}, { __index = function() return 0 end })
+KeywordFlag = setmetatable({}, { __index = function() return 0 end })
+local skills = {}
+local function loadSkill(file)
+  local fn = assert(dofile(file))
+  fn(skills, function() return {} end, function() return {} end, function() return {} end)
+end
+loadSkill(arg[0] .. "/src/Data/Skills/act_str.lua")
+loadSkill(arg[0] .. "/src/Data/Skills/act_dex.lua")
+loadSkill(arg[0] .. "/src/Data/Skills/act_int.lua")
+loadSkill(arg[0] .. "/src/Data/Skills/sup_str.lua")
+local runes = dofile(arg[0] .. "/src/Data/ModRunes.lua")
+local wanted = ${JSON.stringify(wantedIds).replace(/^\[/, '{').replace(/\]$/, '}')}
+local out = { skills = {}, runes = runes }
+for _, id in ipairs(wanted) do
+  local s = skills[id]
+  if s then
+    local lv = {}
+    for i = 1, 40 do
+      local row = s.levels and s.levels[i] or {}
+      lv[i] = { baseMultiplier = row.baseMultiplier, attackSpeedMultiplier = row.attackSpeedMultiplier }
+    end
+    local ss = {}
+    for i, set in ipairs(s.statSets or {}) do
+      ss[i] = { label = set.label, constantStats = set.constantStats }
+    end
+    out.skills[id] = { skillTypes = s.skillTypes, weaponTypes = s.weaponTypes, levels = lv, statSets = ss }
+  end
+end
+print(json.encode(out))
+os.exit()
+`;
+  const exported = JSON.parse(execFileSync('luajit', ['-e', lua, pobRoot], {
+    env: { ...process.env, LUA_PATH: `${path.join(pobRoot, 'runtime', 'lua', '?.lua')};;` },
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  }));
+  const loaded = exported.skills;
+  const modRunes = exported.runes;
   const byId = new Map(verifiedSkills.map((skill) => [skill.id, skill]));
   for (const id of VERIFIED_RATE_SKILL_IDS) {
     const source = loaded[id];
     const generated = byId.get(id);
-    if (!source || !generated) throw new Error(`independent GGPK export is missing verified rate skill ${id}`);
+    if (!source || !generated) throw new Error(`pinned PoB2 export is missing verified rate skill ${id}`);
     const independentConversion = convertedPhysicalProfile(source.statSets[0].constantStats ?? []);
     if (independentConversion.pct !== generated.convertedPhysicalPct ||
         independentConversion.damageType !== generated.convertedPhysicalDamageType) {
-      throw new Error(`independent GGPK physical conversion mismatch for ${id}`);
+      throw new Error(`pinned PoB2 physical conversion mismatch for ${id}`);
     }
     for (let level = 1; level <= 40; level++) {
       if (Math.round(Number(source.levels[level - 1]?.baseMultiplier) * 100) !== generated.damageMultiplierByLevel[String(level)]) {
-        throw new Error(`independent GGPK coefficient mismatch for ${id} level ${level}`);
+        throw new Error(`pinned PoB2 coefficient mismatch for ${id} level ${level}`);
       }
     }
     if (Number(source.levels[0]?.attackSpeedMultiplier ?? 0) !== generated.attackSpeedModifierPct) {
-      throw new Error(`independent GGPK attack speed mismatch for ${id}`);
+      throw new Error(`pinned PoB2 attack speed mismatch for ${id}`);
     }
     const independentStats = Object.fromEntries(source.statSets[0].constantStats ?? []);
-    const independentRequiresBothHands = source.skillTypes?.[INDEPENDENT_REQUIRES_BOTH_HANDS_SKILL_TYPE] === true;
+    const independentRequiresBothHands = source.skillTypes?.RequiresBothHands === true;
     if (independentRequiresBothHands !== (generated.rateRequiresBothHands === true) ||
         independentStats.skill_minimum_use_time_ms !== generated.rateMinimumUseTimeMs ||
         independentStats.skill_added_attack_time_by_distance_ms !== generated.rateAddedAttackTimeByDistanceMs) {
-      throw new Error(`independent GGPK rate profile mismatch for ${id}`);
+      throw new Error(`pinned PoB2 rate profile mismatch for ${id}`);
     }
     if (id === 'LightningArrowPlayer') {
       const independentRestrictions = Object.keys(source.weaponTypes ?? {}).sort();
       if (JSON.stringify(independentRestrictions) !== JSON.stringify([...(generated.rateWeaponClasses ?? [])].sort())) {
-        throw new Error(`independent GGPK weapon restriction mismatch for ${id}`);
+        throw new Error(`pinned PoB2 weapon restriction mismatch for ${id}`);
       }
       const projectile = source.statSets?.find((set) => set.label === 'Projectile');
       const beam = source.statSets?.find((set) => set.label === 'Beam');
       if (!projectile || convertedPhysicalProfile(projectile.constantStats ?? []).pct !== 80 ||
           !beam || convertedPhysicalProfile(beam.constantStats ?? []).pct !== 100) {
-        throw new Error('independent GGPK Lightning Arrow projectile/beam conversion constants changed');
+        throw new Error('pinned PoB2 Lightning Arrow projectile/beam conversion constants changed');
       }
     }
   }
@@ -210,17 +277,17 @@ function verifyIndependentExport(directory, verifiedSkills, brutality, socketabl
   const constants = Object.fromEntries(support?.statSets?.[0]?.constantStats ?? []);
   if (constants['non_skill_base_all_damage_%_to_gain_as_physical'] !== brutality.gainAllAsPhysicalPct ||
       constants['support_steel_infusion_elemental_damage_+%_final'] !== brutality.elementalDamageFinalPct) {
-    throw new Error('independent GGPK Brutality I constants do not match ExileData');
+    throw new Error('pinned PoB2 Brutality I constants do not match ExileData');
   }
-  if (!modRunes || Object.keys(modRunes).length !== 318 || socketables.length !== 318) {
-    throw new Error(`independent socketable census mismatch: archive=${socketables.length}, GGPK=${Object.keys(modRunes ?? {}).length}`);
+  if (!modRunes || Object.keys(modRunes).length !== 319 || socketables.length !== 319) {
+    throw new Error(`pinned PoB2 socketable census mismatch: archive=${socketables.length}, PoB2=${Object.keys(modRunes ?? {}).length}`);
   }
   const byName = new Map(Object.entries(modRunes).map(([name, variants]) => [normalizedName(name), variants]));
   const normalLineMismatches = [];
   const bondedLineMismatches = [];
   for (const item of socketables) {
     const variants = byName.get(normalizedName(item.name));
-    if (!variants) throw new Error(`independent GGPK export is missing socketable ${item.name}`);
+    if (!variants) throw new Error(`pinned PoB2 export is missing socketable ${item.name}`);
     const expectedNormal = [...new Set(item.slotRules.flatMap((rule) => rule.mods))].sort();
     const expectedBonded = [...new Set(item.slotRules.flatMap((rule) => rule.bondedMods ?? []))].sort();
     if (JSON.stringify(expectedNormal) !== JSON.stringify(independentLines(variants, false))) {
@@ -232,7 +299,7 @@ function verifyIndependentExport(directory, verifiedSkills, brutality, socketabl
   }
   if (JSON.stringify(normalLineMismatches) !== JSON.stringify(EXPECTED_SOCKETABLE_TEXT_VARIANCES.normal) ||
       JSON.stringify(bondedLineMismatches) !== JSON.stringify(EXPECTED_SOCKETABLE_TEXT_VARIANCES.bonded)) {
-    throw new Error(`independent GGPK socketable line mismatches: normal=${normalLineMismatches.join('|')}; bonded=${bondedLineMismatches.join('|')}`);
+    throw new Error(`pinned PoB2 socketable line mismatches: normal=${normalLineMismatches.join('|')}; bonded=${bondedLineMismatches.join('|')}`);
   }
 }
 
@@ -249,7 +316,7 @@ export function generateRuntimeFiles(archive, independentDirectory) {
   for (const [id, base] of Object.entries(baseItems)) {
     if (base.release_state !== 'released' || !base.name || base.item_class === 'HiddenItem') continue;
     if (!id.startsWith('Metadata/Items/Weapons/') && !offhandClasses.has(base.item_class)) continue;
-    for (const name of [base.name, clientNames.names[id]].filter(Boolean)) {
+    for (const name of [base.name, clientNames.names[id] ?? tradeItemNames[base.name]].filter(Boolean)) {
       const key = name.toLowerCase();
       weaponClasses.set(key, weaponClasses.has(key) && weaponClasses.get(key) !== base.item_class ? null : base.item_class);
     }
@@ -279,7 +346,7 @@ export function generateRuntimeFiles(archive, independentDirectory) {
     return {
       id: wanted.id,
       name: gem.base_item.display_name,
-      nameKo: clientNames.names[gem.base_item.id] ?? gem.base_item.display_name,
+      nameKo: CONQUEROR_TRIGGER_NAME_KO[wanted.id] ?? clientNames.names[gem.base_item.id] ?? guideGemNames[gem.base_item.display_name] ?? tradeSkillNamesKo.get(gem.base_item.display_name.toLowerCase()) ?? gem.base_item.display_name,
       attr: attribute(gem),
       gemType: 'Attack',
       tagString: tags.join(', '),
@@ -327,8 +394,14 @@ export function generateRuntimeFiles(archive, independentDirectory) {
   if (brutality.gainAllAsPhysicalPct !== 25 || brutality.elementalDamageFinalPct !== -50) {
     throw new Error(`Brutality I source constants changed: ${JSON.stringify(brutality)}`);
   }
-  if (!independentDirectory) throw new Error('--pob-data is required to verify the 1.0 socketable catalogue against the GGPK export');
-  verifyIndependentExport(independentDirectory, verifiedSkills, brutality, socketableItems);
+  const tmpPob = independentDirectory ? null : mkdtempSync(path.join(tmpdir(), 'wl-pob2-runtime-'));
+  try {
+    const pobRoot = independentDirectory ?? tmpPob;
+    if (tmpPob) unpackBundle(path.join(ROOT, 'src-tauri/pob2/pob2-bundle.bin'), tmpPob);
+    verifyIndependentExport(pobRoot, verifiedSkills, brutality, socketableItems);
+  } finally {
+    if (tmpPob) rmSync(tmpPob, { recursive: true, force: true });
+  }
   // Build guides take BaseItemTypes metadata, which can differ from PoB's gem XML gameId.
   const guideItems = new Map();
   const activeById = new Map();
@@ -342,9 +415,14 @@ export function generateRuntimeFiles(archive, independentDirectory) {
         guideItems.set(skillId, !guideItems.has(skillId) || guideItems.get(skillId) === itemId ? itemId : null);
       }
       const label = gem.base_item.display_name;
-      const nameKo = clientNames.names[gem.base_item.id] ?? (!label.startsWith('[DNT')
-        ? clientNames.activeSkills[skills[skillId]?.active_skill?.id] : undefined) ?? label;
+      const nameKo = CONQUEROR_TRIGGER_NAME_KO[skillId]
+        ?? clientNames.names[gem.base_item.id]
+        ?? (!label.startsWith('[DNT') ? clientNames.activeSkills[skills[skillId]?.active_skill?.id] : undefined)
+        ?? guideGemNames[label]
+        ?? tradeSkillNamesKo.get(label.toLowerCase())
+        ?? label;
       if (gem.gem_type === 'support') {
+        if (skills[skillId]?.is_support === false) continue;
         if (supportById.has(skillId)) continue;
         const verifiedBrutality = skillId === 'SupportBrutalityPlayer';
         supportById.set(skillId, {
@@ -386,13 +464,13 @@ export function generateRuntimeFiles(archive, independentDirectory) {
   const supportGems = [...supportById.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
   const calculation = {
-    gameVersion: '1.0.0.1', dataVersion: '1_0', source: SOURCE_URL, sourceSha256: SOURCE_SHA256,
+    gameVersion: '1.0.1.2.2', dataVersion: '1_0', source: SOURCE_URL, sourceSha256: SOURCE_SHA256,
     generatedBy: 'scripts/sync-pob2-runtime-1-0.mjs', levelRange: [1, 40],
     activeSkillIds: verifiedSkills.map((skill) => skill.id),
     weaponPhysicalRateSkillIds: [...VERIFIED_RATE_SKILL_IDS],
     coverage: 'verified_attack_base_multiplier_and_weapon_rate',
     independentVerification: {
-      source: 'GGPK export-pob', matchedRateSkills: VERIFIED_RATE_SKILL_IDS.size, matchedSocketables: socketableItems.length,
+      source: 'PoB2 0.28.1 (cce19dded6)', matchedRateSkills: VERIFIED_RATE_SKILL_IDS.size, matchedSocketables: socketableItems.length,
       socketableTextVariances: EXPECTED_SOCKETABLE_TEXT_VARIANCES,
       files: INDEPENDENT_FILES,
     },

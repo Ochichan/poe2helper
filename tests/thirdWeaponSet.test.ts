@@ -51,7 +51,7 @@ describe('Manifold Master equipment and skill sets', () => {
     expect(isCompleteBuildState(equipped)).toBe(true);
     const xml = exportPob2Xml(equipped, bundle);
     expect(xml).toContain('name="Weapon 1 Set 3"');
-    expect(xml).toContain('gemId="Metadata/Items/Gems/SkillGemCyclone"');
+    expect(xml).toContain('gemId="Metadata/Items/Gem/SkillGemCyclone"');
     const read = parsePob2Xml(xml, bundle)!;
     expect(read.activeWeaponSet).toBe(3);
     expect(read.weaponSet3?.weapon.baseType).toBe('Gothic Sword');

@@ -17,15 +17,16 @@ wl = {
 }
 local json = wl.json
 
--- The pinned 1.0 data contains Pyromantic Pact's native level/quality values, but its
--- two global stat mappings are absent. Keep this as a narrow data repair: the normal
--- PoB damage and resource-cost pipelines still do conversion, ailment, trigger and
--- rounding work. A complete future upstream mapping wins; a partial one is left
--- untouched and advertised as unsupported so we cannot apply either half twice.
+-- The pinned 1.0.1 data includes upstream stat mappings that read maximum Mana, require a
+-- manual HighMana toggle, and round the doubled cost as two separate modifiers. Keep our
+-- narrow pinned repair active on PACT_PIN so current/unreserved Mana, automatic 65% High
+-- Mana, and single-rounded doubled cost stay exact while the normal PoB pipelines still do
+-- conversion, ailment, trigger and rounding work. Any unpinned future commit falls back to
+-- upstream mappings if both exist or advertises unsupported if absent/partial.
 local PACT_DAMAGE_STAT = "pyromantic_pact_all_damage_%_to_gain_as_fire_to_grant_to_non_channelling_spells_per_100_current_mana"
 local PACT_COST_STAT = "pyromantic_pact_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost"
 local PACT_VERSION = "wl-pact-v1"
-local PACT_PIN = "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9"
+local PACT_PIN = "cce19dded62c037ef570ebbcb7080dc18adb83cb"
 local pactSkill = data and data.skills and data.skills.PyromanticPactPlayer
 local pactSet = pactSkill and pactSkill.statSets and pactSkill.statSets[1]
 -- Normal indexing intentionally includes the shared SkillStatMap metatable. A future
@@ -39,9 +40,7 @@ wl.pact = {
 	costStat = PACT_COST_STAT,
 }
 
-if __wl_pin_commit ~= PACT_PIN and damageMap == nil and costMap == nil then
-	wl.pact.capability = "unsupported-unpinned"
-elseif pactSet and pactSet.statMap and damageMap == nil and costMap == nil then
+if __wl_pin_commit == PACT_PIN and pactSet and pactSet.statMap then
 	local damageCurrentTag = { type = "PerStat", stat = "ManaUnreserved", div = 100 }
 	local damageHighTag = { type = "WLPactHighMana" }
 	damageMap = {
@@ -122,6 +121,8 @@ elseif pactSet and pactSet.statMap and damageMap == nil and costMap == nil then
 			class._wlPactEvalMod = true
 		end
 	end
+elseif __wl_pin_commit ~= PACT_PIN and damageMap == nil and costMap == nil then
+	wl.pact.capability = "unsupported-unpinned"
 elseif damageMap ~= nil and costMap ~= nil then
 	wl.pact.capability = "upstream"
 else

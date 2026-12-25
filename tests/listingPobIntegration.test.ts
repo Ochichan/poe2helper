@@ -120,14 +120,14 @@ it.skipIf(!hasLua)('verifies a priced rare plus unique as a complete pinned PoB2
 
   expect(result.attempted).toBe(1);
   expect(result.baseline.dps).toBeCloseTo(2354.66, 2);
-  expect(result.baseline.ehp).toBeCloseTo(4809.561702316, 6);
-  expect(result.baseline.eleResPct).toBe(-50);
+  expect(result.baseline.ehp).toBeCloseTo(4472.8723031013, 6);
+  expect(result.baseline.eleResPct).toBe(-60);
   expect(result.rejected).toEqual([]);
   expect(result.verified).toBe(1);
   expect(result.top[0].costEx).toBe(30);
   expect(result.top[0].metrics.ehp).toBeGreaterThan(result.baseline.ehp);
   expect(result.top[0].metrics.eleResPct).toBeGreaterThan(result.baseline.eleResPct);
   expect(result.top[0].metrics.dps).toBeCloseTo(2354.66, 2);
-  expect(result.top[0].metrics.ehp - result.baseline.ehp).toBeCloseTo(1432.8118986898, 6);
+  expect(result.top[0].metrics.ehp - result.baseline.ehp).toBeCloseTo(1313.4270677225, 6);
   expect(result.top[0].metrics.eleResPct - result.baseline.eleResPct).toBe(30);
 }, 120_000);

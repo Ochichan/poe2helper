@@ -14,6 +14,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  bloodforgedDirectGrantSkillsForCategory,
+  bloodforgedTriggerSkillsForCategory,
+  defaultGrantedSkillLevelForItemLevel,
+} from '../data/bloodforgedSkills';
+import {
   GEAR_SLOT_LABELS_KO,
   POE2_AFFIX_TEMPLATES,
   POE2_ITEM_BASES,
@@ -25,7 +30,7 @@ import {
   guessGearSlotFromItemText,
 } from '../data/poe2ItemCatalog';
 import { comparePastedItemAgainstSlot } from '../engine/buildTradeEngine';
-import { parsePoe2ItemText } from '../engine/itemParser';
+import { detectItemCategory, parsePoe2ItemText } from '../engine/itemParser';
 import { hasHangul, translateModLineToPob } from '../engine/pobKoToEn';
 import {
   applyStatLine,
@@ -147,6 +152,35 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
     () => POE2_AFFIX_TEMPLATES.filter((a) => a.slots === 'all' || a.slots.includes(selectedGearSlot)),
     [selectedGearSlot],
   );
+
+  const editCategory = useMemo(
+    () => detectItemCategory(activeGear?.itemClass ?? '', activeGear?.baseType ?? ''),
+    [activeGear?.itemClass, activeGear?.baseType],
+  );
+  const craftCategory = useMemo(
+    () => detectItemCategory('', activeCraftBase?.nameEn ?? ''),
+    [activeCraftBase?.nameEn],
+  );
+  const editBloodSkills = useMemo(() => ({
+    triggers: bloodforgedTriggerSkillsForCategory(editCategory),
+    directs: bloodforgedDirectGrantSkillsForCategory(editCategory),
+  }), [editCategory]);
+  const craftBloodSkills = useMemo(() => ({
+    triggers: bloodforgedTriggerSkillsForCategory(craftCategory),
+    directs: bloodforgedDirectGrantSkillsForCategory(craftCategory),
+  }), [craftCategory]);
+
+  const appendModLinesUnique = (current: readonly string[], additions: readonly string[]): string[] => {
+    const existing = new Set(current.map((l) => l.trim().toLowerCase()));
+    const next = [...current];
+    for (const line of additions) {
+      if (!existing.has(line.trim().toLowerCase())) {
+        existing.add(line.trim().toLowerCase());
+        next.push(line);
+      }
+    }
+    return next;
+  };
 
   const filteredUniques = useMemo(() => {
     const q = uniqueSearch.trim().toLowerCase();
@@ -1212,6 +1246,53 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
                   현재 장착 옵션 (줄바꿈으로 직접 수정 가능)
                 </div>
+                {(editBloodSkills.triggers.length > 0 || editBloodSkills.directs.length > 0) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }} aria-label="혈흔 부여 스킬 빠른 추가">
+                    <span style={{ fontSize: 11.5, color: 'var(--gold-bright)', fontWeight: 600 }}>혈흔 스킬 부여:</span>
+                    {editBloodSkills.triggers.map((trig) => {
+                      const lvl = defaultGrantedSkillLevelForItemLevel(activeGear.itemLevel);
+                      return (
+                        <button
+                          key={trig.modId}
+                          type="button"
+                          className="filter-chip"
+                          title={`${trig.modLinesKo[0]} · Lv.${lvl} ${trig.grantedSkillNameKo} 부여`}
+                          onClick={() => {
+                            const additions = [
+                              `Grants Skill: Level ${lvl} ${trig.grantedSkillNameEn}`,
+                              ...trig.modLinesEn.map((l) => `{fractured}${l}`),
+                            ];
+                            store.updatePob2GearSlot(selectedGearSlot, {
+                              modLines: appendModLinesUnique(activeGear.modLines, additions),
+                            });
+                            store.pushToast(
+                              'gold',
+                              `${trig.grantedSkillNameKo} Lv.${lvl} 장착`,
+                              '스킬 탭에서 감지된 부여 스킬을 등록하고 보조 젬을 연결하세요.',
+                            );
+                          }}
+                        >
+                          + {trig.grantedSkillNameKo} (Lv.{lvl})
+                        </button>
+                      );
+                    })}
+                    {editBloodSkills.directs.map((dir) => (
+                      <button
+                        key={dir.modId}
+                        type="button"
+                        className="filter-chip"
+                        title={dir.modLineKo}
+                        onClick={() => {
+                          store.updatePob2GearSlot(selectedGearSlot, {
+                            modLines: appendModLinesUnique(activeGear.modLines, [dir.modLineEn]),
+                          });
+                        }}
+                      >
+                        + {dir.grantedSkillNameKo}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   className="textarea"
                   rows={5}
@@ -1372,6 +1453,45 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     </button>
                   ))}
                 </div>
+                {(craftBloodSkills.triggers.length > 0 || craftBloodSkills.directs.length > 0) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--gold-bright)', fontWeight: 600 }}>혈흔 스킬 부여 (1.0.1):</span>
+                    {craftBloodSkills.triggers.map((trig) => {
+                      const lvl = defaultGrantedSkillLevelForItemLevel(activeCraftBase?.itemLevel);
+                      return (
+                        <button
+                          key={trig.modId}
+                          type="button"
+                          className="filter-chip"
+                          title={trig.modLinesKo[0]}
+                          onClick={() =>
+                            setCraftModLines((prev) =>
+                              appendModLinesUnique(prev, [
+                                `Grants Skill: Level ${lvl} ${trig.grantedSkillNameEn}`,
+                                ...trig.modLinesEn.map((l) => `{fractured}${l}`),
+                              ]),
+                            )
+                          }
+                        >
+                          + {trig.grantedSkillNameKo} (Lv.{lvl})
+                        </button>
+                      );
+                    })}
+                    {craftBloodSkills.directs.map((dir) => (
+                      <button
+                        key={dir.modId}
+                        type="button"
+                        className="filter-chip"
+                        title={dir.modLineKo}
+                        onClick={() =>
+                          setCraftModLines((prev) => appendModLinesUnique(prev, [dir.modLineEn]))
+                        }
+                      >
+                        + {dir.grantedSkillNameKo}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <label className="calc-field">

@@ -114,19 +114,19 @@ describe('AI shop main-hand comparison', () => {
 
     expect(result).toMatchObject({
       dataVersion: '1_0',
-      gameVersion: '1.0.0.1',
+      gameVersion: '1.0.1.2.2',
       activeWeaponSet: 2,
       baselineScope: 'verified_linked_primary_physical_rate',
-      baselineRate: 277.2,
+      baselineRate: 356.4,
     });
     expect(result?.quotes[0]).toMatchObject({
       id: 'upgrade',
       name: 'Measured Upgrade',
       available: true,
       scope: 'verified_linked_primary_physical_rate',
-      beforeRate: 277.2,
-      afterRate: 554.4,
-      deltaRate: 277.2,
+      beforeRate: 356.4,
+      afterRate: 712.8,
+      deltaRate: 356.4,
       deltaPct: 100,
     });
   });
@@ -174,13 +174,13 @@ describe('AI shop main-hand comparison', () => {
 
     expect(result).toMatchObject({
       baselineScope: 'verified_unlinked_primary_physical_rate',
-      baselineRate: 277.2,
+      baselineRate: 356.4,
     });
     expect(result?.quotes[0]).toMatchObject({
       available: true,
       scope: 'verified_unlinked_primary_physical_rate',
-      beforeRate: 277.2,
-      afterRate: 554.4,
+      beforeRate: 356.4,
+      afterRate: 712.8,
     });
   });
 

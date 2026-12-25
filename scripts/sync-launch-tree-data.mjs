@@ -26,7 +26,7 @@ const OVERRIDES_OUTPUT = path.join(ROOT, 'src', 'data', 'launchTreeClassOverride
 
 export const POB2_TREE_1_0 = {
   repo: 'PathOfBuildingCommunity/PathOfBuilding-PoE2',
-  commit: '8522a8184509b53a9813fe296f57e9b6875925e1',
+  commit: 'cce19dded62c037ef570ebbcb7080dc18adb83cb',
   treeVersion: '1_0',
 };
 
@@ -91,7 +91,14 @@ export function buildLaunchTreeData(official, parsedPobTree) {
 
   for (const [id, node] of Object.entries(tree.nodes)) {
     const source = official.nodes?.[id];
-    if (!source) throw new Error(`PoB2 tree node ${id} is missing from the pinned GGG export`);
+    if (!source) {
+      const pobNode = parsedPobTree.nodes?.[id];
+      if (pobNode?.isQuestFlagNode && typeof pobNode.stringId === 'string') {
+        node.officialPassiveId = pobNode.stringId;
+        continue;
+      }
+      throw new Error(`PoB2 tree node ${id} is missing from the pinned GGG export`);
+    }
     node.officialPassiveId = source.id;
     if (source.ascendancyId) node.officialAscendancyId = source.ascendancyId;
     const recipe = anoints.nodes[id]?.recipe;

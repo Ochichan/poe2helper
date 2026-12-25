@@ -236,6 +236,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     return bundle.gems.supportGems
       .filter((g) => {
         if (g.name.startsWith('[DNT-UNUSED]')) return false;
+        if (g.id.startsWith('Triggered')) return false;
         if (effectiveDpsFilter) {
           const hasStat =
             g.calculationAvailable !== false &&
@@ -700,9 +701,12 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               {skillsSummary.grantedSkillsDetected.map((gs) => {
                 const alreadyAdded = Boolean(
                   gs.matchedSkill &&
-                    pob.skills.some(
+                    (pob.skills.some(
                       (s) => s.grantedBySlot === gs.slotId && s.activeSkillId === gs.matchedSkill!.id,
-                    ),
+                    ) ||
+                      (pob.grantedSkills ?? []).some(
+                        (g) => g.grantedBySlot === gs.slotId && g.activeSkillId === gs.matchedSkill!.id,
+                      )),
                 );
                 const unavailable = !gs.matchedSkill;
                 return (
@@ -718,15 +722,52 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         nameKo: `[부여] ${gs.matchedSkill.nameKo}`,
                         groupName: '부여 스킬',
                         grantedBySlot: gs.slotId,
+                        gemLevel: gs.grantedLevel,
                       });
                     }}
                   >
                     <Plus size={12} />
-                    {gs.slotKo}: {gs.matchedSkill?.nameKo ?? gs.rawName}{' '}
+                    {gs.slotKo}: {gs.matchedSkill?.nameKo ?? gs.rawName} Lv.{gs.grantedLevel}{' '}
                     {unavailable ? '(미지원 스킬)' : alreadyAdded ? '(등록됨)' : '등록'}
                   </button>
                 );
               })}
+            </div>
+          </div>
+        )}
+        {(pob.grantedSkills ?? []).some((g) => g.source.startsWith('Item:')) && (
+          <div
+            className="panel-footer"
+            style={{ flexWrap: 'wrap', gap: 8, background: 'rgba(106, 184, 214, 0.06)' }}
+            aria-label="가져온 장비 부여 스킬"
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)', fontWeight: 600, fontSize: 12 }}>
+              <Sparkles size={13} />
+              PoB2 장비 부여 스킬 ({(pob.grantedSkills ?? []).filter((g) => g.source.startsWith('Item:')).length}개):
+            </span>
+            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+              {(pob.grantedSkills ?? [])
+                .filter((g) => g.source.startsWith('Item:'))
+                .map((g) => {
+                  const sk = bundle.gems.activeSkills.find((a) => a.id === g.activeSkillId);
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      className={`btn btn-sm ${g.enabled ? 'btn-gold-outline' : 'btn-ghost'}`}
+                      onClick={() =>
+                        store.setPob2State((prev) => ({
+                          ...prev,
+                          grantedSkills: prev.grantedSkills?.map((item) =>
+                            item.id === g.id ? { ...item, enabled: !item.enabled } : item,
+                          ),
+                        }))
+                      }
+                    >
+                      {g.enabled ? 'ON' : 'OFF'} · {sk?.nameKo ?? g.nameKo} Lv.{g.gemLevel} (보조 {g.supportIds.filter(Boolean).length})
+                    </button>
+                  );
+                })}
             </div>
           </div>
         )}

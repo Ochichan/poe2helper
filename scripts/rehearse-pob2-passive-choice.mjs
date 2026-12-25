@@ -22,7 +22,7 @@ export const POB2_VARIANT_REHEARSAL = Object.freeze({
   treeVersion: '1_0',
   parentId: 57141,
   shatteringId: 18940,
-  officialTreeCommit: '73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18',
+  officialTreeCommit: '1a72b08b75823aae3110523a81f164a99511e7e7',
   sourceHashes: {
     'src/TreeData/1_0/tree.lua': '482e422c324a764949509b7f5dfe35d89e1ae04a877059ad52c603bf719086da',
     'src/Data/Gems.lua': '28649ca509d1356fc44be7c020611c09bd189e385e6908955ae92d8855cf5ff6',

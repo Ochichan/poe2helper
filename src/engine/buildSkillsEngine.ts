@@ -1,3 +1,12 @@
+import {
+  defaultGrantedSkillLevelForItemLevel,
+  findBloodforgedDirectByModLine,
+  findBloodforgedDirectBySkillName,
+  findBloodforgedTriggerByModLine,
+  findBloodforgedTriggerBySkillName,
+  type BloodforgedDirectGrantSkill,
+  type BloodforgedTriggerSkill,
+} from '../data/bloodforgedSkills';
 import type {
   GearSlotId,
   Pob2ActiveSkill,
@@ -15,6 +24,8 @@ export interface DetectedGrantedSkill {
   slotKo: string;
   itemNameKo: string;
   rawName: string;
+  grantedLevel: number;
+  isBloodforgedTrigger?: boolean;
   matchedSkill: Pob2ActiveSkill | null;
 }
 
@@ -58,32 +69,124 @@ function normalizeSkillName(value: string): string {
     .toLowerCase();
 }
 
+function syntheticGrantedSkill(
+  entry: BloodforgedTriggerSkill | BloodforgedDirectGrantSkill,
+): Pob2ActiveSkill {
+  return {
+    id: entry.skillId,
+    name: entry.grantedSkillNameEn,
+    nameKo: entry.grantedSkillNameKo,
+    attr: 'int',
+    gemType: 'Skill',
+    tagString: 'Spell, Trigger',
+    weaponTypes: [],
+    tags: ['spell', 'trigger'],
+    castTime: 1,
+    baseCrit: 10,
+    manaCost: 0,
+    spiritCost: 0,
+    isAttack: false,
+    isBuff: false,
+    calculationAvailable: false,
+    dmgMultLv20: 0,
+    baseMinLv20: 0,
+    baseMaxLv20: 0,
+    desc: `${entry.grantedSkillNameKo} (장비 부여 스킬)`,
+  };
+}
+
+function matchActiveSkillForGrant(
+  rawName: string,
+  gemsData: Pob2GemsData,
+  hintedTrigger?: BloodforgedTriggerSkill | null,
+  hintedDirect?: BloodforgedDirectGrantSkill | null,
+): Pob2ActiveSkill | null {
+  const trig = hintedTrigger ?? findBloodforgedTriggerBySkillName(rawName);
+  if (trig) {
+    const exact = gemsData.activeSkills.find(
+      (g) => g.id === trig.skillId || (trig.altSkillId && g.id === trig.altSkillId),
+    );
+    return exact ?? syntheticGrantedSkill(trig);
+  }
+  const direct = hintedDirect ?? findBloodforgedDirectBySkillName(rawName);
+  if (direct) {
+    const exact = gemsData.activeSkills.find((g) => g.id === direct.skillId);
+    return exact ?? syntheticGrantedSkill(direct);
+  }
+  const target = normalizeSkillName(rawName);
+  return (
+    gemsData.activeSkills.find(
+      (g) => normalizeSkillName(g.name) === target || normalizeSkillName(g.nameKo) === target,
+    ) ?? null
+  );
+}
+
 export function detectGrantedSkillsFromGear(
   state: Pob2BuildState,
   gemsData: Pob2GemsData,
 ): DetectedGrantedSkill[] {
   const effectiveGear = resolveEffectiveGear(state);
   const found: DetectedGrantedSkill[] = [];
+  const bySlotAndKey = new Map<string, DetectedGrantedSkill>();
   for (const slot of Object.values(effectiveGear)) {
-    for (const line of slot.modLines) {
-      const m =
-        line.match(/grants\s+skill\s*:\s*(?:level\s+\d+\s+)?(.+?)(?:\s*\(|$)/i) ||
-        line.match(/스킬\s*부여\s*:\s*(?:(?:레벨\s*\d+|\d+\s*레벨)\s+)?(.+?)(?:\s*\(|$)/);
-      if (!m) continue;
-      const rawName = m[1].trim();
-      if (!rawName) continue;
-      const target = normalizeSkillName(rawName);
-      const matched =
-        gemsData.activeSkills.find(
-          (g) => normalizeSkillName(g.name) === target || normalizeSkillName(g.nameKo) === target,
-        ) ?? null;
-      found.push({
-        slotId: slot.slotId,
-        slotKo: slot.slotKo,
-        itemNameKo: slot.nameKo,
-        rawName,
-        matchedSkill: matched,
-      });
+    const fallbackLevel = defaultGrantedSkillLevelForItemLevel(slot.itemLevel);
+    for (const rawLine of slot.modLines) {
+      const line = rawLine.replace(/^(?:\{[a-zA-Z]+(?::[^}]*)?\})+/g, '').trim();
+      const mEn = line.match(/grants\s+skill\s*:\s*(?:level\s+(\d+)\s+)?(.+?)(?:\s*\(|$)/i);
+      const mKo = !mEn
+        ? line.match(/스킬\s*부여\s*:\s*(?:(?:레벨\s*(\d+)|(\d+)\s*레벨)\s+)?(.+?)(?:\s*\(|$)/)
+        : null;
+      if (mEn || mKo) {
+        const parsedLevel = mEn ? Number(mEn[1]) : Number(mKo![1] ?? mKo![2]);
+        const grantedLevel = Number.isFinite(parsedLevel) && parsedLevel > 0 ? parsedLevel : fallbackLevel;
+        const rawName = (mEn ? mEn[2] : mKo![3]).trim();
+        if (!rawName) continue;
+        const trig = findBloodforgedTriggerBySkillName(rawName);
+        const direct = findBloodforgedDirectBySkillName(rawName);
+        const matched = matchActiveSkillForGrant(rawName, gemsData, trig, direct);
+        const dedupKey = `${slot.slotId}:${(matched?.id ?? normalizeSkillName(rawName)).toLowerCase()}`;
+        const existing = bySlotAndKey.get(dedupKey);
+        if (existing) {
+          if (Number.isFinite(parsedLevel) && parsedLevel > 0) existing.grantedLevel = grantedLevel;
+          continue;
+        }
+        const entry: DetectedGrantedSkill = {
+          slotId: slot.slotId,
+          slotKo: slot.slotKo,
+          itemNameKo: slot.nameKo,
+          rawName: trig?.grantedSkillNameKo ?? direct?.grantedSkillNameKo ?? rawName,
+          grantedLevel,
+          ...(trig ? { isBloodforgedTrigger: true } : {}),
+          matchedSkill: matched,
+        };
+        bySlotAndKey.set(dedupKey, entry);
+        found.push(entry);
+        continue;
+      }
+
+      const trig = findBloodforgedTriggerByModLine(line);
+      const direct = !trig ? findBloodforgedDirectByModLine(line) : null;
+      if (trig || direct) {
+        const matched = matchActiveSkillForGrant(
+          trig?.grantedSkillNameEn ?? direct!.grantedSkillNameEn,
+          gemsData,
+          trig,
+          direct,
+        );
+        const dedupKey = `${slot.slotId}:${(matched?.id ?? (trig?.skillId ?? direct!.skillId)).toLowerCase()}`;
+        if (bySlotAndKey.has(dedupKey)) continue;
+        const entry: DetectedGrantedSkill = {
+          slotId: slot.slotId,
+          slotKo: slot.slotKo,
+          itemNameKo: slot.nameKo,
+          rawName: trig?.grantedSkillNameKo ?? direct!.grantedSkillNameKo,
+          grantedLevel: fallbackLevel,
+          ...(trig ? { isBloodforgedTrigger: true } : {}),
+          matchedSkill: matched,
+        };
+        bySlotAndKey.set(dedupKey, entry);
+        found.push(entry);
+      }
     }
   }
   return found;

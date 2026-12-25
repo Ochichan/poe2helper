@@ -4,6 +4,7 @@ import releaseCatalog from '../data/poe2ReleaseCatalog.json';
 import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
 import references from '../data/launchReferences.json';
 import { CAMPAIGN_ZONE_GUIDES } from '../data/campaignZoneGuide';
+import { POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
 import { officialTradeSearchUrl } from './tradeEngine';
@@ -25,6 +26,7 @@ export interface CatalogEntry {
 
 export const RELEASE_CATALOG_SOURCE = releaseCatalog.source;
 const uniqueNamesByEnglish = new Map(Object.entries(launchUniqueNames));
+const legacyUniqueAliasByEnglish = new Map(POE2_UNIQUE_ITEMS.map((item) => [item.nameEn, item.nameKo]));
 
 export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): CatalogEntry[] {
   const entries: CatalogEntry[] = [];
@@ -106,7 +108,10 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
       Object.entries(e.mods).map(([slot, id]) => slot + ' · ' + (modText.get(id) ?? id + ' (효과 미확인)')).join('\n'));
   }
   for (const u of db.uniques) {
-    add('unique', u.id, u.nameEn, uniqueNamesByEnglish.get(u.nameEn) ?? u.nameKo, u.rawText, u.nameKo);
+    const nameKo = uniqueNamesByEnglish.get(u.nameEn) ?? u.nameKo;
+    const legacyAlias = legacyUniqueAliasByEnglish.get(u.nameEn);
+    const alias = [u.nameKo, legacyAlias].filter((v): v is string => Boolean(v && v !== nameKo)).join(' ') || null;
+    add('unique', u.id, u.nameEn, nameKo, u.rawText, alias);
   }
   const representedUniqueNames = new Set(db.uniques.map(unique => unique.nameEn));
   for (const unique of releaseCatalog.uniques) {

@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "source": {
     "repo": "grindinggear/poe2-skilltree-export",
-    "commit": "73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18",
-    "url": "https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json"
+    "commit": "1a72b08b75823aae3110523a81f164a99511e7e7",
+    "url": "https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/1a72b08b75823aae3110523a81f164a99511e7e7/data.json"
   },
   "counts": {
-    "skillOverrides": 324,
+    "skillOverrides": 337,
     "classPairs": 223,
     "ascendancyPairs": 13
   },
@@ -127,6 +127,14 @@
       "name": "Ailment Threshold",
       "stats": [
         "15% increased Elemental Ailment Threshold"
+      ]
+    },
+    "1322": {
+      "officialSkillId": "1322",
+      "officialPassiveId": "QuestFlagRewardPassiveSnakeLadyPotionUsed2",
+      "name": "Venom Draught of the Veil",
+      "stats": [
+        "30% increased Elemental Ailment Threshold"
       ]
     },
     "1718": {
@@ -392,7 +400,7 @@
       "stats": [
         "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
         "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
-        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no base Reservation",
         "Grants Skill: Conductive Runes"
       ],
       "officialAscendancyId": "Shadow2"
@@ -549,16 +557,6 @@
         "20% increased Melee Damage",
         "40% increased Melee Damage against Heavy Stunned enemies"
       ]
-    },
-    "12795": {
-      "officialSkillId": "12795",
-      "officialPassiveId": "AscendancyRanger3Notable8_1",
-      "name": "Path of the Sorceress",
-      "stats": [
-        "Can Allocate Passive Skills from the Sorceress's starting point",
-        "Grants 4 Passive Skill Points"
-      ],
-      "officialAscendancyId": "Ranger3"
     },
     "12901": {
       "officialSkillId": "12901",
@@ -1008,6 +1006,14 @@
         "10% increased Attack Area Damage"
       ]
     },
+    "23584": {
+      "officialSkillId": "23584",
+      "officialPassiveId": "QuestFlagRewardPassiveSnakeLadyPotionUsed3",
+      "name": "Venom Draught of Clarity",
+      "stats": [
+        "25% increased Mana Regeneration Rate"
+      ]
+    },
     "23890": {
       "officialSkillId": "23890",
       "officialPassiveId": "shadow_class_start8",
@@ -1040,6 +1046,14 @@
       "stats": [
         "10% increased Melee Damage",
         "10% increased Projectile Damage"
+      ]
+    },
+    "24890": {
+      "officialSkillId": "24890",
+      "officialPassiveId": "QuestFlagRewardPassiveTattoo1_2Used",
+      "name": "Lightning Tattoo of Tawhoa",
+      "stats": [
+        "+5% to Lightning Resistance"
       ]
     },
     "25062": {
@@ -1148,6 +1162,14 @@
         "12% increased maximum Energy Shield"
       ]
     },
+    "27836": {
+      "officialSkillId": "27836",
+      "officialPassiveId": "QuestFlagRewardPassiveTattoo1Used",
+      "name": "Dexterity Tattoo of Tawhoa",
+      "stats": [
+        "+5 to Dexterity"
+      ]
+    },
     "28255": {
       "officialSkillId": "28255",
       "officialPassiveId": "huntress_class_start13",
@@ -1155,6 +1177,24 @@
       "stats": [
         "10% increased Melee Damage",
         "10% increased Projectile Damage"
+      ]
+    },
+    "28333": {
+      "officialSkillId": "28333",
+      "officialPassiveId": "QuestFlagRewardPassiveAct4RakiataTotemUsed",
+      "name": "Rakiata's Lesson",
+      "stats": [
+        "+15% of Armour also applies to Elemental Damage",
+        "Gain Deflection Rating equal to 12% of Evasion Rating",
+        "12% faster start of Energy Shield Recharge"
+      ]
+    },
+    "28411": {
+      "officialSkillId": "28411",
+      "officialPassiveId": "QuestFlagRewardPassiveTattoo3Used",
+      "name": "Strength Tattoo of Ngamahu",
+      "stats": [
+        "+5 to Strength"
       ]
     },
     "28615": {
@@ -1187,6 +1227,14 @@
       "name": "Attack Speed",
       "stats": [
         "3% increased Attack Speed"
+      ]
+    },
+    "29191": {
+      "officialSkillId": "29191",
+      "officialPassiveId": "QuestFlagRewardPassiveTattoo2Used",
+      "name": "Intelligence Tattoo of Tasalio",
+      "stats": [
+        "+5 to Intelligence"
       ]
     },
     "29472": {
@@ -1484,6 +1532,14 @@
         "8% increased Damage"
       ]
     },
+    "37114": {
+      "officialSkillId": "37114",
+      "officialPassiveId": "QuestFlagRewardPassiveJusticeScaleActive1_",
+      "name": "Goddess of Justice",
+      "stats": [
+        "30% increased Life Recovery from Flasks"
+      ]
+    },
     "37352": {
       "officialSkillId": "37352",
       "officialPassiveId": "mercenary_class_start14",
@@ -1500,6 +1556,14 @@
         "+2 to Level of all Skills with an Intelligence requirement"
       ],
       "officialAscendancyId": "Mercenary3"
+    },
+    "37405": {
+      "officialSkillId": "37405",
+      "officialPassiveId": "QuestFlagRewardPassiveTattoo2_2Used",
+      "name": "Cold Tattoo of Tasalio",
+      "stats": [
+        "+5% to Cold Resistance"
+      ]
     },
     "37437": {
       "officialSkillId": "37437",
@@ -1954,6 +2018,14 @@
         "15% increased chance to Shock"
       ]
     },
+    "47471": {
+      "officialSkillId": "47471",
+      "officialPassiveId": "QuestFlagRewardPassiveTattoo3_2Used_",
+      "name": "Fire Tattoo of Ngamahu",
+      "stats": [
+        "+5% to Fire Resistance"
+      ]
+    },
     "48063": {
       "officialSkillId": "48063",
       "officialPassiveId": "marauder_class_start18_",
@@ -2145,6 +2217,14 @@
         "8% increased Skill Speed while Shapeshifted"
       ]
     },
+    "51539": {
+      "officialSkillId": "51539",
+      "officialPassiveId": "QuestFlagRewardPassiveSnakeLadyPotionUsed1",
+      "name": "Venom Draught of Stone",
+      "stats": [
+        "25% increased Stun Threshold"
+      ]
+    },
     "51605": {
       "officialSkillId": "51605",
       "officialPassiveId": "AscendancyShadow2Notable3b",
@@ -2152,7 +2232,7 @@
       "stats": [
         "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
         "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
-        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no base Reservation",
         "Grants Skill: Remnants of Kalguur"
       ],
       "officialAscendancyId": "Shadow2"
@@ -2232,7 +2312,7 @@
       "stats": [
         "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
         "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
-        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no base Reservation",
         "Grants Skill: Leylines"
       ],
       "officialAscendancyId": "Shadow2"
@@ -2255,6 +2335,15 @@
         "20% increased Immobilisation Buildup"
       ]
     },
+    "53229": {
+      "officialSkillId": "53229",
+      "officialPassiveId": "QuestFlagRewardPassiveMedallionHyenaActive",
+      "name": "Sun Clan Relic",
+      "stats": [
+        "30% increased Charm Effect Duration",
+        "+1 Charm Slot"
+      ]
+    },
     "53514": {
       "officialSkillId": "53514",
       "officialPassiveId": "mercenary_class_start17",
@@ -2270,6 +2359,14 @@
       "stats": [
         "8% increased Spell Damage",
         "8% increased Attack Damage"
+      ]
+    },
+    "53541": {
+      "officialSkillId": "53541",
+      "officialPassiveId": "QuestFlagRewardPassiveAct4KaomTotemUsed",
+      "name": "Kaom's Lesson",
+      "stats": [
+        "30% increased Armour, Evasion and Energy Shield"
       ]
     },
     "53574": {
@@ -2314,7 +2411,7 @@
       "stats": [
         "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
         "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
-        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no base Reservation",
         "Grants Skill: Fragments Of The Past"
       ],
       "officialAscendancyId": "Shadow2"
@@ -2452,16 +2549,6 @@
         "Your Heavy Stun buildup empties 50% faster"
       ]
     },
-    "57253": {
-      "officialSkillId": "57253",
-      "officialPassiveId": "AscendancyRanger3Notable8_3",
-      "name": "Path of the Warrior",
-      "stats": [
-        "Can Allocate Passive Skills from the Warrior's starting point",
-        "Grants 4 Passive Skill Points"
-      ],
-      "officialAscendancyId": "Ranger3"
-    },
     "57331": {
       "officialSkillId": "57331",
       "officialPassiveId": "mercenary_class_start9",
@@ -2493,6 +2580,14 @@
       "name": "Armour and Evasion",
       "stats": [
         "12% increased Armour and Evasion Rating"
+      ]
+    },
+    "57480": {
+      "officialSkillId": "57480",
+      "officialPassiveId": "QuestFlagRewardPassiveJusticeScaleActive2",
+      "name": "Goddess of Justice",
+      "stats": [
+        "30% increased Mana Recovery from Flasks"
       ]
     },
     "57601": {
@@ -2552,6 +2647,15 @@
       "name": "Stun Threshold",
       "stats": [
         "12% increased Stun Threshold"
+      ]
+    },
+    "59392": {
+      "officialSkillId": "59392",
+      "officialPassiveId": "QuestFlagRewardPassiveMedallionSerpentActive____",
+      "name": "Kabala Clan Relic",
+      "stats": [
+        "+1 Charm Slot",
+        "30% increased Charm Charges gained"
       ]
     },
     "59542": {

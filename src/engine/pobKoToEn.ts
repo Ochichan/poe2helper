@@ -1,3 +1,12 @@
+import {
+  BLOODFORGED_DIRECT_GRANT_SKILLS,
+  BLOODFORGED_TRIGGER_SKILLS,
+  findBloodforgedDirectByModLine,
+  findBloodforgedDirectBySkillName,
+  findBloodforgedTriggerByModLine,
+  findBloodforgedTriggerBySkillName,
+} from '../data/bloodforgedSkills';
+import guideGemNames from '../data/guideGemNames.json';
 import { POE2_ITEM_BASES, POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
@@ -265,7 +274,96 @@ function buildPatterns(): KoModPattern[] {
   push([re(`소환수\\s*모든\\s*원소\\s*저항\\s*${SIGNED}%`), (m) => `Minions have ${signed(m[1], m[2])}% to all Elemental Resistances`]);
   push([re(`소환수\\s*치명타\\s*확률\\s*${PLAIN}%\\s*증가`), 'Minions have $1% increased Critical Hit Chance']);
 
+  // PoE2 1.0.1 Bloodmarked & shield/focus/weapon mods
+  push([re(`소환\\s*가능한\\s*토템\\s*최대치\\s*${SIGNED}`), (m) => `${signed(m[1], m[2])} to maximum number of Summoned Totems`]);
+  push([re(`최대\\s*막기\\s*확률\\s*${SIGNED}%`), (m) => `${signed(m[1], m[2])}% to maximum Block chance`]);
+  push([re(`플레이어에\\s*대한\\s*명중의\\s*치명타\\s*피해\\s*보너스\\s*${PLAIN}%\\s*감소`), 'Hits against you have $1% reduced Critical Damage Bonus']);
+  push([re(`모든\\s*함성\\s*스킬\\s*젬\\s*레벨\\s*${SIGNED}`), (m) => `${signed(m[1], m[2])} to Level of all Warcry Skill Gems`]);
+  push([re(`모든\\s*바람\\s*스킬\\s*젬\\s*레벨\\s*${SIGNED}`), (m) => `${signed(m[1], m[2])} to Level of all Wind Skill Gems`]);
+  push([re(`스킬의\\s*점유\\s*효율\\s*${PLAIN}%\\s*증가`), '$1% increased Reservation Efficiency of Skills']);
+  push([re('치명타\\s*시\\s*마무리\\s*타격\\s*가능'), 'Critical Strikes have Culling Strike']);
+  push([re('냉각에\\s*면역'), 'Immune to Chill']);
+  push([re('동결될\\s*수\\s*없음'), 'Cannot be Frozen']);
+  push([re('타락한\\s*피가\\s*플레이어에게\\s*유발될\\s*수\\s*없음'), 'Corrupted Blood cannot be inflicted on you']);
+  push([re('물리\\s*주문\\s*명중이\\s*출혈\\s*유발'), 'Physical Spell Hits inflict Bleeding']);
+  push([re('타격이\\s*방사\\s*피해를\\s*줌'), 'Strikes deal Splash Damage']);
+  push([re('함성이\\s*실명\\s*유발'), 'Warcries inflict Blind']);
+
   return out;
+}
+
+let koSkillNameMap: Map<string, string> | null = null;
+function koSkillNames(): Map<string, string> {
+  if (koSkillNameMap) return koSkillNameMap;
+  const map = new Map<string, string>();
+  for (const [en, ko] of Object.entries(guideGemNames as Record<string, string>)) {
+    const key = ko.trim().toLowerCase();
+    if (key && !map.has(key)) map.set(key, en);
+  }
+  for (const entry of BLOODFORGED_TRIGGER_SKILLS) {
+    map.set(entry.grantedSkillNameKo.toLowerCase(), entry.grantedSkillNameEn);
+    for (const alias of entry.aliasesKo ?? []) map.set(alias.toLowerCase(), entry.grantedSkillNameEn);
+  }
+  for (const entry of BLOODFORGED_DIRECT_GRANT_SKILLS) {
+    map.set(entry.grantedSkillNameKo.toLowerCase(), entry.grantedSkillNameEn);
+  }
+  // Common innate wand/staff/sceptre granted skills in Korean client
+  const extra: ReadonlyArray<readonly [string, string]> = [
+    ['마나 흡수', 'Mana Drain'],
+    ['영혼 흡수', 'Soul Drain'],
+    ['전력 질주', 'Sprint'],
+    ['불꽃의 벽', 'Flame Wall'],
+    ['동결 파편', 'Freezing Shards'],
+    ['번개 화살', 'Lightning Bolt'],
+    ['혼돈의 화살', 'Chaos Bolt'],
+    ['뼈 폭발', 'Bone Blast'],
+    ['불안정한 시체', 'Volatile Dead'],
+    ['해골 전사', 'Skeletal Warrior'],
+    ['악의', 'Malice'],
+    ['규율', 'Discipline'],
+    ['불의 순수함', 'Purity of Fire'],
+    ['얼음의 순수함', 'Purity of Ice'],
+    ['번개의 순수함', 'Purity of Lightning'],
+    ['신성화', 'Consecrate'],
+  ];
+  for (const [ko, en] of extra) {
+    if (!map.has(ko.toLowerCase())) map.set(ko.toLowerCase(), en);
+  }
+  koSkillNameMap = map;
+  return map;
+}
+
+function translateBloodforgedOrGrantedLine(candidate: string): string | null {
+  const direct = findBloodforgedDirectByModLine(candidate);
+  if (direct) return direct.modLineEn;
+  const trigger = findBloodforgedTriggerByModLine(candidate);
+  if (trigger) {
+    const norm = candidate.replace(/\s+/g, ' ').trim().toLowerCase();
+    const idx = trigger.modLinesKo.findIndex((ko) => ko.toLowerCase() === norm);
+    return trigger.modLinesEn[idx >= 0 ? idx : 0] ?? trigger.modLinesEn[0];
+  }
+  const grantWithLevel = candidate.match(/^스킬\s*부여\s*:\s*(?:(\d+)\s*레벨|레벨\s*(\d+))\s+(.+?)(?:\s*스킬)?$/);
+  if (grantWithLevel) {
+    const level = grantWithLevel[1] ?? grantWithLevel[2];
+    const rawSkill = grantWithLevel[3].trim();
+    const enSkill =
+      findBloodforgedTriggerBySkillName(rawSkill)?.grantedSkillNameEn
+      ?? findBloodforgedDirectBySkillName(rawSkill)?.grantedSkillNameEn
+      ?? koSkillNames().get(rawSkill.toLowerCase())
+      ?? (!hasHangul(rawSkill) ? rawSkill : null);
+    if (enSkill) return `Grants Skill: Level ${level} ${enSkill}`;
+  }
+  const grantBare = candidate.match(/^스킬\s*부여\s*:\s*(.+?)(?:\s*스킬)?$/);
+  if (grantBare) {
+    const rawSkill = grantBare[1].trim();
+    const enSkill =
+      findBloodforgedDirectBySkillName(rawSkill)?.grantedSkillNameEn
+      ?? findBloodforgedTriggerBySkillName(rawSkill)?.grantedSkillNameEn
+      ?? koSkillNames().get(rawSkill.toLowerCase())
+      ?? (!hasHangul(rawSkill) ? rawSkill : null);
+    if (enSkill) return `Grants Skill: ${enSkill}`;
+  }
+  return null;
 }
 
 /** Patterns from most to least specific. Every pattern is anchored, so the first match wins. */
@@ -291,6 +389,8 @@ export function translateModLineToPob(line: string): { text: string; translated:
   const ranged = trimmed.replace(/(\d+(?:\.\d+)?)\s*~\s*(\d+(?:\.\d+)?)(?=\s*%)/g, (_all, low: string, high: string) => midpoint(low, high));
   const withoutNote = withoutTrailingNote(ranged);
   for (const candidate of withoutNote === ranged ? [ranged] : [ranged, withoutNote]) {
+    const special = translateBloodforgedOrGrantedLine(candidate);
+    if (special !== null) return { text: special, translated: true };
     const english = applyPatterns(candidate);
     if (english !== null) return { text: english, translated: true };
   }
@@ -355,6 +455,20 @@ const GENERIC_BASES: Readonly<Record<string, string>> = {
   '황금 호신부': 'Golden Charm',
   '숙련된 이중시위 활': 'Gemini Bow',
   '이중시위 활': 'Dualstring Bow',
+  // Official 1.0 Kakao client caster/weapon base spellings (used when pasting Bloodmarked weapons).
+  '조율된 마법봉': 'Attuned Wand',
+  '휘발성 마법봉': 'Volatile Wand',
+  '흡수 마법봉': 'Siphoning Wand',
+  '뼈 마법봉': 'Bone Wand',
+  '결투 마법봉': 'Duelling Wand',
+  '재의 지팡이': 'Ashen Staff',
+  '전압 지팡이': 'Voltaic Staff',
+  '화염식물 지팡이': 'Pyrophyte Staff',
+  '혹한의 지팡이': 'Gelid Staff',
+  '수확 지팡이': 'Reaping Staff',
+  '고딕 육척봉': 'Gothic Quarterstaff',
+  '갈라진 탑 방패': 'Splintered Tower Shield',
+  '사슴뿔 집중구': 'Antler Focus',
 };
 
 const ENGLISH_BASE_FIXES: Readonly<Record<string, string>> = {

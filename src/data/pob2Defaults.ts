@@ -351,7 +351,16 @@ export function createAppStartupPob2State(): Pob2BuildState {
 export function createFreshAppStartupPob2State(): Pob2BuildState {
   const legacy = createAppStartupPob2State();
   const gear = structuredClone(legacy.gear);
-  gear.amulet.modLines = [...gear.amulet.modLines, '지능 +80', '민첩 +80'];
+  // PoB2 0.28.1 (1.0.1) moved campaign Spirit bonuses to detached quest-reward passive nodes,
+  // so give the fresh 1.0 starter enough Spirit on gear to reserve Grim Feast (30) + Archmage (100).
+  gear.body_armour.modLines = gear.body_armour.modLines.map((line) =>
+    line === '정신력 +48' ? '정신력 +68' : line,
+  );
+  gear.amulet.modLines = [
+    ...gear.amulet.modLines.map((line) => (line === '정신력 +35' ? '정신력 +68' : line)),
+    '지능 +80',
+    '민첩 +80',
+  ];
   const skills = legacy.skills
     .filter((setup) => setup.activeSkillId !== 'WindDancerPlayer')
     .map((setup) => ({

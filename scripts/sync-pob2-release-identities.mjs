@@ -22,7 +22,7 @@ local ids = {}
 for item, gem in pairs(dofile(arg[0])) do
   local effect = assert(gem.grantedEffectId)
   assert(not ids[effect], "ambiguous primary effect " .. effect)
-  ids[effect] = item
+  ids[effect] = gem.gameId or item
 end
 print(require("dkjson").encode(ids))
 os.exit()`, path.resolve(values.generated, 'src/Data/Gems.lua'));

@@ -20,7 +20,7 @@ function recommendations(gems, runtime) {
     const found = (gem.recommended_supports ?? []).map(id => supportByItem.get(id)).filter(Boolean);
     if (found.length) result[item] = [...new Set(found)];
   }
-  assert.equal(Object.keys(result).length, 569);
+  assert.equal(Object.keys(result).length, 585);
   return result;
 }
 
@@ -32,13 +32,21 @@ function uniqueNames(rows) {
   return unique;
 }
 
-function exchangeItems(bases, dictionary) {
+function exchangeItems(bases, dictionary, skillGems, guideGemNames) {
   const ids = uniqueNames(Object.entries(bases).map(([id, base]) => [base.name, id]));
   const labels = uniqueNames(dictionary.items.map(item => [item.nameEn, item.nameKo]));
   const result = {};
   for (const [nameEn, nameKo] of labels) {
     const id = ids.get(nameEn);
     if (id && nameKo) result[id] = { nameEn, nameKo };
+  }
+  // Live Trade2 /data/static removed LineageSupportGems in 1.0.1; keep released lineage
+  // support gems mapped via ExileData skill_gems + Kakao Trade2 guideGemNames.
+  for (const [id, gem] of Object.entries(skillGems ?? {})) {
+    if (result[id] || !gem?.is_lineage || gem.base_item?.release_state !== 'released') continue;
+    const nameEn = gem.base_item?.display_name;
+    const nameKo = nameEn ? guideGemNames?.[nameEn] : null;
+    if (bases[id] && nameEn && nameKo) result[id] = { nameEn, nameKo };
   }
   return result;
 }
@@ -101,7 +109,7 @@ function coinOptions(mods, lua, trade, cleanText) {
       ? stats.map(s => s.textKo).join(' / ') : null;
     result.push({ id, side, level: mod.required_level, text, ko });
   }
-  assert.equal(new Set(result.map(row => row.id)).size, 319);
+  assert.equal(new Set(result.map(row => row.id)).size, 329);
   return result;
 }
 
@@ -110,9 +118,11 @@ export function launchSupplements(source, bases, mods, coinLua, readJson, cleanT
   const runtime = readJson('public/data/pob2/1_0/poe2-gems.json');
   const trade = readJson('public/data/poe2-kakao-stats-ko-current.json');
   const dictionary = readJson('public/data/poe2-kakao-static-ko.json');
+  const guideGemNames = readJson('src/data/guideGemNames.json');
+  const skillGems = data('skill_gems');
   return {
-    'src/data/guideSupports10.json': recommendations(data('skill_gems'), runtime),
-    'src/data/exchangeItems10.json': exchangeItems(bases, dictionary),
+    'src/data/guideSupports10.json': recommendations(skillGems, runtime),
+    'src/data/exchangeItems10.json': exchangeItems(bases, dictionary, skillGems, guideGemNames),
     'src/data/launchReferences.json': {
       gameVersion: source.pin.gameVersion,
       coins: coinOptions(mods, coinLua, trade, cleanText),

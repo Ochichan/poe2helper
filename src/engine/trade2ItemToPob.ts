@@ -1,3 +1,9 @@
+import {
+  defaultGrantedSkillLevelForItemLevel,
+  findBloodforgedTriggerByModLine,
+  findBloodforgedTriggerBySkillName,
+  isGrantsSkillLine,
+} from '../data/bloodforgedSkills';
 import type { Trade2ApiListingEntry, Trade2ApiModEntry } from '../services/trade2Client';
 import { tradeStatTemplateMatches, type TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import type { MarketRatesPayload } from '../types/poe2';
@@ -627,6 +633,13 @@ export function toPob2EnglishItemText(
 
   const implicit: string[] = [];
   const explicit: string[] = [];
+  const grantedSkillNames = new Set<string>();
+  const recordGrant = (line: string) => {
+    const m = line.match(/^grants\s+skill\s*:\s*(?:level\s+\d+\s+)?(.+)$/i);
+    if (!m) return;
+    const matched = findBloodforgedTriggerBySkillName(m[1]);
+    grantedSkillNames.add((matched?.grantedSkillNameEn ?? m[1]).trim().toLowerCase());
+  };
   for (const mod of parsed.mods) {
     if (/^(?:Implicits|고정\s*속성)\s*:\s*\d+$/i.test(mod.text.trim())) continue;
     let enText = mod.text;
@@ -640,8 +653,22 @@ export function toPob2EnglishItemText(
       }
     }
     const suffix = mod.kind === 'fractured' ? ' (fractured)' : mod.kind === 'rune' ? ' (rune)' : '';
-    if (mod.kind === 'implicit') implicit.push(enText);
-    else explicit.push(`${enText}${suffix}`);
+    if (mod.kind === 'implicit' || (isGrantsSkillLine(enText) && mod.kind !== 'fractured')) {
+      implicit.push(enText);
+      recordGrant(enText);
+    } else {
+      explicit.push(`${enText}${suffix}`);
+    }
+  }
+  const defaultSkillLevel = defaultGrantedSkillLevelForItemLevel(parsed.itemLevel);
+  for (const line of explicit) {
+    const trig = findBloodforgedTriggerByModLine(line);
+    if (!trig) continue;
+    const key = trig.grantedSkillNameEn.toLowerCase();
+    if (!grantedSkillNames.has(key)) {
+      grantedSkillNames.add(key);
+      implicit.push(`Grants Skill: Level ${defaultSkillLevel} ${trig.grantedSkillNameEn}`);
+    }
   }
 
   const out: string[] = [];

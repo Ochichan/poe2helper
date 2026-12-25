@@ -214,11 +214,26 @@ export interface PobItemLine {
   tier?: number | null;
   tierCount?: number | null;
   tags?: string[];
+  fractured?: boolean;
+  custom?: boolean;
+}
+
+export interface PobGrantedSkillInfo {
+  skillId: string;
+  name: string;
+  level: number;
+  noSupports: boolean;
 }
 
 export interface PobCraftedAffix {
   modId: string;
   roll: number;
+}
+
+export interface PobBloodmarkedPick {
+  modId: string;
+  roll?: number;
+  skillLevel?: number;
 }
 
 export interface PobParsedItem {
@@ -242,6 +257,7 @@ export interface PobParsedItem {
   explicitLines: PobItemLine[];
   runeLines?: PobItemLine[];
   enchantLines?: PobItemLine[];
+  grantedSkills?: PobGrantedSkillInfo[];
   unsupportedCount: number;
   validSlots: string[];
 }
@@ -335,6 +351,17 @@ export interface PobAffixFamily {
   tiers: PobAffixTier[];
 }
 
+export interface PobBloodmarkedMod {
+  modId: string;
+  affix: string;
+  level: number;
+  lines: string[];
+  weight: number;
+  tags?: string[];
+  grantedSkillName?: string | null;
+  grantedSkillId?: string | null;
+}
+
 export interface PobItemAffixes {
   baseId: string | null;
   baseName: string;
@@ -344,6 +371,7 @@ export interface PobItemAffixes {
   maxSuffixes: number;
   prefixes: PobAffixFamily[];
   suffixes: PobAffixFamily[];
+  bloodmarked?: PobBloodmarkedMod[];
 }
 
 export interface PobSlotInfo {

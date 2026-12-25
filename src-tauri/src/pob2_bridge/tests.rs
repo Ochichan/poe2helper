@@ -1499,3 +1499,216 @@ Adds 10 to 20 Fire Damage to Attacks</Item>
         "disabling group 2 in FullDPS must reduce FullDPS: {full_after} < {full}"
     );
 }
+
+#[test]
+fn bloodmarked_weapon_skill_crafting_and_damage_scaling() {
+    let (engine, _guard) = shared_engine_guard();
+    let base_xml = r#"<PathOfBuilding2>
+	<Build level="90" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+	<Tree activeSpec="1">
+		<Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="54447"/>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1"/>
+	</Skills>
+	<Items activeItemSet="1">
+		<ItemSet id="1" title="Default"/>
+	</Items>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default"/>
+	</Config>
+</PathOfBuilding2>"#;
+    ok_result(internal(engine, "loadBuild", json!({ "xml": base_xml })).expect("loadBuild"));
+
+    // 1. Verify itemAffixes exposes Bloodmarked Elemental Discharge for Attuned Wand
+    //    and Dec 24 (1.0.1) Bloodvial of Eldra suffixes for Tower Shield.
+    let wand_affixes = ok_result(
+        internal(
+            engine,
+            "itemAffixes",
+            json!({ "baseName": "Attuned Wand", "itemLevel": 82 }),
+        )
+        .expect("itemAffixes wand"),
+    );
+    let wand_bm = wand_affixes["bloodmarked"]
+        .as_array()
+        .expect("bloodmarked array on wand");
+    let ed_mod = wand_bm
+        .iter()
+        .find(|m| m["modId"] == json!("ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1"))
+        .expect("Elemental Discharge Bloodmarked mod on Attuned Wand");
+    assert_eq!(ed_mod["grantedSkillName"], json!("Elemental Discharge"));
+    assert_eq!(
+        ed_mod["grantedSkillId"],
+        json!("TriggeredElementalDischargeOnConsumeIgnitePlayer")
+    );
+
+    let shield_affixes = ok_result(
+        internal(
+            engine,
+            "itemAffixes",
+            json!({ "baseName": "Splintered Tower Shield", "itemLevel": 82 }),
+        )
+        .expect("itemAffixes shield"),
+    );
+    let shield_bm = shield_affixes["bloodmarked"]
+        .as_array()
+        .expect("bloodmarked array on shield");
+    for expected_id in [
+        "ConquerorsShieldFociAdditionalTotem1",
+        "ConquerorsShieldFociCooldownRecovery1",
+        "ConquerorsShieldFociReducedCritDamageTaken1",
+        "ConquerorsShieldMaxBlock1",
+    ] {
+        assert!(
+            shield_bm.iter().any(|m| m["modId"] == json!(expected_id)),
+            "missing Dec 24 1.0.1 Eldra shield suffix {expected_id}"
+        );
+    }
+
+    // 2. Craft a Bloodmarked Elemental Discharge Lv19 Attuned Wand and equip it in Weapon 1.
+    let crafted_base = ok_result(
+        internal(
+            engine,
+            "craftItem",
+            json!({
+                "baseName": "Attuned Wand",
+                "rarity": "RARE",
+                "name": "Discharge Proof",
+                "itemLevel": 82,
+                "bloodmarked": [{
+                    "modId": "ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1",
+                    "skillLevel": 19
+                }]
+            }),
+        )
+        .expect("craftItem base"),
+    );
+    let raw_base = crafted_base["raw"].as_str().expect("raw base wand");
+    assert!(
+        raw_base.contains("Grants Skill: Level 19 Elemental Discharge"),
+        "missing implicit granted skill line:\n{raw_base}"
+    );
+    let granted = crafted_base["parsed"]["grantedSkills"]
+        .as_array()
+        .expect("grantedSkills array");
+    assert!(
+        granted.iter().any(|g| {
+            g["skillId"] == json!("TriggeredElementalDischargeOnConsumeIgnitePlayer")
+                && g["level"] == json!(19)
+        }),
+        "PoB2 did not parse Elemental Discharge grantedSkills: {granted:?}"
+    );
+
+    // 3. Equip base wand, upgrade with +3 to Level of all Spell Skills, and link support gems via Item source.
+    let build_with_wand = |raw: &str, with_supports: bool| -> String {
+        let supports = if with_supports {
+            r#"
+				<Gem nameSpec="Elemental Focus" skillId="SupportElementalFocusPlayer" gemId="Metadata/Items/Gems/SupportGemElementalFocus" level="20" quality="0" enabled="true" count="1"/>
+				<Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" gemId="Metadata/Items/Gems/SupportGemConcentratedArea" level="20" quality="0" enabled="true" count="1"/>"#
+        } else {
+            ""
+        };
+        format!(
+            r#"<PathOfBuilding2>
+	<Build level="90" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+	<Tree activeSpec="1">
+		<Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="54447"/>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Elemental Discharge" source="Item:1:Discharge Proof, Attuned Wand" slot="Weapon 1" set1="true" set2="true" set3="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
+				<Gem nameSpec="Elemental Discharge" skillId="TriggeredElementalDischargeOnConsumeIgnitePlayer" level="19" quality="0" enabled="true" count="1"/>{supports}
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="1">
+		<Item id="1">{raw}</Item>
+		<ItemSet id="1" title="Default">
+			<Slot name="Weapon 1" itemId="1"/>
+		</ItemSet>
+	</Items>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default"/>
+	</Config>
+</PathOfBuilding2>"#
+        )
+    };
+
+    ok_result(
+        internal(
+            engine,
+            "loadBuild",
+            json!({ "xml": build_with_wand(raw_base, false) }),
+        )
+        .expect("loadBuild base wand"),
+    );
+    let out_ed_base = ok_result(internal(engine, "outputs", json!({})).expect("outputs ED base"));
+    assert_eq!(
+        out_ed_base["mainSkill"]["skillId"],
+        json!("TriggeredElementalDischargeOnConsumeIgnitePlayer")
+    );
+    let avg_base = out_ed_base["player"]["AverageDamage"]
+        .as_f64()
+        .expect("AverageDamage base");
+    assert!(
+        (avg_base - 801.9).abs() < 1.0,
+        "expected Lv19 Elemental Discharge base avg ~801.9, got {avg_base}"
+    );
+
+    let crafted_plus3 = ok_result(
+        internal(
+            engine,
+            "craftItem",
+            json!({
+                "baseName": "Attuned Wand",
+                "rarity": "RARE",
+                "name": "Discharge Proof",
+                "itemLevel": 82,
+                "bloodmarked": [{
+                    "modId": "ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1",
+                    "skillLevel": 19
+                }],
+                "customLines": ["+3 to Level of all Spell Skills"]
+            }),
+        )
+        .expect("craftItem +3"),
+    );
+    let raw_plus3 = crafted_plus3["raw"].as_str().expect("raw +3 wand");
+    ok_result(
+        internal(
+            engine,
+            "loadBuild",
+            json!({ "xml": build_with_wand(raw_plus3, false) }),
+        )
+        .expect("loadBuild +3 wand"),
+    );
+    let out_ed_plus3 = ok_result(internal(engine, "outputs", json!({})).expect("outputs ED +3"));
+    let avg_plus3 = out_ed_plus3["player"]["AverageDamage"]
+        .as_f64()
+        .expect("AverageDamage +3");
+    assert!(
+        (avg_plus3 - 1247.95).abs() < 1.0,
+        "expected +3 Spell Skills Elemental Discharge avg ~1247.95, got {avg_plus3}"
+    );
+
+    ok_result(
+        internal(
+            engine,
+            "loadBuild",
+            json!({ "xml": build_with_wand(raw_plus3, true) }),
+        )
+        .expect("loadBuild supported wand"),
+    );
+    let out_ed_supported =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs ED supported"));
+    let avg_supported = out_ed_supported["player"]["AverageDamage"]
+        .as_f64()
+        .expect("AverageDamage supported");
+    assert!(
+        (avg_supported - 2028.125).abs() < 1.0,
+        "expected supported Elemental Discharge avg ~2028.125, got {avg_supported}"
+    );
+    assert!(avg_plus3 > avg_base * 1.5);
+    assert!(avg_supported > avg_plus3 * 1.6);
+}

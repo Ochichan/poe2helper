@@ -106,8 +106,9 @@ try {
   }
 } finally { web.close(); }
 assert.equal(evidence.noNode.extraFirePct, null);
-assert.equal(evidence.original.extraFirePct, 88);
-assert.equal(evidence.moreMana.extraFirePct, 168);
+// PoE2 1.0.1 changed Infernalist small node 24135 from 8% to 3% increased maximum Mana (1051 / 2081 max mana).
+assert.equal(evidence.original.extraFirePct, 80);
+assert.equal(evidence.moreMana.extraFirePct, 160);
 assert.equal(evidence.lowMana.extraFirePct, 4);
 assert.equal(evidence.grantOff.extraFirePct, null);
 assert.equal(evidence.selectedComet.skill, 'CometPlayer');

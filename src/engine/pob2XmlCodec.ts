@@ -2,6 +2,12 @@ import { primaryEffectForGuideItem } from './guideGemIdentity';
 import releaseGemIds from '../data/pob2CodecGemIds10.json';
 import releaseCodecClasses from '../data/pob2CodecClasses10.json';
 import { activeGearSet, emptyThirdWeaponSet } from './activeGear';
+import {
+  BLOODFORGED_DIRECT_GRANT_SKILLS,
+  BLOODFORGED_TRIGGER_SKILLS,
+  findBloodforgedDirectBySkillName,
+  findBloodforgedTriggerBySkillName,
+} from '../data/bloodforgedSkills';
 import codecClassData from '../data/pob2CodecClasses.json';
 import { createInitialPob2State } from '../data/pob2Defaults';
 import officialGemIds from '../data/officialGemIds.json';
@@ -649,11 +655,41 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   const gemsById = new Map<string, string>();
   for (const g of bundle?.gems.activeSkills ?? []) gemsById.set(g.id, g.name);
   for (const g of bundle?.gems.supportGems ?? []) gemsById.set(g.id, g.name);
+  for (const t of BLOODFORGED_TRIGGER_SKILLS) {
+    gemsById.set(t.skillId, t.grantedSkillNameEn);
+    if (t.altSkillId) gemsById.set(t.altSkillId, t.grantedSkillNameEn);
+  }
+  for (const d of BLOODFORGED_DIRECT_GRANT_SKILLS) {
+    if (!gemsById.has(d.skillId)) gemsById.set(d.skillId, d.grantedSkillNameEn);
+  }
   const catalogueJewels = new Map((bundle?.socketables.jewels ?? []).map((j) => [j.id, j]));
 
   const itemTexts: string[] = [];
+  const itemPobNames: string[] = [];
+  const pobFullNameFromItemText = (raw: string): string => {
+    const parsed = parsePobItemText(raw);
+    const single = parsed.rarity === 'NORMAL' || parsed.rarity === 'MAGIC';
+    if (single || !parsed.name || parsed.name === parsed.baseType) return parsed.baseType || parsed.name;
+    return `${parsed.name}, ${parsed.baseType}`;
+  };
+  const itemGrantsSkillId = (raw: string, skillId: string): boolean => {
+    const parsed = parsePobItemText(raw);
+    const wantedName = gemsById.get(skillId)?.toLowerCase();
+    for (const line of [...parsed.implicitLines, ...parsed.explicitLines]) {
+      const m = line.match(/^grants\s+skill\s*:\s*(?:level\s+\d+\s+)?(.+)$/i);
+      if (!m) continue;
+      const grantName = m[1].trim();
+      const trig = findBloodforgedTriggerBySkillName(grantName);
+      if (trig && (trig.skillId === skillId || trig.altSkillId === skillId)) return true;
+      const direct = findBloodforgedDirectBySkillName(grantName);
+      if (direct && direct.skillId === skillId) return true;
+      if (wantedName && grantName.toLowerCase() === wantedName) return true;
+    }
+    return false;
+  };
   const addItem = (text: string): number => {
     itemTexts.push(text);
+    itemPobNames.push(pobFullNameFromItemText(text));
     return itemTexts.length;
   };
 
@@ -833,8 +869,22 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   w.open('SkillSet', { id: 1 });
   for (const setup of groups) {
     const granted = 'source' in setup ? setup as PobGrantedSkill : undefined;
-    const slotItem = granted?.sourceSlot && slotRefs.find(ref => ref.name === granted.sourceSlot);
-    const source = slotItem ? granted?.source.replace(/^Item:\d+:/, `Item:${slotItem.itemId}:`) : granted?.source;
+    const targetSlot = granted ? granted.sourceSlot : setup.grantedBySlot
+      ? (setup.grantedWeaponSet === 2 || setup.grantedWeaponSet === 3) && (setup.grantedBySlot === 'weapon' || setup.grantedBySlot === 'offhand')
+        ? `${SLOT_TO_POB_NAME[setup.grantedBySlot]} ${setup.grantedWeaponSet === 3 ? 'Set 3' : 'Swap'}`
+        : SLOT_TO_POB_NAME[setup.grantedBySlot]
+      : undefined;
+    const slotItem = targetSlot ? slotRefs.find(ref => ref.name === targetSlot) : undefined;
+    const slotItemName = slotItem ? itemPobNames[slotItem.itemId - 1] : undefined;
+    const slotItemText = slotItem ? itemTexts[slotItem.itemId - 1] : undefined;
+    let source: string | undefined;
+    if (granted) {
+      source = slotItem && granted.source.startsWith('Item:')
+        ? (slotItemName ? `Item:${slotItem.itemId}:${slotItemName}` : granted.source.replace(/^Item:\d+:/, `Item:${slotItem.itemId}:`))
+        : granted.source;
+    } else if (slotItem && slotItemName && slotItemText && itemGrantsSkillId(slotItemText, setup.activeSkillId)) {
+      source = `Item:${slotItem.itemId}:${slotItemName}`;
+    }
     const disabled = new Set(setup.disabledSupportIndices ?? []);
     const rawCount = setup.dpsCount ?? setup.count;
     const count = rawCount && rawCount > 1 ? Math.min(100, Math.max(1, Math.round(rawCount))) : undefined;
@@ -860,11 +910,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
       set2: !setup.weaponSetExcluded && (setup.allowedWeaponSets?.includes(2) ?? (setup.weaponSet !== 1 && setup.weaponSet !== 3)),
       set3: defaultTreeVersion === '1_0' ? !setup.weaponSetExcluded && (setup.allowedWeaponSets?.includes(3) ?? (setup.weaponSet !== 1 && setup.weaponSet !== 2)) : undefined,
       source,
-      slot: granted ? granted.sourceSlot : setup.grantedBySlot
-        ? (setup.grantedWeaponSet === 2 || setup.grantedWeaponSet === 3) && (setup.grantedBySlot === 'weapon' || setup.grantedBySlot === 'offhand')
-          ? `${SLOT_TO_POB_NAME[setup.grantedBySlot]} ${setup.grantedWeaponSet === 3 ? 'Set 3' : 'Swap'}`
-          : SLOT_TO_POB_NAME[setup.grantedBySlot]
-        : undefined,
+      slot: targetSlot,
       wlLinkSockets: setup.linkSockets > setup.supportIds.filter(Boolean).length + 1 ? setup.linkSockets : undefined,
       mainActiveSkill: setup.mainActiveSkill ?? 1,
       mainActiveSkillCalcs: setup.mainActiveSkillCalcs ?? 1,

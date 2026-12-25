@@ -1,3 +1,8 @@
+import {
+  ensureGrantedSkillImplicitLines,
+  findBloodforgedTriggerByModLine,
+  isGrantsSkillLine,
+} from '../data/bloodforgedSkills';
 import { gearTextSignature, type SignedText } from './gearTextSignature';
 import { GEAR_SLOT_LABELS_KO, POE2_ITEM_BASES, createGearSlotFromPastedItem } from '../data/poe2ItemCatalog';
 import { itemCopyForParsing } from './itemCopyText';
@@ -322,6 +327,8 @@ export function parsePobItemText(rawText: string, options: ParseOptions = {}): P
     if (hasImplicitsHeader && implicitsLeft > 0) {
       implicitsLeft--;
       isImplicit = true;
+    } else if (!hasImplicitsHeader && isGrantsSkillLine(text) && split.origin !== 'fractured') {
+      isImplicit = true;
     }
     if (isRuneLine || tags.disabled) continue;
     text = applyRanges(text, tags.range ?? 0.5);
@@ -580,7 +587,30 @@ export function buildPobItemText(slot: EquippedGearSlot, options: BuildTextOptio
   if (slot.weaponCritPct) out.push(`Critical Hit Chance: ${slot.weaponCritPct}%`);
 
   let implicitCount = hints?.implicitCount ?? catalogueImplicitCount(slot.baseType, slot.modLines);
-  const modLines = pobModLines(slot.modLines, report);
+  const translated = pobModLines(slot.modLines, report);
+  const withGranted = ensureGrantedSkillImplicitLines(translated, slot.itemLevel);
+  const synthesizedCount = withGranted.length - translated.length;
+  implicitCount += synthesizedCount;
+
+  // Keep any `Grants Skill:` lines inside PoB2's Implicits block so ModParser.lua registers them cleanly,
+  // and mark bare Bloodmarked trigger lines as `{fractured}`.
+  const implicitBucket: string[] = [];
+  const explicitBucket: string[] = [];
+  withGranted.forEach((rawLine, idx) => {
+    const isInImplicitRange = idx < implicitCount;
+    const isGrant = isGrantsSkillLine(rawLine);
+    const isFractured = /^\{[^}]*fractured/i.test(rawLine) || /\(fractured\)\s*$/i.test(rawLine);
+    if (isInImplicitRange || (isGrant && !isFractured)) {
+      implicitBucket.push(rawLine);
+    } else {
+      const line = !isFractured && findBloodforgedTriggerByModLine(rawLine)
+        ? `{fractured}${rawLine}`
+        : rawLine;
+      explicitBucket.push(line);
+    }
+  });
+  implicitCount = implicitBucket.length;
+  const modLines = [...implicitBucket, ...explicitBucket];
   if (options.anointName) {
     const anoint = `{enchant}Allocates ${options.anointName}`;
     if (!modLines.some((l) => l.includes(`Allocates ${options.anointName}`))) {

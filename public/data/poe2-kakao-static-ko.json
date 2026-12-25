@@ -1,6 +1,6 @@
 {
   "source": "pathofexile.com + poe.kakaogames.com (/api/trade2/data/static)",
-  "count": 772,
+  "count": 658,
   "categories": [
     "Abyss",
     "Breach",
@@ -8,8 +8,8 @@
     "Delirium",
     "Essences",
     "Expedition",
+    "Forgemarks",
     "Fragments",
-    "LineageSupportGems",
     "Ritual",
     "Runes",
     "UncutGems",
@@ -451,6 +451,12 @@
       "nameEn": "Lesser Jeweller's Orb"
     },
     {
+      "id": "mark-of-silas",
+      "category": "Currency",
+      "nameKo": "실라스의 징표",
+      "nameEn": "Mark of Silas"
+    },
+    {
       "id": "mirror",
       "category": "Currency",
       "nameKo": "칼란드라의 거울",
@@ -709,6 +715,12 @@
       "nameEn": "Simulacrum Splinter"
     },
     {
+      "id": "bloodbound-essence",
+      "category": "Essences",
+      "nameKo": "혈속박 정수",
+      "nameEn": "Bloodbound Essence"
+    },
+    {
       "id": "essence-of-abrasion",
       "category": "Essences",
       "nameKo": "마모의 에센스",
@@ -857,6 +869,12 @@
       "category": "Essences",
       "nameKo": "정신의 에센스",
       "nameEn": "Essence of the Mind"
+    },
+    {
+      "id": "essence-of-the-sanguar",
+      "category": "Essences",
+      "nameKo": "혈귀의 정수",
+      "nameEn": "Essence of the Sanguar"
     },
     {
       "id": "greater-essence-of-abrasion",
@@ -1357,46 +1375,10 @@
       "nameEn": "Thaumaturgic Flux (Level 19)"
     },
     {
-      "id": "thaumaturgic-flux-2",
-      "category": "Expedition",
-      "nameKo": "마석학 유동체 (2레벨)",
-      "nameEn": "Thaumaturgic Flux (Level 2)"
-    },
-    {
       "id": "thaumaturgic-flux-20",
       "category": "Expedition",
       "nameKo": "마석학 유동체 (20레벨)",
       "nameEn": "Thaumaturgic Flux (Level 20)"
-    },
-    {
-      "id": "thaumaturgic-flux-3",
-      "category": "Expedition",
-      "nameKo": "마석학 유동체 (3레벨)",
-      "nameEn": "Thaumaturgic Flux (Level 3)"
-    },
-    {
-      "id": "thaumaturgic-flux-4",
-      "category": "Expedition",
-      "nameKo": "마석학 유동체 (4레벨)",
-      "nameEn": "Thaumaturgic Flux (Level 4)"
-    },
-    {
-      "id": "thaumaturgic-flux-5",
-      "category": "Expedition",
-      "nameKo": "마석학 유동체 (5레벨)",
-      "nameEn": "Thaumaturgic Flux (Level 5)"
-    },
-    {
-      "id": "thaumaturgic-flux-6",
-      "category": "Expedition",
-      "nameKo": "마석학 유동체 (6레벨)",
-      "nameEn": "Thaumaturgic Flux (Level 6)"
-    },
-    {
-      "id": "thaumaturgic-flux-7",
-      "category": "Expedition",
-      "nameKo": "마석학 유동체 (7레벨)",
-      "nameEn": "Thaumaturgic Flux (Level 7)"
     },
     {
       "id": "thaumaturgic-flux-8",
@@ -1427,6 +1409,114 @@
       "category": "Expedition",
       "nameKo": "보라나의 영웅담",
       "nameEn": "Vorana's Saga"
+    },
+    {
+      "id": "auric-gold",
+      "category": "Forgemarks",
+      "nameKo": "금빛 골드",
+      "nameEn": "Auric Gold"
+    },
+    {
+      "id": "bloodstone-of-sevira",
+      "category": "Forgemarks",
+      "nameKo": "세비라의 혈석",
+      "nameEn": "Bloodstone of Sevira"
+    },
+    {
+      "id": "bloodvial-of-eldra",
+      "category": "Forgemarks",
+      "nameKo": "엘드라의 피 약병",
+      "nameEn": "Bloodvial of Eldra"
+    },
+    {
+      "id": "bloodvial-of-komaki",
+      "category": "Forgemarks",
+      "nameKo": "코마키의 피 약병",
+      "nameEn": "Bloodvial of Komaki"
+    },
+    {
+      "id": "bloodvial-of-rithva",
+      "category": "Forgemarks",
+      "nameKo": "리트바의 피 약병",
+      "nameEn": "Bloodvial of Rithva"
+    },
+    {
+      "id": "bloodvial-of-sevira",
+      "category": "Forgemarks",
+      "nameKo": "세비라의 피 약병",
+      "nameEn": "Bloodvial of Sevira"
+    },
+    {
+      "id": "crimson-iron",
+      "category": "Forgemarks",
+      "nameKo": "진홍철",
+      "nameEn": "Crimson Iron"
+    },
+    {
+      "id": "eternal-gold",
+      "category": "Forgemarks",
+      "nameKo": "영원의 골드",
+      "nameEn": "Eternal Gold"
+    },
+    {
+      "id": "incurable-hide",
+      "category": "Forgemarks",
+      "nameKo": "보존 불가능한 가죽",
+      "nameEn": "Incurable Hide"
+    },
+    {
+      "id": "raw-bloodstone",
+      "category": "Forgemarks",
+      "nameKo": "미가공 혈석",
+      "nameEn": "Raw Bloodstone"
+    },
+    {
+      "id": "sanguar-oil",
+      "category": "Forgemarks",
+      "nameKo": "혈귀 성유",
+      "nameEn": "Sanguar Oil"
+    },
+    {
+      "id": "sanguar-resin",
+      "category": "Forgemarks",
+      "nameKo": "혈귀 수지",
+      "nameEn": "Sanguar Resin"
+    },
+    {
+      "id": "sanguar-thread",
+      "category": "Forgemarks",
+      "nameKo": "혈귀 실낱",
+      "nameEn": "Sanguar Thread"
+    },
+    {
+      "id": "sanguine-iron",
+      "category": "Forgemarks",
+      "nameKo": "핏빛철",
+      "nameEn": "Sanguine Iron"
+    },
+    {
+      "id": "scarlet-hide",
+      "category": "Forgemarks",
+      "nameKo": "다홍색 가죽",
+      "nameEn": "Scarlet Hide"
+    },
+    {
+      "id": "sovereign-iron",
+      "category": "Forgemarks",
+      "nameKo": "군왕철",
+      "nameEn": "Sovereign Iron"
+    },
+    {
+      "id": "undying-hide",
+      "category": "Forgemarks",
+      "nameKo": "죽지 않는 가죽",
+      "nameEn": "Undying Hide"
+    },
+    {
+      "id": "vermilion-gold",
+      "category": "Forgemarks",
+      "nameKo": "주홍빛 골드",
+      "nameEn": "Vermilion Gold"
     },
     {
       "id": "against-the-darkness",
@@ -1519,6 +1609,12 @@
       "nameEn": "Primary Calamity Fragment"
     },
     {
+      "id": "ravens-reflection",
+      "category": "Fragments",
+      "nameKo": "큰까마귀의 투영",
+      "nameEn": "Raven's Reflection"
+    },
+    {
       "id": "ritualistic-reliquary-key",
       "category": "Fragments",
       "nameKo": "의식의 성유물 보관실 열쇠",
@@ -1555,6 +1651,30 @@
       "nameEn": "Ultimatum Fragments"
     },
     {
+      "id": "seviras-first-signet",
+      "category": "Fragments",
+      "nameKo": "세비라의 첫 번째 인장",
+      "nameEn": "Sevira's First Signet"
+    },
+    {
+      "id": "seviras-second-signet",
+      "category": "Fragments",
+      "nameKo": "세비라의 두 번째 인장",
+      "nameEn": "Sevira's Second Signet"
+    },
+    {
+      "id": "seviras-third-signet",
+      "category": "Fragments",
+      "nameKo": "세비라의 세 번째 인장",
+      "nameEn": "Sevira's Third Signet"
+    },
+    {
+      "id": "shattered-triskelion",
+      "category": "Fragments",
+      "nameKo": "산산이 조각난 트리스켈리온",
+      "nameEn": "Shattered Triskelion"
+    },
+    {
       "id": "tangmazus-reliquary-key",
       "category": "Fragments",
       "nameKo": "탕마주의 성유물 보관실 열쇠",
@@ -1585,6 +1705,12 @@
       "nameEn": "The Trialmaster's Reliquary Key"
     },
     {
+      "id": "the-triskelion-reforged",
+      "category": "Fragments",
+      "nameKo": "재련된 트리스켈리온",
+      "nameEn": "The Triskelion Reforged"
+    },
+    {
       "id": "twilight-reliquary-key",
       "category": "Fragments",
       "nameKo": "황혼 성유물 보관실 열쇠",
@@ -1609,466 +1735,16 @@
       "nameEn": "Xesht's Reliquary Key"
     },
     {
-      "id": "ahns-citadel",
-      "category": "LineageSupportGems",
-      "nameKo": "안의 성채",
-      "nameEn": "Ahn's Citadel"
-    },
-    {
-      "id": "ailiths-chimes",
-      "category": "LineageSupportGems",
-      "nameKo": "아일리트의 종",
-      "nameEn": "Ailith's Chimes"
-    },
-    {
-      "id": "amanamus-tithe",
-      "category": "LineageSupportGems",
-      "nameKo": "아마나무의 십일조",
-      "nameEn": "Amanamu's Tithe"
-    },
-    {
-      "id": "arakaalis-lust",
-      "category": "LineageSupportGems",
-      "nameKo": "아라칼리의 욕망",
-      "nameEn": "Arakaali's Lust"
-    },
-    {
-      "id": "arbiters-ignition",
-      "category": "LineageSupportGems",
-      "nameKo": "중재자의 점화",
-      "nameEn": "Arbiter's Ignition"
-    },
-    {
-      "id": "arbiters-reach",
-      "category": "LineageSupportGems",
-      "nameKo": "중재자의 역량",
-      "nameEn": "Arbiter's Reach"
-    },
-    {
-      "id": "arjuns-medal",
-      "category": "LineageSupportGems",
-      "nameKo": "아르준의 메달",
-      "nameEn": "Arjun's Medal"
-    },
-    {
-      "id": "ataluis-bloodletting",
-      "category": "LineageSupportGems",
-      "nameKo": "아탈루이의 사혈",
-      "nameEn": "Atalui's Bloodletting"
-    },
-    {
-      "id": "atziris-allure",
-      "category": "LineageSupportGems",
-      "nameKo": "앗지리의 매혹",
-      "nameEn": "Atziri's Allure"
-    },
-    {
-      "id": "atziris-communion",
-      "category": "LineageSupportGems",
-      "nameKo": "앗지리의 성찬식",
-      "nameEn": "Atziri's Communion"
-    },
-    {
-      "id": "atziris-impatience",
-      "category": "LineageSupportGems",
-      "nameKo": "앗지리의 조바심",
-      "nameEn": "Atziri's Impatience"
-    },
-    {
-      "id": "bhatairs-vengeance",
-      "category": "LineageSupportGems",
-      "nameKo": "바타이르의 복수",
-      "nameEn": "Bhatair's Vengeance"
-    },
-    {
-      "id": "breachlords-amalgam",
-      "category": "LineageSupportGems",
-      "nameKo": "균열 군주의 융합체",
-      "nameEn": "Breachlord's Amalgam"
-    },
-    {
-      "id": "breachlords-rift",
-      "category": "LineageSupportGems",
-      "nameKo": "균열 군주의 틈새",
-      "nameEn": "Breachlord's Rift"
-    },
-    {
-      "id": "brutus-brain",
-      "category": "LineageSupportGems",
-      "nameKo": "브루투스의 두뇌",
-      "nameEn": "Brutus' Brain"
-    },
-    {
-      "id": "cathas-brilliance",
-      "category": "LineageSupportGems",
-      "nameKo": "캐사의 광채",
-      "nameEn": "Catha's Brilliance"
-    },
-    {
-      "id": "cirels-cultivation",
-      "category": "LineageSupportGems",
-      "nameKo": "키렐의 함양",
-      "nameEn": "Cirel's Cultivation"
-    },
-    {
-      "id": "daressos-passion",
-      "category": "LineageSupportGems",
-      "nameKo": "다레소의 열정",
-      "nameEn": "Daresso's Passion"
-    },
-    {
-      "id": "diallas-desire",
-      "category": "LineageSupportGems",
-      "nameKo": "디알라의 갈망",
-      "nameEn": "Dialla's Desire"
-    },
-    {
-      "id": "doedres-undoing",
-      "category": "LineageSupportGems",
-      "nameKo": "도이드리의 파멸",
-      "nameEn": "Doedre's Undoing"
-    },
-    {
-      "id": "dominus-grasp",
-      "category": "LineageSupportGems",
-      "nameKo": "도미누스의 장악",
-      "nameEn": "Dominus' Grasp"
-    },
-    {
-      "id": "einhars-beastrite",
-      "category": "LineageSupportGems",
-      "nameKo": "아인하르의 야수의식",
-      "nameEn": "Einhar's Beastrite"
-    },
-    {
-      "id": "eshs-prowess",
-      "category": "LineageSupportGems",
-      "nameKo": "에쉬의 기량",
-      "nameEn": "Esh's Prowess"
-    },
-    {
-      "id": "eshs-radiance",
-      "category": "LineageSupportGems",
-      "nameKo": "에쉬의 광휘",
-      "nameEn": "Esh's Radiance"
-    },
-    {
-      "id": "garukhans-resolve",
-      "category": "LineageSupportGems",
-      "nameKo": "가루칸의 투지",
-      "nameEn": "Garukhan's Resolve"
-    },
-    {
-      "id": "guatelitzis-ablation",
-      "category": "LineageSupportGems",
-      "nameKo": "과텔리치의 삭마",
-      "nameEn": "Guatelitzi's Ablation"
-    },
-    {
-      "id": "hayoxis-fulmination",
-      "category": "LineageSupportGems",
-      "nameKo": "하욕시의 뇌전",
-      "nameEn": "Hayoxi's Fulmination"
-    },
-    {
-      "id": "her-declaration",
-      "category": "LineageSupportGems",
-      "nameKo": "그녀의 선언",
-      "nameEn": "Her Declaration"
-    },
-    {
-      "id": "ixchels-torment",
-      "category": "LineageSupportGems",
-      "nameKo": "익스첼의 고통",
-      "nameEn": "Ixchel's Torment"
-    },
-    {
-      "id": "kalisas-crescendo",
-      "category": "LineageSupportGems",
-      "nameKo": "칼리사의 크레센도",
-      "nameEn": "Kalisa's Crescendo"
-    },
-    {
-      "id": "kaoms-madness",
-      "category": "LineageSupportGems",
-      "nameKo": "카옴의 광기",
-      "nameEn": "Kaom's Madness"
-    },
-    {
-      "id": "khatals-rejuvenation",
-      "category": "LineageSupportGems",
-      "nameKo": "카탈의 회춘",
-      "nameEn": "Khatal's Rejuvenation"
-    },
-    {
-      "id": "kulemaks-dominion",
-      "category": "LineageSupportGems",
-      "nameKo": "쿨레막의 지배",
-      "nameEn": "Kulemak's Dominion"
-    },
-    {
-      "id": "kurgals-leash",
-      "category": "LineageSupportGems",
-      "nameKo": "쿠르갈의 가죽끈",
-      "nameEn": "Kurgal's Leash"
-    },
-    {
-      "id": "medveds-felling",
-      "category": "LineageSupportGems",
-      "nameKo": "메드베드의 살상",
-      "nameEn": "Medved's Felling"
-    },
-    {
-      "id": "morganas-tempest",
-      "category": "LineageSupportGems",
-      "nameKo": "모르가나의 폭풍",
-      "nameEn": "Morgana's Tempest"
-    },
-    {
-      "id": "mórrigans-insight",
-      "category": "LineageSupportGems",
-      "nameKo": "모리건의 통찰",
-      "nameEn": "Mórrigan's Insight"
-    },
-    {
-      "id": "oisins-oath",
-      "category": "LineageSupportGems",
-      "nameKo": "오이신의 서약",
-      "nameEn": "Oisín's Oath"
-    },
-    {
-      "id": "olroths-conviction",
-      "category": "LineageSupportGems",
-      "nameKo": "올로스의 신념",
-      "nameEn": "Olroth's Conviction"
-    },
-    {
-      "id": "olroths-hubris",
-      "category": "LineageSupportGems",
-      "nameKo": "올로스의 오만",
-      "nameEn": "Olroth's Hubris"
-    },
-    {
-      "id": "paquates-pact",
-      "category": "LineageSupportGems",
-      "nameKo": "파콰테의 맹약",
-      "nameEn": "Paquate's Pact"
-    },
-    {
-      "id": "prototype-seventeen",
-      "category": "LineageSupportGems",
-      "nameKo": "프로토타입 17호",
-      "nameEn": "Prototype Seventeen"
-    },
-    {
-      "id": "rakiatas-flow",
-      "category": "LineageSupportGems",
-      "nameKo": "라키아타의 흐름",
-      "nameEn": "Rakiata's Flow"
-    },
-    {
-      "id": "rathas-assault",
-      "category": "LineageSupportGems",
-      "nameKo": "라타의 공격",
-      "nameEn": "Ratha's Assault"
-    },
-    {
-      "id": "rigwalds-ferocity",
-      "category": "LineageSupportGems",
-      "nameKo": "리그월드의 흉포함",
-      "nameEn": "Rigwald's Ferocity"
-    },
-    {
-      "id": "romiras-requital",
-      "category": "LineageSupportGems",
-      "nameKo": "로미라의 보답",
-      "nameEn": "Romira's Requital"
-    },
-    {
-      "id": "seraphs-heart",
-      "category": "LineageSupportGems",
-      "nameKo": "고위 천사의 심장",
-      "nameEn": "Seraph's Heart"
-    },
-    {
-      "id": "siones-temper",
-      "category": "LineageSupportGems",
-      "nameKo": "시온의 성미",
-      "nameEn": "Sione's Temper"
-    },
-    {
-      "id": "styrns-anthem",
-      "category": "LineageSupportGems",
-      "nameKo": "스티른의 찬가",
-      "nameEn": "Styrn's Anthem"
-    },
-    {
-      "id": "styrns-ferocity",
-      "category": "LineageSupportGems",
-      "nameKo": "스티른의 흉포함",
-      "nameEn": "Styrn's Ferocity"
-    },
-    {
-      "id": "styrns-mountain",
-      "category": "LineageSupportGems",
-      "nameKo": "스티른의 산",
-      "nameEn": "Styrn's Mountain"
-    },
-    {
-      "id": "tacatis-ire",
-      "category": "LineageSupportGems",
-      "nameKo": "타카티의 진노",
-      "nameEn": "Tacati's Ire"
-    },
-    {
-      "id": "tangmazus-thurible",
-      "category": "LineageSupportGems",
-      "nameKo": "탕마주의 향로",
-      "nameEn": "Tangmazu's Thurible"
-    },
-    {
-      "id": "tasalios-rhythm",
-      "category": "LineageSupportGems",
-      "nameKo": "타살리오의 리듬",
-      "nameEn": "Tasalio's Rhythm"
-    },
-    {
-      "id": "tawhoas-tending",
-      "category": "LineageSupportGems",
-      "nameKo": "타호아의 보살핌",
-      "nameEn": "Tawhoa's Tending"
-    },
-    {
-      "id": "tecrods-revenge",
-      "category": "LineageSupportGems",
-      "nameKo": "테크로드의 복수",
-      "nameEn": "Tecrod's Revenge"
-    },
-    {
-      "id": "tricksters-shard",
-      "category": "LineageSupportGems",
-      "nameKo": "협잡꾼의 파편",
-      "nameEn": "Trickster's Shard"
-    },
-    {
-      "id": "tuls-avalanche",
-      "category": "LineageSupportGems",
-      "nameKo": "툴의 산사태",
-      "nameEn": "Tul's Avalanche"
-    },
-    {
-      "id": "tuls-stillness",
-      "category": "LineageSupportGems",
-      "nameKo": "툴의 고요",
-      "nameEn": "Tul's Stillness"
-    },
-    {
-      "id": "uhtreds-augury",
-      "category": "LineageSupportGems",
-      "nameKo": "우트레드의 점술",
-      "nameEn": "Uhtred's Augury"
-    },
-    {
-      "id": "uhtreds-constellation",
-      "category": "LineageSupportGems",
-      "nameKo": "우트레드의 별자리",
-      "nameEn": "Uhtred's Constellation"
-    },
-    {
-      "id": "uhtreds-exodus",
-      "category": "LineageSupportGems",
-      "nameKo": "우트레드의 탈출",
-      "nameEn": "Uhtred's Exodus"
-    },
-    {
-      "id": "uhtreds-omen",
-      "category": "LineageSupportGems",
-      "nameKo": "우트레드의 징조",
-      "nameEn": "Uhtred's Omen"
-    },
-    {
-      "id": "uhtreds-rite",
-      "category": "LineageSupportGems",
-      "nameKo": "우트레드의 의례",
-      "nameEn": "Uhtred's Rite"
-    },
-    {
-      "id": "uruks-smelting",
-      "category": "LineageSupportGems",
-      "nameKo": "우루크의 제련",
-      "nameEn": "Uruk's Smelting"
-    },
-    {
-      "id": "uul-netols-embrace",
-      "category": "LineageSupportGems",
-      "nameKo": "울네톨의 포옹",
-      "nameEn": "Uul-Netol's Embrace"
-    },
-    {
-      "id": "varashtas-blessing",
-      "category": "LineageSupportGems",
-      "nameKo": "바라시타의 축복",
-      "nameEn": "Varashta's Blessing"
-    },
-    {
-      "id": "vilentas-propulsion",
-      "category": "LineageSupportGems",
-      "nameKo": "바일렌타의 추진",
-      "nameEn": "Vilenta's Propulsion"
-    },
-    {
-      "id": "voranas-siege",
-      "category": "LineageSupportGems",
-      "nameKo": "보라나의 공성",
-      "nameEn": "Vorana's Siege"
-    },
-    {
-      "id": "vruuns-aftermath",
-      "category": "LineageSupportGems",
-      "nameKo": "브룬의 여파",
-      "nameEn": "Vruun's Aftermath"
-    },
-    {
-      "id": "vruuns-inevitability",
-      "category": "LineageSupportGems",
-      "nameKo": "브룬의 필연",
-      "nameEn": "Vruun's Inevitability"
-    },
-    {
-      "id": "xibaquas-rending",
-      "category": "LineageSupportGems",
-      "nameKo": "지바콰의 분리",
-      "nameEn": "Xibaqua's Rending"
-    },
-    {
-      "id": "xophs-pyre",
-      "category": "LineageSupportGems",
-      "nameKo": "조프의 장작",
-      "nameEn": "Xoph's Pyre"
-    },
-    {
-      "id": "zarokhs-refrain",
-      "category": "LineageSupportGems",
-      "nameKo": "자로크의 절제",
-      "nameEn": "Zarokh's Refrain"
-    },
-    {
-      "id": "zarokhs-revolt",
-      "category": "LineageSupportGems",
-      "nameKo": "자로크의 봉기",
-      "nameEn": "Zarokh's Revolt"
-    },
-    {
-      "id": "zerphis-infamy",
-      "category": "LineageSupportGems",
-      "nameKo": "제르피의 악명",
-      "nameEn": "Zerphi's Infamy"
-    },
-    {
       "id": "an-audience-with-the-king",
       "category": "Ritual",
       "nameKo": "왕 알현",
       "nameEn": "An Audience with the King"
+    },
+    {
+      "id": "bat-idol",
+      "category": "Ritual",
+      "nameKo": "박쥐 우상",
+      "nameEn": "Bat Idol"
     },
     {
       "id": "bear-idol",
@@ -2099,6 +1775,12 @@
       "category": "Ritual",
       "nameKo": "여우 우상",
       "nameEn": "Fox Idol"
+    },
+    {
+      "id": "hawk-idol",
+      "category": "Ritual",
+      "nameKo": "매 우상",
+      "nameEn": "Hawk Idol"
     },
     {
       "id": "head-of-the-king",
@@ -2455,6 +2137,12 @@
       "nameEn": "Ox Idol"
     },
     {
+      "id": "panther-idol",
+      "category": "Ritual",
+      "nameKo": "흑표 우상",
+      "nameEn": "Panther Idol"
+    },
+    {
       "id": "petition-splinter",
       "category": "Ritual",
       "nameKo": "탄원 파편",
@@ -2497,6 +2185,12 @@
       "nameEn": "Stag Idol"
     },
     {
+      "id": "stoat-idol",
+      "category": "Ritual",
+      "nameKo": "담비 우상",
+      "nameEn": "Stoat Idol"
+    },
+    {
       "id": "wolf-idol",
       "category": "Ritual",
       "nameKo": "늑대 우상",
@@ -2519,6 +2213,12 @@
       "category": "Runes",
       "nameKo": "적대감의 고대 룬",
       "nameEn": "Ancient Rune of Animosity"
+    },
+    {
+      "id": "ancient-rune-of-blades",
+      "category": "Runes",
+      "nameKo": "칼날의 고대 룬",
+      "nameEn": "Ancient Rune of Blades"
     },
     {
       "id": "ancient-rune-of-control",
@@ -2549,6 +2249,18 @@
       "category": "Runes",
       "nameKo": "결투의 고대 룬",
       "nameEn": "Ancient Rune of Dueling"
+    },
+    {
+      "id": "ancient-rune-of-extraction",
+      "category": "Runes",
+      "nameKo": "추출의 고대 룬",
+      "nameEn": "Ancient Rune of Extraction"
+    },
+    {
+      "id": "ancient-rune-of-mechanism",
+      "category": "Runes",
+      "nameKo": "기계 장치의 고대 룬",
+      "nameEn": "Ancient Rune of Mechanism"
     },
     {
       "id": "ancient-rune-of-prowess",
@@ -2857,384 +2569,6 @@
       "nameEn": "Lady Hestra's Rune of Winter"
     },
     {
-      "id": "legacy-of-a-worthy-foe",
-      "category": "Runes",
-      "nameKo": "호적수의 유산",
-      "nameEn": "Legacy of A Worthy Foe"
-    },
-    {
-      "id": "legacy-of-adonias-ego",
-      "category": "Runes",
-      "nameKo": "아도니아의 자아의 유산",
-      "nameEn": "Legacy of Adonia's Ego"
-    },
-    {
-      "id": "legacy-of-alkem-eira",
-      "category": "Runes",
-      "nameKo": "알켐 에이라의 유산",
-      "nameEn": "Legacy of Alkem Eira"
-    },
-    {
-      "id": "legacy-of-amor-mandragora",
-      "category": "Runes",
-      "nameKo": "아모르 만드라고라의 유산",
-      "nameEn": "Legacy of Amor Mandragora"
-    },
-    {
-      "id": "legacy-of-ashrend",
-      "category": "Runes",
-      "nameKo": "부서진 잿더미의 유산",
-      "nameEn": "Legacy of Ashrend"
-    },
-    {
-      "id": "legacy-of-blackbraid",
-      "category": "Runes",
-      "nameKo": "검은끈의 유산",
-      "nameEn": "Legacy of Blackbraid"
-    },
-    {
-      "id": "legacy-of-brain-rattler",
-      "category": "Runes",
-      "nameKo": "요동치는 두뇌의 유산",
-      "nameEn": "Legacy of Brain Rattler"
-    },
-    {
-      "id": "legacy-of-bramblejack",
-      "category": "Runes",
-      "nameKo": "가시나무 갑옷의 유산",
-      "nameEn": "Legacy of Bramblejack"
-    },
-    {
-      "id": "legacy-of-briarpatch",
-      "category": "Runes",
-      "nameKo": "가시밭의 유산",
-      "nameEn": "Legacy of Briarpatch"
-    },
-    {
-      "id": "legacy-of-briskwrap",
-      "category": "Runes",
-      "nameKo": "활력의 겉옷의 유산",
-      "nameEn": "Legacy of Briskwrap"
-    },
-    {
-      "id": "legacy-of-bristleboar",
-      "category": "Runes",
-      "nameKo": "가시털멧돼지의 유산",
-      "nameEn": "Legacy of Bristleboar"
-    },
-    {
-      "id": "legacy-of-brynhands-mark",
-      "category": "Runes",
-      "nameKo": "브린핸드의 징표의 유산",
-      "nameEn": "Legacy of Brynhand's Mark"
-    },
-    {
-      "id": "legacy-of-bushwhack",
-      "category": "Runes",
-      "nameKo": "덤불 매복의 유산",
-      "nameEn": "Legacy of Bushwhack"
-    },
-    {
-      "id": "legacy-of-candlemaker",
-      "category": "Runes",
-      "nameKo": "양초 제작자의 유산",
-      "nameEn": "Legacy of Candlemaker"
-    },
-    {
-      "id": "legacy-of-chernobogs-pillar",
-      "category": "Runes",
-      "nameKo": "체르노보그의 기둥의 유산",
-      "nameEn": "Legacy of Chernobog's Pillar"
-    },
-    {
-      "id": "legacy-of-crown-of-thorns",
-      "category": "Runes",
-      "nameKo": "가시 왕관의 유산",
-      "nameEn": "Legacy of Crown of Thorns"
-    },
-    {
-      "id": "legacy-of-cursecarver",
-      "category": "Runes",
-      "nameKo": "저주난자의 유산",
-      "nameEn": "Legacy of Cursecarver"
-    },
-    {
-      "id": "legacy-of-deathblow",
-      "category": "Runes",
-      "nameKo": "죽음의 일격의 유산",
-      "nameEn": "Legacy of Deathblow"
-    },
-    {
-      "id": "legacy-of-deidbell",
-      "category": "Runes",
-      "nameKo": "죽음의 종의 유산",
-      "nameEn": "Legacy of Deidbell"
-    },
-    {
-      "id": "legacy-of-dionadair",
-      "category": "Runes",
-      "nameKo": "다이오나데어의 유산",
-      "nameEn": "Legacy of Dionadair"
-    },
-    {
-      "id": "legacy-of-duality",
-      "category": "Runes",
-      "nameKo": "이중성의 유산",
-      "nameEn": "Legacy of Duality"
-    },
-    {
-      "id": "legacy-of-dunkelhalt",
-      "category": "Runes",
-      "nameKo": "둥켈할트의 유산",
-      "nameEn": "Legacy of Dunkelhalt"
-    },
-    {
-      "id": "legacy-of-dusk-vigil",
-      "category": "Runes",
-      "nameKo": "황혼의 불침번의 유산",
-      "nameEn": "Legacy of Dusk Vigil"
-    },
-    {
-      "id": "legacy-of-edyrns-tusks",
-      "category": "Runes",
-      "nameKo": "에디른의 엄니의 유산",
-      "nameEn": "Legacy of Edyrn's Tusks"
-    },
-    {
-      "id": "legacy-of-elevore",
-      "category": "Runes",
-      "nameKo": "원소포식의 유산",
-      "nameEn": "Legacy of Elevore"
-    },
-    {
-      "id": "legacy-of-erians-cobble",
-      "category": "Runes",
-      "nameKo": "에리안의 수선의 유산",
-      "nameEn": "Legacy of Erian's Cobble"
-    },
-    {
-      "id": "legacy-of-ezomyte-peak",
-      "category": "Runes",
-      "nameKo": "에조미어의 면갑의 유산",
-      "nameEn": "Legacy of Ezomyte Peak"
-    },
-    {
-      "id": "legacy-of-facebreaker",
-      "category": "Runes",
-      "nameKo": "페이스브레이커의 유산",
-      "nameEn": "Legacy of Facebreaker"
-    },
-    {
-      "id": "legacy-of-foxshade",
-      "category": "Runes",
-      "nameKo": "여우 그림자의 유산",
-      "nameEn": "Legacy of Foxshade"
-    },
-    {
-      "id": "legacy-of-greymake",
-      "category": "Runes",
-      "nameKo": "회색작품의 유산",
-      "nameEn": "Legacy of Greymake"
-    },
-    {
-      "id": "legacy-of-hoghunt",
-      "category": "Runes",
-      "nameKo": "돼지사냥의 유산",
-      "nameEn": "Legacy of Hoghunt"
-    },
-    {
-      "id": "legacy-of-horns-of-bynden",
-      "category": "Runes",
-      "nameKo": "빈덴의 뿔의 유산",
-      "nameEn": "Legacy of Horns of Bynden"
-    },
-    {
-      "id": "legacy-of-hrimnors-hymn",
-      "category": "Runes",
-      "nameKo": "흐림노르의 찬가의 유산",
-      "nameEn": "Legacy of Hrimnor's Hymn"
-    },
-    {
-      "id": "legacy-of-ironbound",
-      "category": "Runes",
-      "nameKo": "철결속의 유산",
-      "nameEn": "Legacy of Ironbound"
-    },
-    {
-      "id": "legacy-of-keeper-of-the-arc",
-      "category": "Runes",
-      "nameKo": "전호의 보관자의 유산",
-      "nameEn": "Legacy of Keeper of the Arc"
-    },
-    {
-      "id": "legacy-of-kingsguard",
-      "category": "Runes",
-      "nameKo": "왕의 보호구의 유산",
-      "nameEn": "Legacy of Kingsguard"
-    },
-    {
-      "id": "legacy-of-legionstride",
-      "category": "Runes",
-      "nameKo": "군단의 보조의 유산",
-      "nameEn": "Legacy of Legionstride"
-    },
-    {
-      "id": "legacy-of-lifesprig",
-      "category": "Runes",
-      "nameKo": "생명의 가지의 유산",
-      "nameEn": "Legacy of Lifesprig"
-    },
-    {
-      "id": "legacy-of-mjölner",
-      "category": "Runes",
-      "nameKo": "묠니르의 유산",
-      "nameEn": "Legacy of Mjölner"
-    },
-    {
-      "id": "legacy-of-northpaw",
-      "category": "Runes",
-      "nameKo": "북방발의 유산",
-      "nameEn": "Legacy of Northpaw"
-    },
-    {
-      "id": "legacy-of-oaksworn",
-      "category": "Runes",
-      "nameKo": "참나무맹세의 유산",
-      "nameEn": "Legacy of Oaksworn"
-    },
-    {
-      "id": "legacy-of-oberns-bastion",
-      "category": "Runes",
-      "nameKo": "오베른의 보루의 유산",
-      "nameEn": "Legacy of Obern's Bastion"
-    },
-    {
-      "id": "legacy-of-olrovasara",
-      "category": "Runes",
-      "nameKo": "올로바사라의 유산",
-      "nameEn": "Legacy of Olrovasara"
-    },
-    {
-      "id": "legacy-of-quill-rain",
-      "category": "Runes",
-      "nameKo": "화살 비의 유산",
-      "nameEn": "Legacy of Quill Rain"
-    },
-    {
-      "id": "legacy-of-rondel-de-ezo",
-      "category": "Runes",
-      "nameKo": "론델 데 에소의 유산",
-      "nameEn": "Legacy of Rondel de Ezo"
-    },
-    {
-      "id": "legacy-of-runeseekers-call",
-      "category": "Runes",
-      "nameKo": "룬 탐구자의 소명의 유산",
-      "nameEn": "Legacy of Runeseeker's Call"
-    },
-    {
-      "id": "legacy-of-serles-grit",
-      "category": "Runes",
-      "nameKo": "세를의 근성의 유산",
-      "nameEn": "Legacy of Serle's Grit"
-    },
-    {
-      "id": "legacy-of-spiteful-floret",
-      "category": "Runes",
-      "nameKo": "악의에 찬 소화의 유산",
-      "nameEn": "Legacy of Spiteful Floret"
-    },
-    {
-      "id": "legacy-of-starkonjas-head",
-      "category": "Runes",
-      "nameKo": "스타콘자의 머리의 유산",
-      "nameEn": "Legacy of Starkonja's Head"
-    },
-    {
-      "id": "legacy-of-svalinn",
-      "category": "Runes",
-      "nameKo": "스발린의 유산",
-      "nameEn": "Legacy of Svalinn"
-    },
-    {
-      "id": "legacy-of-the-blood-thorn",
-      "category": "Runes",
-      "nameKo": "피의 가시의 유산",
-      "nameEn": "Legacy of The Blood Thorn"
-    },
-    {
-      "id": "legacy-of-the-knight-errant",
-      "category": "Runes",
-      "nameKo": "무사 수행 기사의 유산",
-      "nameEn": "Legacy of The Knight-errant"
-    },
-    {
-      "id": "legacy-of-the-sentry",
-      "category": "Runes",
-      "nameKo": "보초의 유산",
-      "nameEn": "Legacy of The Sentry"
-    },
-    {
-      "id": "legacy-of-the-smiling-knight",
-      "category": "Runes",
-      "nameKo": "미소 짓는 기사의 유산",
-      "nameEn": "Legacy of The Smiling Knight"
-    },
-    {
-      "id": "legacy-of-the-unleashed",
-      "category": "Runes",
-      "nameKo": "해방된 자의 유산",
-      "nameEn": "Legacy of The Unleashed"
-    },
-    {
-      "id": "legacy-of-the-vile-knight",
-      "category": "Runes",
-      "nameKo": "끔찍한 기사의 유산",
-      "nameEn": "Legacy of The Vile Knight"
-    },
-    {
-      "id": "legacy-of-trampletoe",
-      "category": "Runes",
-      "nameKo": "짓발가락의 유산",
-      "nameEn": "Legacy of Trampletoe"
-    },
-    {
-      "id": "legacy-of-trenchtimbre",
-      "category": "Runes",
-      "nameKo": "참호목의 유산",
-      "nameEn": "Legacy of Trenchtimbre"
-    },
-    {
-      "id": "legacy-of-twisted-empyrean",
-      "category": "Runes",
-      "nameKo": "뒤틀린 천공인의 유산",
-      "nameEn": "Legacy of Twisted Empyrean"
-    },
-    {
-      "id": "legacy-of-tyrannys-grip",
-      "category": "Runes",
-      "nameKo": "폭정의 손아귀의 유산",
-      "nameEn": "Legacy of Tyranny's Grip"
-    },
-    {
-      "id": "legacy-of-wanderlust",
-      "category": "Runes",
-      "nameKo": "방랑벽의 유산",
-      "nameEn": "Legacy of Wanderlust"
-    },
-    {
-      "id": "legacy-of-wings-of-caelyn",
-      "category": "Runes",
-      "nameKo": "카일린의 날개의 유산",
-      "nameEn": "Legacy of Wings of Caelyn"
-    },
-    {
-      "id": "legacy-of-wulfsbane",
-      "category": "Runes",
-      "nameKo": "늑대의 천적의 유산",
-      "nameEn": "Legacy of Wulfsbane"
-    },
-    {
       "id": "lesser-adept-rune",
       "category": "Runes",
       "nameKo": "하위 숙달 룬",
@@ -3465,8 +2799,8 @@
     {
       "id": "rune-of-acrobatics",
       "category": "Runes",
-      "nameKo": "곡예의 룬",
-      "nameEn": "Rune of Acrobatics"
+      "nameKo": "해방의 룬",
+      "nameEn": "Rune of Liberation"
     },
     {
       "id": "rune-of-confrontation",
@@ -4399,12 +3733,6 @@
       "nameEn": "Celestial Alloy"
     },
     {
-      "id": "corrupted-verisium",
-      "category": "Verisium",
-      "nameKo": "타락한 베리시움",
-      "nameEn": "Corrupted Verisium"
-    },
-    {
       "id": "cyclonic-alloy",
       "category": "Verisium",
       "nameKo": "회오리바람 합금",
@@ -4423,12 +3751,6 @@
       "nameEn": "Expansive Alloy"
     },
     {
-      "id": "founders-verisium",
-      "category": "Verisium",
-      "nameKo": "시조의 베리시움",
-      "nameEn": "Founders Verisium"
-    },
-    {
       "id": "liquid-verisium",
       "category": "Verisium",
       "nameKo": "액체 베리시움",
@@ -4439,12 +3761,6 @@
       "category": "Verisium",
       "nameKo": "메드베드의 원 문양",
       "nameEn": "Medved's Crest of the Circle"
-    },
-    {
-      "id": "mutated-verisium",
-      "category": "Verisium",
-      "nameKo": "변종 베리시움",
-      "nameEn": "Mutated Verisium"
     },
     {
       "id": "mystic-alloy",

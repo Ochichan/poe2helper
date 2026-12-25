@@ -40,16 +40,16 @@ describe('pinned campaign and gem data in the player guide', () => {
   it('resolves 1.0 hints by the guide item, isolating linked gems, ambiguous triggers and older versions', () => {
     const release: Pob2GemsData = JSON.parse(readFileSync('public/data/pob2/1_0/poe2-gems.json', 'utf8'));
     const supportIds = new Set(release.supportGems.map(gem => gem.id));
-    expect(Object.keys(releaseRecommendations)).toHaveLength(569);
+    expect(Object.keys(releaseRecommendations)).toHaveLength(585);
     expect(recommendedGuideSupports('WindBladeAttackPlayer', [], release)).toEqual([]);
     expect(Object.values(releaseRecommendations).flat()).not.toContain('SupportSurpriseAttackPlayer');
     expect(Object.values(releaseRecommendations).flat().every(id => supportIds.has(id))).toBe(true);
     const hints = recommendedGuideSupports('CyclonePlayer', [], release);
-    expect(hints).toHaveLength(13);
-    expect(hints.slice(0, 3)).toEqual(['포악함 I', '범위 확대 I', '기세']);
+    expect(hints).toHaveLength(15);
+    expect(hints.slice(0, 3)).toEqual(['포악함 I', '범위 확대 I', '칼날 분출']);
     expect(recommendedGuideSupports('CyclonePlayer', ['SupportBrutalityPlayer'], release)).toEqual(hints.slice(1));
     expect(recommendedGuideSupports('CyclonePlayer', [], gems)).toEqual([]);
-    expect(recommendedGuideSupports('BladeVortexPlayer', [], release)).toHaveLength(13);
+    expect(recommendedGuideSupports('BladeVortexPlayer', [], release)).toHaveLength(14);
     expect(recommendedGuideSupports('SparkPlayer', [], { ...release, guideGemIds: {} })).toEqual([]);
     expect(releaseRecommendations['Metadata/Items/Gem/SkillGemCyclone']).not.toContain('TriggeredBladePillarOnHitPlayer');
   });
@@ -58,7 +58,7 @@ describe('pinned campaign and gem data in the player guide', () => {
 describe('read-only launch references', () => {
   it('searches coin ranges and area objectives without adding craftable mods or unused bosses', () => {
     const catalog = craftCatalog(db, null);
-    expect(searchCraftCatalog(catalog, '', 'coin')).toHaveLength(319);
+    expect(searchCraftCatalog(catalog, '', 'coin')).toHaveLength(329);
     const coin = searchCraftCatalog(catalog, '일반 방어도 접두', 'coin')[0];
     expect(coin.nameEn).toContain('(10-16)% increased Global Armour');
     expect(db.mods.some(mod => mod.id === coin.id)).toBe(false);
@@ -76,8 +76,8 @@ describe('special crafting bases', () => {
   const special = db.specialMods!;
   it('keeps the upstream tag metadata on each distinct Grand Spectrum jewel variant', () => {
     const variants = db.uniques.filter(u => u.nameEn === 'Grand Spectrum');
-    expect(variants.find(u => u.baseName === 'Ruby')?.rawText).toContain('{tags:life}2% increased Maximum Life');
-    expect(variants.find(u => u.baseName === 'Sapphire')?.rawText).toContain('{tags:fire,cold,lightning}+6%');
+    expect(variants.find(u => u.baseName === 'Ruby')?.rawText).toContain('{tags:resource,life}2% increased Maximum Life');
+    expect(variants.find(u => u.baseName === 'Sapphire')?.rawText).toContain('{variant:2}{tags:cold_resistance,elemental_resistance,fire_resistance,lightning_resistance,elemental,fire,cold,lightning,resistance}+6%');
   });
 
   it('keeps source IDs unique and searches the verified modifier family', () => {

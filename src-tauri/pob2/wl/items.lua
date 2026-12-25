@@ -12,6 +12,55 @@ local MAX_CUSTOM_LINES = 50
 local MAX_CUSTOM_LINE_BYTES = 500
 local MAX_ROLLS = 200
 
+-- Conquerors Bloodmarked trigger suffixes require a companion implicit `Grants Skill: Level N <Name>`
+-- line in PoB2 so ModParser.lua creates the ExtraSkill group on the weapon/belt.
+local BLOODMARKED_TRIGGER_SKILL = {
+	ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1 = { skillName = "Elemental Discharge", skillId = "TriggeredElementalDischargeOnConsumeIgnitePlayer" },
+	ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1 = { skillName = "Accelerated Growth", skillId = "TriggeredAcceleratedGrowthOnDrenchPlayer" },
+	ConquerorsGrantsTriggerIceFragmentsOnHitVsFrozenEnemy1 = { skillName = "Ice Fragments", skillId = "IceFragmentsPlayer" },
+	ConquerorsGrantsSpendPowerChargeToTriggerMoonbeamOnHit1 = { skillName = "Moonbeam", skillId = "TriggeredMoonbeamFromPowerChargePlayer" },
+	ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlamLanding1 = { skillName = "Crater", skillId = "TriggeredCraterFromEnduranceChargePlayer" },
+	ConquerorsGrantsTriggerSkitteringStoneOnSlam1 = { skillName = "Skittering Stone", skillId = "TriggeredSkitteringStoneOnSlamPlayer" },
+	ConquerorsGrantsTriggerFleshChunksOnKill1 = { skillName = "Flesh Chunks", skillId = "TriggeredFleshChunksOnKillPlayer" },
+	ConquerorsGrantsTriggerImpalingBladeOnHeavyStun1 = { skillName = "Impaling Blade", skillId = "TriggeredImpalingBladeOnStunPlayer" },
+	ConquerorsGrantsTriggerToxicPustuleOnPoison1 = { skillName = "Poison Pustule", skillId = "TriggeredToxicPustuleOnPoisonPlayer" },
+	ConquerorsSwordVampiricSandDisks1 = { skillName = "Blood Pool", skillId = "TriggeredSandDiskBloodGroundPlayer" },
+	ConquerorsDaggerEngulfInDarknessChaosSkills1 = { skillName = "Grasp of Darkness", skillId = "EngulfedInDarknessFromHitWithChaosSkillsPlayer" },
+	ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1 = { skillName = "Blood Nova", skillId = "TriggeredBloodNovaFromLifeFlaskPlayer" },
+	ConquerorsGrantsTriggerBoneShrapnelOnPin1 = { skillName = "Bone Shrapnel", skillId = "TriggeredBoneShrapnelOnPinPlayer" },
+	ConquerorsGrantsSpendFrenzyChargeToTriggerBuriedBladeOnHit1 = { skillName = "Buried Blade", skillId = "TriggeredBuriedBladeFromFrenzyChargePlayer" },
+}
+
+local function defaultGrantedSkillLevel(itemLevel)
+	local ilvl = (type(itemLevel) == "number" and itemLevel == itemLevel and itemLevel > 0) and itemLevel or 82
+	if ilvl >= 90 then return 20
+	elseif ilvl >= 81 then return 19
+	elseif ilvl >= 78 then return 18
+	elseif ilvl >= 72 then return 17
+	elseif ilvl >= 66 then return 16
+	elseif ilvl >= 64 then return 15
+	elseif ilvl >= 58 then return 14
+	elseif ilvl >= 52 then return 13
+	elseif ilvl >= 46 then return 12
+	elseif ilvl >= 41 then return 11
+	elseif ilvl >= 36 then return 10
+	elseif ilvl >= 31 then return 9
+	elseif ilvl >= 26 then return 8
+	elseif ilvl >= 22 then return 7
+	elseif ilvl >= 18 then return 6
+	elseif ilvl >= 14 then return 5
+	elseif ilvl >= 10 then return 4
+	elseif ilvl >= 6 then return 3
+	elseif ilvl >= 3 then return 2
+	else return 1 end
+end
+
+local function isImplicitCustomLine(line)
+	return line:match("^%s*[Gg]rants%s+[Ss]kill%s*:") ~= nil
+		or line:match("^%s*{enchant}") ~= nil
+		or line:match("^%s*{implicit}") ~= nil
+end
+
 local function num(v)
 	if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
 		return nil
@@ -651,6 +700,18 @@ local function describe(item, raw)
 		end
 	end
 	out.unsupportedCount = unsupported
+	if item.grantedSkills and #item.grantedSkills > 0 then
+		out.grantedSkills = { }
+		for _, g in ipairs(item.grantedSkills) do
+			local skill = data.skills and data.skills[g.skillId]
+			t_insert(out.grantedSkills, {
+				skillId = g.skillId,
+				name = skill and skill.name or g.skillId,
+				level = num(g.level) or 1,
+				noSupports = g.noSupports and true or false,
+			})
+		end
+	end
 	local ok, slots = pcall(validSlotsFor, item, nil, nil)
 	out.validSlots = ok and slots or { }
 	return out, implicit, explicit, affixByLine
@@ -999,7 +1060,7 @@ function wl.methods.itemAffixes(args)
 	local itemLevel = num(args.itemLevel)
 	local probe, rarity = probeItem(base)
 	local families = baseFamilies(base)
-	local out = { baseName = base.name, baseId = base.id, type = base.type, rarity = rarity, prefixes = { }, suffixes = { } }
+	local out = { baseName = base.name, baseId = base.id, type = base.type, rarity = rarity, prefixes = { }, suffixes = { }, bloodmarked = { } }
 	out.maxPrefixes = probe.crafted and (probe.prefixes.limit or probe.affixLimit / 2) or 0
 	out.maxSuffixes = probe.crafted and (probe.suffixes.limit or probe.affixLimit / 2) or 0
 	for _, family in ipairs(families.Prefix) do
@@ -1009,6 +1070,32 @@ function wl.methods.itemAffixes(args)
 	for _, family in ipairs(families.Suffix) do
 		local entry = familyEntry(family, itemLevel)
 		if entry then t_insert(out.suffixes, entry) end
+	end
+	local bmTable = data and data.itemMods and data.itemMods.Bloodmarked
+	if bmTable then
+		for modId, mod in pairs(bmTable) do
+			local weight = probe:GetModSpawnWeight(mod)
+			if weight > 0 and (not itemLevel or (mod.level or 1) <= itemLevel) then
+				local trig = BLOODMARKED_TRIGGER_SKILL[modId]
+				local lines = copyList(mod)
+				t_insert(out.bloodmarked, {
+					modId = modId,
+					affix = mod.affix or "of Blood",
+					level = mod.level or 65,
+					lines = lines,
+					weight = weight,
+					tags = mod.modTags and #mod.modTags > 0 and copyList(mod.modTags) or nil,
+					grantedSkillName = trig and trig.skillName or nil,
+					grantedSkillId = trig and trig.skillId or nil,
+				})
+			end
+		end
+		t_sort(out.bloodmarked, function(a, b)
+			local at = a.grantedSkillName ~= nil
+			local bt = b.grantedSkillName ~= nil
+			if at ~= bt then return at end
+			return a.modId < b.modId
+		end)
 	end
 	return out
 end
@@ -1262,6 +1349,56 @@ function wl.methods.craftItem(args)
 	else
 		item:BuildAndParseRaw()
 	end
+	local needsRebuild = false
+	if args.bloodmarked ~= nil then
+		if type(args.bloodmarked) ~= "table" then
+			error("bloodmarked must be an array", 0)
+		end
+		local bmTable = data and data.itemMods and data.itemMods.Bloodmarked or { }
+		for i, entry in ipairs(args.bloodmarked) do
+			if type(entry) ~= "table" or type(entry.modId) ~= "string" then
+				error("bloodmarked " .. i .. " needs a modId", 0)
+			end
+			local mod = bmTable[entry.modId]
+			if not mod then
+				error("unknown bloodmarked modId '" .. entry.modId .. "'", 0)
+			end
+			if item:GetModSpawnWeight(mod) <= 0 then
+				error("bloodmarked modId '" .. entry.modId .. "' cannot spawn on " .. item.baseName, 0)
+			end
+			local roll = entry.roll == nil and (main.defaultItemAffixQuality or 0.5) or clampRoll(entry.roll, "roll for '" .. entry.modId .. "'")
+			for _, rawLine in ipairs(mod) do
+				local text = rawLine
+				if hasRange(rawLine) then
+					local ok, applied = pcall(itemLib.applyRange, rawLine, roll)
+					if ok and applied then text = applied end
+				end
+				t_insert(item.explicitModLines, { line = text, modTags = mod.modTags and copyList(mod.modTags) or { }, fractured = true, custom = true })
+			end
+			local trig = BLOODMARKED_TRIGGER_SKILL[entry.modId]
+			if trig then
+				local skillLevel = defaultGrantedSkillLevel(item.itemLevel)
+				if entry.skillLevel ~= nil then
+					local n = num(tonumber(entry.skillLevel))
+					if not n then error("skillLevel for '" .. entry.modId .. "' must be a number", 0) end
+					skillLevel = m_floor(m_max(1, m_min(20, n)))
+				end
+				local grantLine = "Grants Skill: Level " .. skillLevel .. " " .. trig.skillName
+				local alreadyPresent = false
+				local needle = trig.skillName:lower()
+				for _, imp in ipairs(item.implicitModLines) do
+					if imp.line and imp.line:lower():find(needle, 1, true) then
+						alreadyPresent = true
+						break
+					end
+				end
+				if not alreadyPresent then
+					t_insert(item.implicitModLines, { line = grantLine })
+				end
+			end
+			needsRebuild = true
+		end
+	end
 	if args.customLines ~= nil then
 		if type(args.customLines) ~= "table" then
 			error("customLines must be an array", 0)
@@ -1275,11 +1412,18 @@ function wl.methods.craftItem(args)
 					if #line > MAX_CUSTOM_LINE_BYTES then
 						error("customLine is too long (limit " .. MAX_CUSTOM_LINE_BYTES .. " bytes)", 0)
 					end
-					t_insert(item.explicitModLines, { line = line, custom = true })
+					if isImplicitCustomLine(line) then
+						t_insert(item.implicitModLines, { line = line, custom = true })
+					else
+						t_insert(item.explicitModLines, { line = line, custom = true })
+					end
 				end
 			end
-			item:BuildAndParseRaw()
+			needsRebuild = true
 		end
+	end
+	if needsRebuild then
+		item:BuildAndParseRaw()
 	end
 	local raw = item:BuildRaw()
 	local parsed = describeRaw(raw)

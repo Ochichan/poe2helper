@@ -35,7 +35,7 @@ export function officialGemId(id: string, released?: Readonly<Record<string, str
   const native = (releaseGemIds as Readonly<Record<string, string>>)[id];
   if (typeof native === 'string') {
     // GGG's published guide catalogue uses both spellings. Emit its exact ID.
-    for (const candidate of [native, native.replace('/Gems/', '/Gem/')]) {
+    for (const candidate of [native, native.replace('/Gems/', '/Gem/'), native.replace('/Gem/', '/Gems/')]) {
       if (OFFICIAL_LAUNCH_GEM_BY_ID.has(candidate)) return candidate;
     }
   }

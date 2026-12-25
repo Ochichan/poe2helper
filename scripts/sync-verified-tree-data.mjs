@@ -16,8 +16,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = path.join(ROOT, 'src', 'data');
 
 export const GGG_TREE_1_0 = {
-  commit: '73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18',
-  gameVersion: '1.0.0', nodeCount: 5422, recipeCount: 960,
+  commit: '1a72b08b75823aae3110523a81f164a99511e7e7',
+  gameVersion: '1.0.1', nodeCount: 5459, recipeCount: 963,
 };
 const BUNDLED_ANOINT_SOURCE = {
   commit: 'bd87e6512c92b868542eddfb1ba4ea8b6dc2da36',

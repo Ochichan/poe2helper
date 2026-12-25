@@ -26,7 +26,7 @@ export function resolveForgemarkMaterial(category: ItemCategory): ForgemarkMater
 
 function categorySpawnTag(category: ItemCategory): string | null {
   if (category === 'quarterstaff') return 'warstaff';
-  if (category === 'unknown' || category === 'quiver' || category === 'shield' || category === 'focus') return null;
+  if (category === 'unknown' || category === 'quiver') return null;
   return category;
 }
 

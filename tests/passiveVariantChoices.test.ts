@@ -31,8 +31,8 @@ function masterAtArmsState(patch: Partial<Pob2BuildState> = {}): Pob2BuildState 
 describe('official 1.0 passive variant selections', () => {
   it('exposes every official choice without silently selecting the first option', () => {
     const parents = Object.values(tree.nodes).filter((node) => node.choiceEffects?.length);
-    expect(parents).toHaveLength(15);
-    expect(parents.flatMap((node) => node.choiceEffects ?? [])).toHaveLength(47);
+    expect(parents).toHaveLength(14);
+    expect(parents.flatMap((node) => node.choiceEffects ?? [])).toHaveLength(45);
 
     const state = masterAtArmsState({ allocatedNodeIds: ['635'] });
     expect(passiveVariantSelectionContext(tree, state, '635')).toMatchObject({

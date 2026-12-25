@@ -31,7 +31,7 @@ function example(b = wand, ilvl = 82, full = false) {
 describe('equipment craft steps', () => {
   it.each(['Gothic Sword', 'Hexed Blade'])('unlocks 1.0 %s bases with pob2-level-model while still rejecting explicit unavailable bases', (name) => {
     const releaseBase = releaseDb.bases.find(base => base.nameEn === name)!;
-    expect(releaseBase).toMatchObject({ dataVersion: '1.0.0.3.3', probabilityModel: 'pob2-level-model', calculatorSupported: true });
+    expect(releaseBase).toMatchObject({ dataVersion: '1.0.1.2.2', probabilityModel: 'pob2-level-model', calculatorSupported: true });
     const pool = eligibleCraftMods(releaseDb, releaseBase.id, 82);
     expect(pool.length).toBeGreaterThan(100);
     expect(pool.every(mod => releaseBase.poolModIds?.includes(mod.id) && mod.level <= 82)).toBe(true);
@@ -68,7 +68,7 @@ describe('equipment craft steps', () => {
 
   it('uses the 1.0 pool for a previous base with unlocked pob2-level-model and calculator compatibility', () => {
     const releaseWand = releaseDb.bases.find(base => base.nameEn === 'Attuned Wand')!;
-    expect(releaseWand).toMatchObject({ dataVersion: '1.0.0.3.3', calculatorSupported: true, probabilityModel: 'pob2-level-model' });
+    expect(releaseWand).toMatchObject({ dataVersion: '1.0.1.2.2', calculatorSupported: true, probabilityModel: 'pob2-level-model' });
     expect(releaseWand.poolModIds).toContain('MoreSpellDamageOnWeapon1');
     expect(eligibleCraftMods(releaseDb, releaseWand.id, 82).map(mod => mod.id)).not.toContain('not-a-release-mod');
   });

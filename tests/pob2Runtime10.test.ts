@@ -52,11 +52,11 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
   it('keeps the full released catalogue while only enabling independently cross-checked calculations', () => {
     expect(bundle.tree.version).toBe('1_0');
     expect(bundle.gems.calculation).toMatchObject({
-      gameVersion: '1.0.0.1', coverage: 'verified_attack_base_multiplier_and_weapon_rate',
-      independentVerification: { source: 'GGPK export-pob', matchedRateSkills: 26 },
+      gameVersion: '1.0.1.2.2', coverage: 'verified_attack_base_multiplier_and_weapon_rate',
+      independentVerification: { source: 'PoB2 0.28.1 (cce19dded6)', matchedRateSkills: 26 },
     });
     expect(bundle.gems.activeSkills.length).toBe(913);
-    expect(bundle.gems.supportGems.length).toBe(832);
+    expect(bundle.gems.supportGems.length).toBe(729);
     expect(bundle.gems.activeSkills.find((skill) => skill.id === 'SparkPlayer')).toMatchObject({
       name: 'Spark', calculationAvailable: false,
     });
@@ -64,7 +64,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
       name: 'Brutality I', calculationAvailable: true, moreDmgPct: 0,
       verifiedEffects: { gainAllAsPhysicalPct: 25, elementalDamageFinalPct: -50 },
     });
-    expect(bundle.socketables.socketables).toHaveLength(318);
+    expect(bundle.socketables.socketables).toHaveLength(319);
     expect(bundle.socketables.socketables.every((item) => item.calculationAvailable === false)).toBe(true);
     expect(bundle.socketables.jewels.length).toBeGreaterThanOrEqual(9);
     const verified = bundle.gems.activeSkills.filter((skill) => skill.calculationAvailable !== false);
@@ -76,7 +76,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
       return [skill.id, skill.damageMultiplierByLevel?.['1'], skill.damageMultiplierByLevel?.['20'], skill.damageMultiplierByLevel?.['40']];
     }).sort()).toEqual([
       ['ChannelledBloodiedBladePlayer', 60, 187, 497],
-      ['CyclonePlayer', 18, 56, 149],
+      ['CyclonePlayer', 23, 72, 190],
       ['ChannelledSandScourPlayer', 60, 187, 497],
     ].sort());
     expect(Object.fromEntries(verified.filter((skill) => ['CyclonePlayer', 'ChannelledBloodiedBladePlayer', 'ChannelledSandScourPlayer'].includes(skill.id))
@@ -90,26 +90,26 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
   it('uses exact level data instead of the legacy geometric approximation', () => {
     const level1 = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, cyclone(1));
     const level40 = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, cyclone(40));
-    expect(level1.trace.offense?.rawBaseAvg).toBe(27); // 150 average weapon hit * 18%
-    expect(level40.trace.offense?.rawBaseAvg).toBe(223.5); // 150 * 149%
+    expect(level1.trace.offense?.rawBaseAvg).toBe(34.5); // 150 average weapon hit * 23% (1.0.1 +28% Cyclone buff)
+    expect(level40.trace.offense?.rawBaseAvg).toBe(285); // 150 * 190%
     expect(level40.report.effectiveGemLevel).toBe(40);
     expect(level1.report.calculation).toMatchObject({
-      dataVersion: '1_0', gameVersion: '1.0.0.1', confidence: 'verified_rate',
+      dataVersion: '1_0', gameVersion: '1.0.1.2.2', confidence: 'verified_rate',
       scope: 'verified_primary_weapon_physical_rate', verifiedBaseMultiplier: true,
-      verifiedBaseMultiplierPct: 18, primaryWeaponBaseHit: 27,
+      verifiedBaseMultiplierPct: 23, primaryWeaponBaseHit: 34.5,
       verifiedAttackSpeedModifierPct: 230, completeDpsAvailable: false,
       verifiedWeaponPhysicalRate: true, weaponPhysicalRateModel: 'cyclone_primary',
       weaponPhysicalAverage: 150, weaponAttacksPerSecond: 3.3,
-      // Analytical oracle: 150 average physical × 18% coefficient × (1 + 230%) speed.
-      primaryPhysicalHit: 27, primaryPhysicalDps: 89.1, primaryPhysicalDpsWithSupports: 89.1,
+      // Analytical oracle: 150 average physical × 23% coefficient × (1 + 230%) speed.
+      primaryPhysicalHit: 34.5, primaryPhysicalDps: 113.85, primaryPhysicalDpsWithSupports: 113.85,
     });
     expect(level1.report.effectiveDps).toBe(0);
     expect(level1.report.actionsPerSec).toBe(0);
     expect(level1.trace.offense?.effectiveDps).toBe(0);
     expect(level40.report.calculation).toMatchObject({
-      primaryPhysicalHit: 223.5,
+      primaryPhysicalHit: 285,
       weaponAttacksPerSecond: 3.3,
-      primaryPhysicalDps: 737.55,
+      primaryPhysicalDps: 940.5,
     });
   });
 
@@ -123,8 +123,8 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
       verifiedWeaponPhysicalRate: true,
       weaponPhysicalAverage: 17,
       weaponAttacksPerSecond: 4.125,
-      primaryPhysicalHit: 9.52,
-      primaryPhysicalDps: 39.27,
+      primaryPhysicalHit: 12.24,
+      primaryPhysicalDps: 50.49,
     });
 
     for (const offhand of [
@@ -184,12 +184,12 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     expect(calculation).toMatchObject({
       rawWeaponPhysicalDps: 150,
       verifiedUnlinkedPrimaryPhysicalRate: true,
-      primaryPhysicalHit: 84,
-      primaryPhysicalDps: 277.2,
+      primaryPhysicalHit: 108,
+      primaryPhysicalDps: 356.4,
       verifiedWeaponPhysicalRate: false,
       primaryPhysicalDpsWithSupports: null,
       scopedDps: {
-        value: 277.2,
+        value: 356.4,
         scope: 'verified_unlinked_primary_physical_rate',
         includesSupports: false,
         wholeCharacter: false,
@@ -330,9 +330,9 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     enabled.skills = [{ ...enabled.skills[0], supportIds: ['SupportBrutalityPlayer'] }];
     const enabledReport = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, enabled).report;
     expect(enabledReport.calculation).toMatchObject({
-      primaryPhysicalDps: 277.2,
+      primaryPhysicalDps: 356.4,
       // Brutality I: 25% of the physical-only base stream gained as physical.
-      primaryPhysicalDpsWithSupports: 346.5,
+      primaryPhysicalDpsWithSupports: 445.5,
       appliedVerifiedSupportIds: ['SupportBrutalityPlayer'],
     });
 
@@ -340,8 +340,8 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     disabled.skills[0].disabledSupportIndices = [0];
     const disabledReport = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, disabled).report;
     expect(disabledReport.calculation).toMatchObject({
-      primaryPhysicalDps: 277.2,
-      primaryPhysicalDpsWithSupports: 277.2,
+      primaryPhysicalDps: 356.4,
+      primaryPhysicalDpsWithSupports: 356.4,
       appliedVerifiedSupportIds: [],
     });
 
@@ -364,7 +364,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     const report = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report;
     expect(report.calculation).toMatchObject({
       weaponPhysicalAverage: 300, weaponAttacksPerSecond: 4.95,
-      primaryPhysicalHit: 168, primaryPhysicalDps: 831.6,
+      primaryPhysicalHit: 216, primaryPhysicalDps: 1069.2,
     });
   });
 
@@ -404,7 +404,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
           classId: cls.id, ascendancyId: asc.id, activeWeaponSet: 1,
         });
         expect(calculation.includesCharacterModifiers).toBe(false);
-        expect(calculation.primaryPhysicalDps).toBe(277.2);
+        expect(calculation.primaryPhysicalDps).toBe(356.4);
       }
     }
   });
@@ -427,7 +427,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     });
     expect(report.calculation).toMatchObject({
       weaponPhysicalAverage: 300, weaponAttacksPerSecond: 4.95,
-      primaryPhysicalHit: 168, primaryPhysicalDps: 831.6,
+      primaryPhysicalHit: 216, primaryPhysicalDps: 1069.2,
     });
     expect(report.calculation.includesCharacterModifiers).toBe(false);
     expect(report.calculation.limitations).toContain('selected ascendancy style effects are recorded but not applied to the verified weapon rate');
@@ -462,13 +462,13 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     const report = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report;
     expect(report.calculation.context.activeWeaponSet).toBe(1);
     expect(report.calculation).toMatchObject({
-      weaponPhysicalAverage: 150, weaponAttacksPerSecond: 3.3, primaryPhysicalDps: 277.2,
+      weaponPhysicalAverage: 150, weaponAttacksPerSecond: 3.3, primaryPhysicalDps: 356.4,
     });
   });
 
   it.each([
-    { gemLevel: 40, gearBonus: 0, coefficient: 149 },
-    { gemLevel: 38, gearBonus: 3, coefficient: 142 },
+    { gemLevel: 40, gearBonus: 0, coefficient: 190 },
+    { gemLevel: 38, gearBonus: 3, coefficient: 181 },
   ])('uses the last data row for a level $gemLevel Cyclone with +1 corruption and gear bonus $gearBonus', ({ gemLevel, gearBonus, coefficient }) => {
     const state = cyclone(gemLevel);
     state.skills[0].corruptLevel = 1;
@@ -476,7 +476,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
 
     const { report, trace } = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state);
     expect(report.effectiveGemLevel).toBe(40);
-    expect(trace.offense?.rawBaseAvg).toBe(223.5);
+    expect(trace.offense?.rawBaseAvg).toBe(285);
     expect(report.calculation).toMatchObject({
       verifiedBaseMultiplierPct: coefficient,
       primaryPhysicalHit: 150 * coefficient / 100,
@@ -511,8 +511,8 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     const setOneReport = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, setOneOnly).report;
     expect(setOneReport.effectiveGemLevel).toBe(20);
     expect(setOneReport.calculation).toMatchObject({
-      verifiedBaseMultiplierPct: 56,
-      primaryPhysicalDps: 277.2,
+      verifiedBaseMultiplierPct: 72,
+      primaryPhysicalDps: 356.4,
       includesCharacterModifiers: false,
     });
 
@@ -521,8 +521,8 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     const setThreeReport = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, setThreeOnly).report;
     expect(setThreeReport.effectiveGemLevel).toBe(21);
     expect(setThreeReport.calculation).toMatchObject({
-      verifiedBaseMultiplierPct: 56,
-      primaryPhysicalDps: 277.2,
+      verifiedBaseMultiplierPct: 72,
+      primaryPhysicalDps: 356.4,
       includesCharacterModifiers: false,
     });
   });
@@ -609,10 +609,10 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     expect(executeAiTool('propose_build_changes', { operations: [{ kind: 'update_skill_supports', supportGemIds: ['SupportBrutalityPlayer'] }] }, store))
       .toMatchObject({ ok: false, data: { error: 'calculation_coverage' } });
     expect(executeAiTool('get_calcs_breakdown', {}, store)).toMatchObject({
-      summaryKo: '현재 링크 범위 주무기 물리 기본률 277.2 DPS',
+      summaryKo: '현재 링크 범위 주무기 물리 기본률 356.4 DPS',
       data: {
         fullCharacterMetricsAvailable: false,
-        scopedDps: { value: 277.2, scope: 'verified_linked_primary_physical_rate' },
+        scopedDps: { value: 356.4, scope: 'verified_linked_primary_physical_rate' },
       },
     });
     expect(executeAiTool('evaluate_all_skills', {}, store)).toMatchObject({
@@ -621,7 +621,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
         fullDpsAvailable: false,
         rows: [expect.objectContaining({
           setupId: 'cyclone',
-          scopedDps: expect.objectContaining({ value: 277.2, scope: 'verified_linked_primary_physical_rate' }),
+          scopedDps: expect.objectContaining({ value: 356.4, scope: 'verified_linked_primary_physical_rate' }),
         })],
       },
     });
@@ -662,7 +662,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
       onUpdate: () => {},
       onRegisterProposal: () => {},
     });
-    expect(result.content.split('\n')[0]).toBe('무보조 주무기 물리 기본률 277.2 DPS');
+    expect(result.content.split('\n')[0]).toBe('무보조 주무기 물리 기본률 356.4 DPS');
     expect(result.content).not.toContain('추천을 보류');
     expect(result.content).toContain('전체 캐릭터 DPS가 아닙니다');
     expect(result.content).not.toContain('계산을 제공하지 않습니다');

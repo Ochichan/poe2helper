@@ -3,13 +3,21 @@ import { AlertTriangle, ArrowDownWideNarrow, Loader2, Search, X } from 'lucide-r
 import { NumericInput } from '../../components/NumericInput';
 import { useDismiss } from '../../components/useDismiss';
 import { useModalFocus } from '../../components/useModalFocus';
+import {
+  BLOODMARKED_MOD_KO_BY_ID,
+  defaultGrantedSkillLevelForItemLevel,
+  findBloodforgedTriggerBySkillName,
+} from '../../data/bloodforgedSkills';
 import { pobStatLabelKo } from '../../data/pobLabelsKo';
 import { activeGearSet } from '../../engine/activeGear';
 import { toPob2EnglishItemText } from '../../engine/trade2ItemToPob';
+import { loadTradeStatDictionary } from '../../services/tradeStatDictionary';
 import type { AppStore } from '../../store/useAppStore';
 import type { GearSlotId } from '../../types/pob2';
 import type {
   PobAffixFamily,
+  PobBloodmarkedMod,
+  PobBloodmarkedPick,
   PobCraftedAffix,
   PobCraftResult,
   PobEquippedItem,
@@ -197,6 +205,129 @@ function AffixPicker({
   );
 }
 
+function BloodmarkedPicker({
+  options,
+  picked,
+  itemLevel,
+  onChange,
+}: {
+  options: PobBloodmarkedMod[];
+  picked: PobBloodmarkedPick[];
+  itemLevel: number;
+  onChange: (next: PobBloodmarkedPick[]) => void;
+}) {
+  if (options.length === 0) return null;
+  const byId = new Map(options.map((entry) => [entry.modId, entry]));
+  const pickedIds = new Set(picked.map((p) => p.modId));
+  const free = options.filter((opt) => !pickedIds.has(opt.modId));
+  const defaultSkillLevel = defaultGrantedSkillLevelForItemLevel(itemLevel);
+  const labelFor = (opt: PobBloodmarkedMod): string => {
+    const ko = BLOODMARKED_MOD_KO_BY_ID[opt.modId];
+    const prefix = opt.grantedSkillName ? '[스킬 부여] ' : '';
+    return ko ? `${prefix}${ko}` : `${prefix}${opt.lines.join(' / ')}`;
+  };
+  return (
+    <div className="pobx-affix" aria-label="혈흔 (피 약병) 옵션">
+      <div className="pobx-affix-head">
+        <span className="pobx-affix-title">혈흔 (피 약병 · 분열)</span>
+        <span className="pobx-count num">{picked.length} / 1</span>
+      </div>
+      {picked.map((entry, index) => {
+        const mod = byId.get(entry.modId);
+        if (!mod) return null;
+        const hasRange = mod.lines.some((line) => /\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)/.test(line));
+        const trig = mod.grantedSkillName ? findBloodforgedTriggerBySkillName(mod.grantedSkillName) : null;
+        return (
+          <div key={entry.modId} className="pobx-affix-row">
+            <div className="pobx-affix-line">
+              <span className="pobx-affix-text">
+                {BLOODMARKED_MOD_KO_BY_ID[mod.modId] ?? mod.lines.join(' / ')}
+                {mod.grantedSkillName && (
+                  <span style={{ color: 'var(--gold-bright)', marginLeft: 6, fontSize: 11 }}>
+                    ({trig?.grantedSkillNameKo ?? mod.grantedSkillName} 스킬 부여)
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                className="pobx-config-reset"
+                aria-label="혈흔 옵션 제거"
+                onClick={() => onChange(picked.filter((_, i) => i !== index))}
+              >
+                <X size={12} />
+              </button>
+            </div>
+            {(mod.grantedSkillName || hasRange) && (
+              <div className="pobx-affix-controls">
+                {mod.grantedSkillName && (
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
+                    <span className="pobx-muted">부여 스킬 레벨</span>
+                    <NumericInput
+                      className="input num"
+                      style={{ width: 62, height: 26 }}
+                      integer
+                      min={1}
+                      max={20}
+                      emptyFallback={defaultSkillLevel}
+                      aria-label="혈흔 부여 스킬 레벨"
+                      value={entry.skillLevel ?? defaultSkillLevel}
+                      onChangeValue={(skillLevel) =>
+                        onChange(picked.map((p, i) => (i === index ? { ...p, skillLevel } : p)))
+                      }
+                    />
+                  </label>
+                )}
+                {hasRange && (
+                  <>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={entry.roll ?? 0.5}
+                      aria-label="혈흔 옵션 수치"
+                      onChange={(e) =>
+                        onChange(picked.map((p, i) => (i === index ? { ...p, roll: Number(e.target.value) } : p)))
+                      }
+                    />
+                    <span className="pobx-affix-roll num">{Math.round((entry.roll ?? 0.5) * 100)}%</span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {picked.length < 1 && free.length > 0 && (
+        <select
+          className="select"
+          aria-label="혈흔 옵션 추가"
+          value=""
+          onChange={(e) => {
+            const mod = byId.get(e.target.value);
+            if (!mod) return;
+            onChange([
+              ...picked,
+              {
+                modId: mod.modId,
+                roll: 0.5,
+                ...(mod.grantedSkillName ? { skillLevel: defaultSkillLevel } : {}),
+              },
+            ]);
+          }}
+        >
+          <option value="">+ 혈흔 / 무기 부여 스킬 추가 (예: 원소 방출)</option>
+          {free.map((opt) => (
+            <option key={opt.modId} value={opt.modId}>
+              {labelFor(opt)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
 export function PobItemEditor({ store, slotId, onClose }: Props) {
   const precise = store.pobPrecise;
   const activeSetIdx = activeGearSet(store.pob2State);
@@ -231,6 +362,8 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const quality = Math.min(requestedQuality, maxQuality);
   const [prefixes, setPrefixes] = useState<PobCraftedAffix[]>([]);
   const [suffixes, setSuffixes] = useState<PobCraftedAffix[]>([]);
+  const [bloodmarked, setBloodmarked] = useState<PobBloodmarkedPick[]>([]);
+  const [customLinesText, setCustomLinesText] = useState('');
   const [craftName, setCraftName] = useState('');
 
   const [uniques, setUniques] = useState<PobUniqueEntry[]>([]);
@@ -287,6 +420,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   useEffect(() => {
     setPrefixes([]);
     setSuffixes([]);
+    setBloodmarked([]);
   }, [baseName]);
 
   useEffect(() => {
@@ -300,25 +434,37 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     };
   }, [withBuild, baseName, itemLevel]);
 
+  const customLines = useMemo(
+    () =>
+      customLinesText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean),
+    [customLinesText],
+  );
+
   useEffect(() => {
     if (tab !== 'craft' || !baseName) return;
     let cancelled = false;
     const reqId = ++draftReqRef.current;
     setBusy(true);
+    const hasMods = prefixes.length + suffixes.length + bloodmarked.length + customLines.length > 0;
     const timer = setTimeout(() => {
       withBuild((call) =>
         call<PobCraftResult>('craftItem', {
           baseName,
-          rarity: prefixes.length + suffixes.length > 0 ? 'RARE' : 'NORMAL',
+          rarity: hasMods ? 'RARE' : 'NORMAL',
           // PoB2 keeps only ASCII in a crafted item's name, and calls an unnamed rare "New Item".
           name:
             craftName.replace(/[^\x20-\x7e]/g, '').trim() ||
-            (prefixes.length + suffixes.length > 0 ? `Crafted ${baseName}` : undefined),
+            (hasMods ? `Crafted ${baseName}` : undefined),
           itemLevel,
           quality,
           patchMode,
           prefixes,
           suffixes,
+          ...(bloodmarked.length > 0 ? { bloodmarked } : {}),
+          ...(customLines.length > 0 ? { customLines } : {}),
         }),
       )
         .then((res) => {
@@ -333,7 +479,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tab, withBuild, baseName, itemLevel, quality, patchMode, prefixes, suffixes, craftName]);
+  }, [tab, withBuild, baseName, itemLevel, quality, patchMode, prefixes, suffixes, bloodmarked, customLines, craftName]);
 
   useEffect(() => {
     if (tab !== 'unique' && tab !== 'template') return;
@@ -396,8 +542,13 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     if (!raw) return;
     const reqId = ++draftReqRef.current;
     setBusy(true);
-    const normalized = toPob2EnglishItemText(raw);
-    withBuild((call) => call<PobCraftResult['parsed']>('parseItem', { raw: normalized }))
+    loadTradeStatDictionary()
+      .then((dict) => dict.entries)
+      .catch(() => undefined)
+      .then((dictEntries) => {
+        const normalized = toPob2EnglishItemText(raw, dictEntries);
+        return withBuild((call) => call<PobCraftResult['parsed']>('parseItem', { raw: normalized }));
+      })
       .then((parsed) => {
         if (draftReqRef.current !== reqId) return;
         if (!parsed.ok) {
@@ -636,8 +787,25 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                       max={affixes.maxSuffixes}
                       onChange={setSuffixes}
                     />
+                    <BloodmarkedPicker
+                      options={affixes.bloodmarked ?? []}
+                      picked={bloodmarked}
+                      itemLevel={itemLevel}
+                      onChange={setBloodmarked}
+                    />
                   </>
                 )}
+                <label className="pobx-vfield">
+                  <span className="pobx-field-label">직접 옵션 / 스킬 부여 줄 추가 (영문 PoB2 문구)</span>
+                  <textarea
+                    className="textarea mono"
+                    rows={2}
+                    aria-label="직접 옵션 줄 추가"
+                    placeholder={'Grants Skill: Level 19 Elemental Discharge\n+3 to Level of all Spell Skills'}
+                    value={customLinesText}
+                    onChange={(e) => setCustomLinesText(e.target.value)}
+                  />
+                </label>
               </div>
             )}
 
@@ -761,6 +929,19 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                   </div>
                   <ItemLines title="고정 옵션" lines={parsed.implicitLines} />
                   <ItemLines title="옵션" lines={parsed.explicitLines} />
+                  {parsed.grantedSkills && parsed.grantedSkills.length > 0 && (
+                    <div style={{ padding: '6px 10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5 }}>
+                      <span style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>PoB2 부여 스킬:</span>
+                      {parsed.grantedSkills.map((gs) => {
+                        const trig = findBloodforgedTriggerBySkillName(gs.name);
+                        return (
+                          <span key={`${gs.skillId}-${gs.level}`} className="tag tag-gold" style={{ fontSize: 11 }}>
+                            {trig?.grantedSkillNameKo ?? gs.name} Lv.{gs.level}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </article>
 
                 {rollLines.length > 0 && (
