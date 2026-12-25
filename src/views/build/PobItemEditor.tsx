@@ -6,6 +6,7 @@ import { useModalFocus } from '../../components/useModalFocus';
 import {
   BLOODMARKED_MOD_KO_BY_ID,
   defaultGrantedSkillLevelForItemLevel,
+  findBloodforgedDirectBySkillName,
   findBloodforgedTriggerBySkillName,
 } from '../../data/bloodforgedSkills';
 import { pobStatLabelKo } from '../../data/pobLabelsKo';
@@ -205,7 +206,7 @@ function AffixPicker({
   );
 }
 
-function BloodmarkedPicker({
+export function BloodmarkedPicker({
   options,
   picked,
   itemLevel,
@@ -216,7 +217,7 @@ function BloodmarkedPicker({
   itemLevel: number;
   onChange: (next: PobBloodmarkedPick[]) => void;
 }) {
-  if (options.length === 0) return null;
+  if (options.length === 0 && picked.length === 0) return null;
   const byId = new Map(options.map((entry) => [entry.modId, entry]));
   const pickedIds = new Set(picked.map((p) => p.modId));
   const free = options.filter((opt) => !pickedIds.has(opt.modId));
@@ -234,17 +235,41 @@ function BloodmarkedPicker({
       </div>
       {picked.map((entry, index) => {
         const mod = byId.get(entry.modId);
-        if (!mod) return null;
+        if (!mod) {
+          return (
+            <div key={entry.modId} className="pobx-affix-row">
+              <div className="pobx-affix-line">
+                <span className="pobx-affix-text">
+                  {BLOODMARKED_MOD_KO_BY_ID[entry.modId] ?? entry.modId}
+                  <span style={{ color: '#f29b9b', marginLeft: 6, fontSize: 11 }}>
+                    (아이템 레벨 {itemLevel}에서 적용 불가 · 레벨을 65 이상으로 올리거나 제거하세요)
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="pobx-config-reset"
+                  aria-label="혈흔 옵션 제거"
+                  onClick={() => onChange(picked.filter((_, i) => i !== index))}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            </div>
+          );
+        }
         const hasRange = mod.lines.some((line) => /\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)/.test(line));
         const trig = mod.grantedSkillName ? findBloodforgedTriggerBySkillName(mod.grantedSkillName) : null;
+        const direct = !trig && mod.grantedSkillName ? findBloodforgedDirectBySkillName(mod.grantedSkillName) : null;
+        const skillNameKo = trig?.grantedSkillNameKo ?? direct?.grantedSkillNameKo ?? mod.grantedSkillName;
+        const supportsCustomLevel = Boolean(mod.grantedSkillId);
         return (
           <div key={entry.modId} className="pobx-affix-row">
             <div className="pobx-affix-line">
               <span className="pobx-affix-text">
                 {BLOODMARKED_MOD_KO_BY_ID[mod.modId] ?? mod.lines.join(' / ')}
-                {mod.grantedSkillName && (
+                {skillNameKo && (
                   <span style={{ color: 'var(--gold-bright)', marginLeft: 6, fontSize: 11 }}>
-                    ({trig?.grantedSkillNameKo ?? mod.grantedSkillName} 스킬 부여)
+                    ({skillNameKo} 스킬 부여)
                   </span>
                 )}
               </span>
@@ -257,9 +282,9 @@ function BloodmarkedPicker({
                 <X size={12} />
               </button>
             </div>
-            {(mod.grantedSkillName || hasRange) && (
+            {(supportsCustomLevel || hasRange) && (
               <div className="pobx-affix-controls">
-                {mod.grantedSkillName && (
+                {supportsCustomLevel && (
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
                     <span className="pobx-muted">부여 스킬 레벨</span>
                     <NumericInput
@@ -311,7 +336,7 @@ function BloodmarkedPicker({
               {
                 modId: mod.modId,
                 roll: 0.5,
-                ...(mod.grantedSkillName ? { skillLevel: defaultSkillLevel } : {}),
+                ...(mod.grantedSkillId ? { skillLevel: defaultSkillLevel } : {}),
               },
             ]);
           }}
@@ -443,12 +468,19 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     [customLinesText],
   );
 
+  const eligibleBloodmarked = useMemo(() => {
+    if (bloodmarked.length === 0) return [];
+    if (!affixes) return bloodmarked;
+    const allowed = new Set((affixes.bloodmarked ?? []).map((opt) => opt.modId));
+    return bloodmarked.filter((entry) => allowed.has(entry.modId));
+  }, [affixes, bloodmarked]);
+
   useEffect(() => {
     if (tab !== 'craft' || !baseName) return;
     let cancelled = false;
     const reqId = ++draftReqRef.current;
     setBusy(true);
-    const hasMods = prefixes.length + suffixes.length + bloodmarked.length + customLines.length > 0;
+    const hasMods = prefixes.length + suffixes.length + eligibleBloodmarked.length + customLines.length > 0;
     const timer = setTimeout(() => {
       withBuild((call) =>
         call<PobCraftResult>('craftItem', {
@@ -463,7 +495,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
           patchMode,
           prefixes,
           suffixes,
-          ...(bloodmarked.length > 0 ? { bloodmarked } : {}),
+          ...(eligibleBloodmarked.length > 0 ? { bloodmarked: eligibleBloodmarked } : {}),
           ...(customLines.length > 0 ? { customLines } : {}),
         }),
       )
@@ -479,7 +511,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tab, withBuild, baseName, itemLevel, quality, patchMode, prefixes, suffixes, bloodmarked, customLines, craftName]);
+  }, [tab, withBuild, baseName, itemLevel, quality, patchMode, prefixes, suffixes, eligibleBloodmarked, customLines, craftName]);
 
   useEffect(() => {
     if (tab !== 'unique' && tab !== 'template') return;

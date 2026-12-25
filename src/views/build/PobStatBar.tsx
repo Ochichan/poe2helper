@@ -259,7 +259,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
             )}
           </span>
         ) : incomplete ? (
-          <span className="pob-engine-chip" title="1.0.0.1 클라이언트 기준 계산 범위입니다.">
+          <span className="pob-engine-chip" title="1.0.1 클라이언트 기준 계산 범위입니다.">
             <Cpu size={12} />
             {isSimple ? (busy || view.stale ? '상세 수치 계산 중…' : '빌드 요약 수치') : '1.0 부분 검증'}
             {!isSimple && (

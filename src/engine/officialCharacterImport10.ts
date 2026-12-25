@@ -1,3 +1,8 @@
+import {
+  defaultGrantedSkillLevelForItemLevel,
+  findBloodforgedTriggerByModLine,
+  findBloodforgedTriggerBySkillName,
+} from '../data/bloodforgedSkills';
 import { emptyGearSlot, gearSlotFromPobItemText } from './pobItemText';
 import { CONFIG_LIMITS } from './buildConfigEngine';
 import { guideEffectsByItem, primaryEffectForGuideItem } from './guideGemIdentity';
@@ -289,14 +294,52 @@ function socketableIds(item: JsonRecord, bundle: LoadedPob2Bundle, limitations: 
   return ids;
 }
 
+function extractItemModSections(item: JsonRecord): { implicits: string[]; explicits: string[] } {
+  const grantedSkillLines = Array.isArray(item.grantedSkills) ? item.grantedSkills.map(propertyLine).filter(Boolean) : [];
+  const rawImplicits = Array.isArray(item.implicitMods) ? item.implicitMods.map(modDescription).filter(Boolean) : [];
+  const implicits = [...grantedSkillLines, ...rawImplicits];
+  const fractured = Array.isArray(item.fracturedMods)
+    ? item.fracturedMods
+        .map(modDescription)
+        .filter(Boolean)
+        .map((line) => (/^\{[^}]*fractured/i.test(line) || /\((?:fractured|분열)\)\s*$/i.test(line) ? line : `{fractured}${line}`))
+    : [];
+  const explicits = [
+    ...fractured,
+    ...(['explicitMods', 'craftedMods', 'enchantMods'] as const)
+      .flatMap((field) => (Array.isArray(item[field]) ? (item[field] as unknown[]).map(modDescription) : []))
+      .filter(Boolean),
+  ];
+
+  const existingGrants = new Set<string>();
+  for (const line of implicits) {
+    const clean = line.replace(/\s*\((?:implicit|enchant)\)\s*$/i, '').trim();
+    const m =
+      clean.match(/^grants\s+skill\s*:\s*(?:level\s+\d+(?:\.\d+)?\s+)?(.+)$/i) ||
+      clean.match(/^스킬\s*부여\s*:\s*(?:(?:레벨\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*레벨)\s+)?(.+)$/);
+    if (!m) continue;
+    const matched = findBloodforgedTriggerBySkillName(m[1]);
+    existingGrants.add((matched?.grantedSkillNameEn ?? m[1]).trim().toLowerCase());
+  }
+  const ilvl = typeof item.ilvl === 'number' && Number.isInteger(item.ilvl) ? item.ilvl : undefined;
+  const defaultLevel = defaultGrantedSkillLevelForItemLevel(ilvl);
+  for (const line of explicits) {
+    const trig = findBloodforgedTriggerByModLine(line);
+    if (!trig) continue;
+    const key = trig.grantedSkillNameEn.toLowerCase();
+    if (!existingGrants.has(key)) {
+      existingGrants.add(key);
+      implicits.push(`Grants Skill: Level ${defaultLevel} ${trig.grantedSkillNameEn}`);
+    }
+  }
+  return { implicits, explicits };
+}
+
 function importedGearSlot(slotId: GearSlotId, item: JsonRecord, bundle: LoadedPob2Bundle, limitations: string[]): EquippedGearSlot {
   const baseType = text(item.baseType) || text(item.typeLine);
   const name = text(item.name) || text(item.typeLine) || baseType;
   const properties = Array.isArray(item.properties) ? item.properties.map(propertyLine).filter(Boolean) : [];
-  const implicits = Array.isArray(item.implicitMods) ? item.implicitMods.map(modDescription).filter(Boolean) : [];
-  const explicits = ['explicitMods', 'craftedMods', 'fracturedMods', 'enchantMods']
-    .flatMap((field) => Array.isArray(item[field]) ? (item[field] as unknown[]).map(modDescription) : [])
-    .filter(Boolean);
+  const { implicits, explicits } = extractItemModSections(item);
   const sockets = recordArray(item.sockets, `character.equipment.${text(item.inventoryId) || 'unknown'}.sockets`, 12).length;
   const mappedSocketableIds = socketableIds(item, bundle, limitations);
   const runeModCount = Array.isArray(item.runeMods) ? item.runeMods.map(modDescription).filter(Boolean).length : 0;
@@ -362,10 +405,7 @@ function rawItemBlockText(item: JsonRecord): string {
   const name = text(item.name) || text(item.typeLine) || baseType;
   const itemRarity = rarity(item);
   const properties = Array.isArray(item.properties) ? item.properties.map(propertyLine).filter(Boolean) : [];
-  const implicits = Array.isArray(item.implicitMods) ? item.implicitMods.map(modDescription).filter(Boolean) : [];
-  const explicits = ['explicitMods', 'craftedMods', 'fracturedMods', 'enchantMods']
-    .flatMap((field) => Array.isArray(item[field]) ? (item[field] as unknown[]).map(modDescription) : [])
-    .filter(Boolean);
+  const { implicits, explicits } = extractItemModSections(item);
   return [
     `Rarity: ${itemRarity}`,
     name,

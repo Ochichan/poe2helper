@@ -1,3 +1,4 @@
+import { BLOODMARKED_MOD_KO_BY_ID } from '../data/bloodforgedSkills';
 import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
 import { BLOODVIALS, FORGEMARK_MATERIALS } from '../data/reforgeData';
 import type {
@@ -88,7 +89,7 @@ function bloodforgedCandidates(item: ParsedItem, vial: BloodvialId): ModPoolEntr
     id: row.id,
     group: row.groups[0] ?? row.id,
     slot: 'suffix',
-    labelKo: row.text ?? row.id,
+    labelKo: BLOODMARKED_MOD_KO_BY_ID[row.id] ?? row.text ?? row.id,
     labelEn: row.text ?? row.id,
     minIlvl: row.level,
     weight: 0,

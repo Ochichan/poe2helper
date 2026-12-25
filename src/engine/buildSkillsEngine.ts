@@ -132,13 +132,13 @@ export function detectGrantedSkillsFromGear(
     const fallbackLevel = defaultGrantedSkillLevelForItemLevel(slot.itemLevel);
     for (const rawLine of slot.modLines) {
       const line = rawLine.replace(/^(?:\{[a-zA-Z]+(?::[^}]*)?\})+/g, '').trim();
-      const mEn = line.match(/grants\s+skill\s*:\s*(?:level\s+(\d+)\s+)?(.+?)(?:\s*\(|$)/i);
+      const mEn = line.match(/grants\s+skill\s*:\s*(?:level\s+(\d+(?:\.\d+)?)\s+)?(.+?)(?:\s*\(|$)/i);
       const mKo = !mEn
-        ? line.match(/스킬\s*부여\s*:\s*(?:(?:레벨\s*(\d+)|(\d+)\s*레벨)\s+)?(.+?)(?:\s*\(|$)/)
+        ? line.match(/스킬\s*부여\s*:\s*(?:(?:레벨\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*레벨)\s+)?(.+?)(?:\s*\(|$)/)
         : null;
       if (mEn || mKo) {
         const parsedLevel = mEn ? Number(mEn[1]) : Number(mKo![1] ?? mKo![2]);
-        const grantedLevel = Number.isFinite(parsedLevel) && parsedLevel > 0 ? parsedLevel : fallbackLevel;
+        const grantedLevel = Number.isFinite(parsedLevel) && parsedLevel > 0 ? Math.round(parsedLevel) : fallbackLevel;
         const rawName = (mEn ? mEn[2] : mKo![3]).trim();
         if (!rawName) continue;
         const trig = findBloodforgedTriggerBySkillName(rawName);

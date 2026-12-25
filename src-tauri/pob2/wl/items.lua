@@ -1078,6 +1078,17 @@ function wl.methods.itemAffixes(args)
 			if weight > 0 and (not itemLevel or (mod.level or 1) <= itemLevel) then
 				local trig = BLOODMARKED_TRIGGER_SKILL[modId]
 				local lines = copyList(mod)
+				local directGrantName
+				if not trig then
+					for _, rawLine in ipairs(lines) do
+						local name = rawLine:match("^Grants Skill:%s*Level%s+%d+%s+(.+)$")
+							or rawLine:match("^Grants Skill:%s*(.+)$")
+						if name and name ~= "" then
+							directGrantName = name
+							break
+						end
+					end
+				end
 				t_insert(out.bloodmarked, {
 					modId = modId,
 					affix = mod.affix or "of Blood",
@@ -1085,7 +1096,7 @@ function wl.methods.itemAffixes(args)
 					lines = lines,
 					weight = weight,
 					tags = mod.modTags and #mod.modTags > 0 and copyList(mod.modTags) or nil,
-					grantedSkillName = trig and trig.skillName or nil,
+					grantedSkillName = (trig and trig.skillName) or directGrantName or nil,
 					grantedSkillId = trig and trig.skillId or nil,
 				})
 			end

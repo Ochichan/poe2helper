@@ -660,7 +660,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {patchMode === '1.0'
                   ? hasPob2Engine() ? '내장 PoB2 엔진이 현재 빌드의 계산을 마치면 전체 수치가 표시됩니다. 계산 제외와 경고를 확인하세요.'
-                  : '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 버전별 패시브 선택을 따로 보관하며 같은 숫자 ID를 다른 트리 노드로 재해석하지 않습니다.'
+                  : '1.0.1 트리와 전체 출시 젬 목록을 사용합니다. 버전별 패시브 선택을 따로 보관하며 같은 숫자 ID를 다른 트리 노드로 재해석하지 않습니다.'
                   : '저장된 트리·젬·룬 데이터와 0.5 규칙으로 계산합니다.'}
               </p>
             </div>

@@ -676,7 +676,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
     const parsed = parsePobItemText(raw);
     const wantedName = gemsById.get(skillId)?.toLowerCase();
     for (const line of [...parsed.implicitLines, ...parsed.explicitLines]) {
-      const m = line.match(/^grants\s+skill\s*:\s*(?:level\s+\d+\s+)?(.+)$/i);
+      const m = line.match(/^grants\s+skill\s*:\s*(?:level\s+\d+(?:\.\d+)?\s+)?(.+)$/i);
       if (!m) continue;
       const grantName = m[1].trim();
       const trig = findBloodforgedTriggerBySkillName(grantName);

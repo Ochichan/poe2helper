@@ -12,11 +12,13 @@ import {
 import { createFreshAppStartupPob2State } from '../src/data/pob2Defaults';
 import { BUILD_REFORGE_PRESETS } from '../src/data/reforgeData';
 import { detectGrantedSkillsFromGear } from '../src/engine/buildSkillsEngine';
-import { parsePoe2ItemText } from '../src/engine/itemParser';
+import { detectItemCategory, parsePoe2ItemText } from '../src/engine/itemParser';
+import { importOfficialCharacterJson } from '../src/engine/officialCharacterImport';
 import { buildPobItemText, parsePobItemText } from '../src/engine/pobItemText';
 import { translateBaseTypeToPob, translateModLineToPob } from '../src/engine/pobKoToEn';
 import { exportPob2XmlDetailed, parsePob2Xml } from '../src/engine/pob2XmlCodec';
 import { evaluateReforge } from '../src/engine/reforgeEngine';
+import { trade2EntryToPobListing } from '../src/engine/trade2ItemToPob';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
 type EngineCall = { method: string; args?: Record<string, unknown> };
@@ -339,6 +341,18 @@ describe('weapon-granted Elemental Discharge & Bloodmarked 1.0.1 support', () =>
       expect(affixes.bloodmarked.some(
         (m: { modId: string }) => m.modId === 'ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1',
       )).toBe(true);
+      const amuletAffixes = runSequence([
+        { method: 'itemAffixes', args: { baseName: 'Amber Amulet', itemLevel: 82 } },
+      ]).results[0];
+      expect(amuletAffixes.ok, amuletAffixes.error).toBe(true);
+      const unleashMod = amuletAffixes.result.bloodmarked.find(
+        (m: { modId: string }) => m.modId === 'ConquerorsAmuletUnleash1',
+      );
+      expect(unleashMod).toMatchObject({
+        modId: 'ConquerorsAmuletUnleash1',
+        grantedSkillName: 'Unleash',
+      });
+      expect(unleashMod.grantedSkillId).toBeUndefined();
       expect(crafted.parsed.grantedSkills).toEqual(expect.arrayContaining([
         expect.objectContaining({
           skillId: 'TriggeredElementalDischargeOnConsumeIgnitePlayer',
@@ -376,4 +390,171 @@ describe('weapon-granted Elemental Discharge & Bloodmarked 1.0.1 support', () =>
     },
     90_000,
   );
+
+  it('detects 1.0.1 base categories accurately without itemClass and avoids Korean substring false positives', () => {
+    expect(detectItemCategory('', 'Blacksmith Maul')).toBe('mace');
+    expect(detectItemCategory('', 'Shortbow')).toBe('bow');
+    expect(detectItemCategory('', 'Claymore')).toBe('sword');
+    expect(detectItemCategory('', 'Glass Shank')).toBe('dagger');
+    expect(detectItemCategory('', 'Bladed Trap')).toBe('trap');
+    expect(detectItemCategory('', '칼날 덫')).toBe('trap');
+    expect(detectItemCategory('', '활력 반지')).toBe('ring');
+    expect(detectItemCategory('', '검은강철 거대 방패')).toBe('shield');
+    expect(detectItemCategory('', '부적 문양 방패')).toBe('shield');
+    expect(detectItemCategory('', 'Ring Mail')).toBe('body_armour');
+    expect(detectItemCategory('', '룬벼림 덫사냥꾼 두건')).toBe('helmet');
+    expect(detectItemCategory('', 'Runeforged Trapper Hood')).toBe('helmet');
+  });
+
+  it('localizes Bloodmarked Reforge candidates in Korean', () => {
+    const wand = parsePoe2ItemText(
+      [
+        'Item Class: Wands',
+        'Rarity: Rare',
+        'Test Wand',
+        'Attuned Wand',
+        '--------',
+        'Item Level: 82',
+        '--------',
+        '+3 to Level of all Spell Skills',
+        '15% increased Cast Speed',
+      ].join('\n'),
+      BUILD_REFORGE_PRESETS[2],
+    )!;
+    const res = evaluateReforge(wand, wand.mods[0].id, BUILD_REFORGE_PRESETS[2], 'komaki');
+    const edCand = res.candidates.find(
+      (c) => c.mod.id === 'ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1',
+    );
+    expect(edCand?.mod.labelKo).toBe('점화 소모 시 원소 방출 발동');
+  });
+
+  it('preserves grantedSkills and synthesizes Bloodmarked triggers in Trade2 listings and official character imports', async () => {
+    const listing = trade2EntryToPobListing({
+      id: 'trade-ed-1',
+      item: {
+        name: 'Cataclysm Branch',
+        typeLine: 'Attuned Wand',
+        baseType: 'Attuned Wand',
+        rarity: 'Rare',
+        ilvl: 82,
+        grantedSkills: [{ name: 'Grants Skill', values: [['Level 19 Mana Drain', 24]] }],
+        fracturedMods: ['Trigger Elemental Discharge when you Consume Ignite'],
+        explicitMods: ['+3 to Level of all Spell Skills'],
+      },
+      listing: { price: { amount: 5, currency: 'divine' } },
+    });
+    expect(listing?.pobRawText).toContain('Grants Skill: Level 19 Mana Drain');
+    expect(listing?.pobRawText).toContain('Grants Skill: Level 19 Elemental Discharge');
+    expect(listing?.pobRawText).toContain('Trigger Elemental Discharge when you Consume Ignite (fractured)');
+
+    const baseCharFixture = JSON.parse(
+      readFileSync('tests/fixtures/official-character/sorceress-stormweaver.json', 'utf8'),
+    );
+    baseCharFixture.character.name = 'DischargeAudit';
+    baseCharFixture.character.class = 'Infernalist';
+    baseCharFixture.character.level = 90;
+    baseCharFixture.character.skills = [
+      {
+        ...baseCharFixture.character.skills[0],
+        id: 'skill-spark',
+        typeLine: 'Spark',
+        baseType: 'Spark',
+        baseTypeId: releaseBundle.gems.guideGemIds?.SparkPlayer,
+        properties: [{ name: 'Level', values: [['20', 0]], displayMode: 0 }],
+        socketedItems: [],
+      },
+    ];
+    baseCharFixture.character.equipment = [
+      {
+        ...baseCharFixture.character.equipment[0],
+        inventoryId: 'Weapon',
+        name: 'Cataclysm Branch',
+        typeLine: 'Attuned Wand',
+        baseType: 'Attuned Wand',
+        frameType: 2,
+        ilvl: 82,
+        grantedSkills: [{ name: 'Grants Skill', values: [['Level 19 Mana Drain', 24]], displayMode: 0 }],
+        implicitMods: [],
+        fracturedMods: ['Trigger Elemental Discharge when you Consume Ignite'],
+        explicitMods: ['+3 to Level of all Spell Skills'],
+        sockets: [],
+        socketedItems: [],
+      },
+    ];
+    const imported = await importOfficialCharacterJson(JSON.stringify(baseCharFixture), releaseBundle);
+    const weapon = imported.state.gear.weapon;
+    expect(weapon.rawText).toContain('Grants Skill: Level 19 Mana Drain');
+    expect(weapon.rawText).toContain('Grants Skill: Level 19 Elemental Discharge');
+    expect(weapon.rawText).toContain('{fractured}Trigger Elemental Discharge when you Consume Ignite');
+    const detected = detectGrantedSkillsFromGear(imported.state, releaseBundle.gems);
+    expect(detected.some((g) => g.matchedSkill?.id === 'TriggeredElementalDischargeOnConsumeIgnitePlayer' && g.grantedLevel === 19)).toBe(true);
+  });
+
+  it('parses decimal rolled Grants Skill levels from PoB2 {range:0.5} lines cleanly', () => {
+    const state = createFreshAppStartupPob2State();
+    state.patchMode = '1.0';
+    state.treeVersion = '1_0';
+    state.gear.weapon = {
+      ...state.gear.weapon,
+      baseType: 'Attuned Wand',
+      nameKo: 'Rolled Wand',
+      itemLevel: 82,
+      modLines: ['Grants Skill: Level 10.5 Mana Drain'],
+      rawText: undefined,
+      rawTextKey: undefined,
+    };
+    const detected = detectGrantedSkillsFromGear(state, releaseBundle.gems);
+    expect(detected).toHaveLength(1);
+    expect(detected[0].grantedLevel).toBe(11);
+    expect(detected[0].matchedSkill?.name).toBe('Mana Drain');
+
+    state.skills = [
+      {
+        id: 'sk-md',
+        nameKo: '마나 흡수',
+        activeSkillId: detected[0].matchedSkill!.id,
+        gemLevel: 11,
+        quality: 0,
+        linkSockets: 3,
+        supportIds: [],
+        enabled: true,
+        grantedBySlot: 'weapon',
+      },
+    ];
+    const exported = exportPob2XmlDetailed(state, releaseBundle);
+    expect(exported.xml).toContain('source="Item:1:Rolled Wand, Attuned Wand"');
+  });
+
+  it('transpiles nested optional chaining in method args with Pluto short-circuit semantics', async () => {
+    const mod = (await import(resolve('scripts/build-pob2-web-bundle.mjs'))) as {
+      transpileLuaOptionalChaining(src: string): { source: string; count: number };
+    };
+    const transpiled = mod.transpileLuaOptionalChaining(
+      'local v = obj?.:calc(other?.val, sideEffect())',
+    ).source;
+    expect(transpiled).not.toContain('?.');
+    expect(transpiled).toContain('if __wl_o ~= nil then return __wl_o:calc(__wl_opt(other, "val"), sideEffect()) end');
+
+    if (hasLuajit) {
+      const luaScript = [
+        'local function __wl_opt(t, k) if t == nil then return nil end return t[k] end',
+        'local calls = 0',
+        'local function sideEffect() calls = calls + 1; return 42 end',
+        'local obj, other = nil, nil',
+        transpiled,
+        'assert(v == nil, "expected nil")',
+        'assert(calls == 0, "expected short-circuit without evaluating args")',
+        'obj = { calc = function(self, a, b) return (a or 0) + b end }',
+        'other = { val = 10 }',
+        transpiled.replace(/^local /, ''),
+        'assert(v == 52, "expected 52")',
+        'assert(calls == 1, "expected 1 call")',
+      ].join('\n');
+      const luajit = [process.env.LUAJIT, 'luajit', '/opt/homebrew/bin/luajit', '/usr/local/bin/luajit'].find(
+        (bin) => bin && spawnSync(bin, ['-v'], { encoding: 'utf8' }).status === 0,
+      )!;
+      const run = spawnSync(luajit, ['-e', luaScript], { encoding: 'utf8' });
+      expect(run.status, run.stderr).toBe(0);
+    }
+  });
 });

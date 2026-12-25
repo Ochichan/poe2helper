@@ -2,12 +2,12 @@
 /**
  * Generate the deliberately bounded PoE 2 1.0 calculation dataset.
  *
- * Public PoB2 has a 1.0 passive tree but no 1.0 generated game data yet. This generator
- * imports only attack-skill fields independently verified against ExileData 1.0.0.1 and the
+ * Public PoB2 has a 1.0 passive tree and 1.0.1 runtime data. This generator
+ * imports only attack-skill fields independently verified against ExileData 1.0.1.2.2 and the
  * checked-in client-extraction evidence. Never fill missing 1.0 values from the 0.5 bundle.
  *
  * Usage:
- *   node scripts/sync-pob2-runtime-1-0.mjs --archive /path/to/exiledata-1.0.0.1.zip
+ *   node scripts/sync-pob2-runtime-1-0.mjs --archive /path/to/poe2-1.0.1.2.2.zip
  *   node scripts/sync-pob2-runtime-1-0.mjs --archive /path/to/archive.zip --verify
  */
 import { execFileSync } from 'node:child_process';
@@ -32,11 +32,15 @@ const tradeStaticNames = new Map(
 const tradeItemNames = JSON.parse(readFileSync(path.join(ROOT, 'scripts/data/craft-item-names.json'), 'utf8')).bases ?? {};
 const guideGemNames = JSON.parse(readFileSync(path.join(ROOT, 'src/data/guideGemNames.json'), 'utf8'));
 const tradeSkillNamesKo = new Map();
-for (const pair of JSON.parse(readFileSync(path.join(ROOT, 'public/data/poe2-kakao-stats-ko.json'), 'utf8')).pairs) {
-  if (!pair.id.startsWith('skill.')) continue;
-  const en = /^Grants Skill:\s*(?:Level #\s+)?(.+)$/i.exec(pair.textEn)?.[1]?.trim();
-  const ko = /^스킬 부여:\s*(?:#레벨\s+)?(.+)$/.exec(pair.textKo)?.[1]?.trim();
-  if (en && ko) tradeSkillNamesKo.set(en.toLowerCase(), ko);
+for (const statsFile of ['public/data/poe2-kakao-stats-ko.json', 'public/data/poe2-kakao-stats-ko-current.json']) {
+  const fullPath = path.join(ROOT, statsFile);
+  if (!existsSync(fullPath)) continue;
+  for (const pair of JSON.parse(readFileSync(fullPath, 'utf8')).pairs ?? []) {
+    if (!pair.id.startsWith('skill.')) continue;
+    const en = /^Grants Skill:\s*(?:Level #\s+)?(.+)$/i.exec(pair.textEn)?.[1]?.trim();
+    const ko = /^스킬 부여:\s*(?:#레벨\s+)?(.+)$/.exec(pair.textKo)?.[1]?.trim();
+    if (en && ko) tradeSkillNamesKo.set(en.toLowerCase(), ko);
+  }
 }
 const CONQUEROR_TRIGGER_NAME_KO = {
   TriggeredElementalDischargeOnConsumeIgnitePlayer: '원소 방출',

@@ -499,8 +499,8 @@ export function ensureGrantedSkillImplicitLines(modLines: readonly string[], ite
   for (const line of modLines) {
     const clean = stripModDecorations(line);
     const m =
-      clean.match(/^grants\s+skill\s*:\s*(?:level\s+\d+\s+)?(.+)$/i) ||
-      clean.match(/^스킬\s*부여\s*:\s*(?:(?:레벨\s*\d+|\d+\s*레벨)\s+)?(.+)$/);
+      clean.match(/^grants\s+skill\s*:\s*(?:level\s+\d+(?:\.\d+)?\s+)?(.+)$/i) ||
+      clean.match(/^스킬\s*부여\s*:\s*(?:(?:레벨\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*레벨)\s+)?(.+)$/);
     if (!m) continue;
     const matched = findBloodforgedTriggerBySkillName(m[1]);
     existingGrants.add((matched?.grantedSkillNameEn ?? m[1]).trim().toLowerCase());

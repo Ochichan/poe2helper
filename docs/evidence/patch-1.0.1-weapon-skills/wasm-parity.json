@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-25T05:24:47.292Z",
+  "generatedAt": "2026-12-25T09:03:19.603Z",
   "luaRuntime": "wasmoon-lua5.4",
   "commit": "cce19dded62c037ef570ebbcb7080dc18adb83cb",
-  "bootMs": 6492,
-  "bundleBytes": 6185785,
+  "bootMs": 9399,
+  "bundleBytes": 6185877,
   "transpiledCompoundOps": 28,
   "goldenCount": 7,
   "goldenAllPass": true,
@@ -12,17 +12,17 @@
   "extraXmlCount": 4,
   "extraAllPass": true,
   "sandboxCheck": {
+    "noOsExecute": true,
     "noIoOpenOutside": true,
-    "bytecodeRejected": true,
+    "noStringDump": true,
     "noFfi": true,
     "noLoadlib": true,
-    "noOsExecute": true,
-    "noStringDump": true
+    "bytecodeRejected": true
   },
   "goldenResults": [
     {
       "fixture": "mercenary-tactician-explosiveshot",
-      "elapsedMs": 3748,
+      "elapsedMs": 5446,
       "fieldsChecked": 23,
       "maxRelErr": 0,
       "maxDiffField": null,
@@ -36,7 +36,7 @@
     },
     {
       "fixture": "ranger-deadeye-lightningarrow",
-      "elapsedMs": 987,
+      "elapsedMs": 1304,
       "fieldsChecked": 23,
       "maxRelErr": 0,
       "maxDiffField": null,
@@ -50,7 +50,7 @@
     },
     {
       "fixture": "sorceress-stormweaver-spark-es",
-      "elapsedMs": 886,
+      "elapsedMs": 1355,
       "fieldsChecked": 23,
       "maxRelErr": 0,
       "maxDiffField": null,
@@ -64,7 +64,7 @@
     },
     {
       "fixture": "warrior-titan-boneshatter",
-      "elapsedMs": 813,
+      "elapsedMs": 1193,
       "fieldsChecked": 23,
       "maxRelErr": 0,
       "maxDiffField": null,
@@ -78,7 +78,7 @@
     },
     {
       "fixture": "witch-infernalist-fireball",
-      "elapsedMs": 784,
+      "elapsedMs": 1199,
       "fieldsChecked": 23,
       "maxRelErr": 0,
       "maxDiffField": null,
@@ -92,7 +92,7 @@
     },
     {
       "fixture": "witch-lich-essencedrain",
-      "elapsedMs": 774,
+      "elapsedMs": 1192,
       "fieldsChecked": 23,
       "maxRelErr": 0,
       "maxDiffField": null,
@@ -106,7 +106,7 @@
     },
     {
       "fixture": "witch-lich-skeletalwarrior",
-      "elapsedMs": 1274,
+      "elapsedMs": 1718,
       "fieldsChecked": 24,
       "maxRelErr": 0,
       "maxDiffField": null,
@@ -122,7 +122,7 @@
   "extraResults": [
     {
       "fixture": "sorceress-stormweaver",
-      "elapsedMs": 1281,
+      "elapsedMs": 1491,
       "combinedDps": 506.516465,
       "life": 1658,
       "es": 200,
@@ -131,7 +131,7 @@
     },
     {
       "fixture": "ranger-deadeye-two-specs",
-      "elapsedMs": 934,
+      "elapsedMs": 1247,
       "combinedDps": 7.46643744,
       "life": 1400,
       "es": 107,
@@ -140,7 +140,7 @@
     },
     {
       "fixture": "warrior-titan-weapon-set-1",
-      "elapsedMs": 759,
+      "elapsedMs": 876,
       "combinedDps": 43.039577291151,
       "life": 1821,
       "es": 98,
@@ -149,7 +149,7 @@
     },
     {
       "fixture": "warrior-titan-weapon-set-2",
-      "elapsedMs": 757,
+      "elapsedMs": 896,
       "combinedDps": 206.85211828838,
       "life": 1775,
       "es": 98,

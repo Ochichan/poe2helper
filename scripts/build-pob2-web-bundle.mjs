@@ -386,7 +386,8 @@ export function transpileLuaOptionalChaining(src) {
             else if (tokens[cur].type === 'punct' && tokens[cur].text === ']') depth -= 1;
             cur += 1;
           }
-          const keyExpr = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+          const rawKey = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+          const keyExpr = transpileLuaOptionalChaining(rawKey).source;
           expr = `__wl_opt(${expr}, ${keyExpr})`;
           continue;
         }
@@ -412,8 +413,12 @@ export function transpileLuaOptionalChaining(src) {
                 else if (tokens[cur].type === 'punct' && tokens[cur].text === ')') depth -= 1;
                 cur += 1;
               }
-              const argsExpr = tokens.slice(argStart, cur - 1).map((x) => x.text).join('').trim();
-              expr = argsExpr ? `__wl_optcall(${expr}, "${method}", ${argsExpr})` : `__wl_optcall(${expr}, "${method}")`;
+              const rawArgs = tokens.slice(argStart, cur - 1).map((x) => x.text).join('');
+              const argsExpr = transpileLuaOptionalChaining(rawArgs).source.trim();
+              // Preserve Pluto short-circuit semantics when arguments are present so args are not evaluated if receiver is nil.
+              expr = argsExpr
+                ? `(function(__wl_o) if __wl_o ~= nil then return __wl_o:${method}(${argsExpr}) end end)(${expr})`
+                : `__wl_optcall(${expr}, "${method}")`;
               continue;
             }
           }
@@ -429,7 +434,8 @@ export function transpileLuaOptionalChaining(src) {
           else if (tokens[cur].type === 'punct' && tokens[cur].text === ']') depth -= 1;
           cur += 1;
         }
-        const keyExpr = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+        const rawKey = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+        const keyExpr = transpileLuaOptionalChaining(rawKey).source;
         expr = `__wl_opt(${expr}, ${keyExpr})`;
         continue;
       }
