@@ -1,3 +1,10 @@
+import {
+  analyzeIlvlCutoffs,
+  buildGuidedCraftPlan,
+  computeCraftSpecCeiling,
+  getSlotCraftPresets,
+  inspectCraftGuideItem,
+} from '../engine/craftGuideEngine';
 import { craftCatalog, searchCraftCatalog, CRAFT_KINDS, type CraftKind } from '../engine/craftCatalog';
 import {
   CRAFT_PROVENANCE_BADGE_KO,
@@ -35,11 +42,90 @@ function readStep(value: unknown): CraftStep {
 }
 
 export async function runCraftTool(name: string, args: Record<string, unknown>, store: AppStore, signal?: AbortSignal): Promise<AiToolExecutionResult> {
-  const labelKo = name === 'query_craft_db' ? '제작 DB 검색' : '제작 계획 시뮬레이션';
+  const labelKo =
+    name === 'query_craft_db'
+      ? '제작 DB 검색'
+      : name === 'analyze_craft_guide'
+        ? '친절한 제작 가이드 분석'
+        : '제작 계획 시뮬레이션';
   try {
     const version = calculationVersionForPatchMode(store.pob2State.patchMode, store.pob2State.treeVersion);
     const db = await loadCraftDb(version);
     const ilvl = bounded(args.ilvl, 82, 1, 100);
+    if (name === 'analyze_craft_guide') {
+      const rawText = typeof args.rawText === 'string' ? args.rawText.slice(0, 8000) : '';
+      const baseId = typeof args.baseId === 'string' ? args.baseId : undefined;
+      const inspected = inspectCraftGuideItem(db, { rawText, baseId, ilvl });
+      const requestedTargets = Array.isArray(args.targetModIds)
+        ? args.targetModIds.filter((id): id is string => typeof id === 'string').slice(0, 6)
+        : [];
+      const presets = getSlotCraftPresets(db, inspected.base, inspected.ilvl);
+      const effectiveTargets = requestedTargets.length > 0 ? requestedTargets : (presets[0]?.targetModIds ?? []);
+      const exchange = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
+      const prices = getCraftPrices(store.marketRates, store.selectedLeague, exchange);
+      const ilvlCutoffs = analyzeIlvlCutoffs(db, inspected.base, inspected.ilvl, effectiveTargets);
+      const specCeiling = computeCraftSpecCeiling(db, inspected, effectiveTargets);
+      const plan = buildGuidedCraftPlan(db, inspected, effectiveTargets, prices);
+      return {
+        ok: true,
+        labelKo,
+        summaryKo: `${inspected.base.nameKo ?? inspected.base.nameEn} iLv ${inspected.ilvl} · ${specCeiling.headlineKo}`,
+        data: {
+          base: {
+            id: inspected.base.id,
+            nameKo: inspected.base.nameKo,
+            nameEn: inspected.base.nameEn,
+            slot: inspected.base.slot,
+          },
+          ilvl: inspected.ilvl,
+          rarity: inspected.rarity,
+          openPrefixes: inspected.openPrefixes,
+          openSuffixes: inspected.openSuffixes,
+          existingMods: inspected.mods.map((m) => ({
+            id: m.mod.id,
+            side: m.side,
+            labelKo: m.labelKo,
+            tier: m.tier,
+            rollPercent: m.rollPercent,
+            fractured: m.isFractured,
+          })),
+          ilvlStatus: ilvlCutoffs.status,
+          ilvlHeadlineKo: ilvlCutoffs.headlineKo,
+          lockedT1Count: ilvlCutoffs.lockedT1Mods.length,
+          nextBreakpoints: ilvlCutoffs.breakpoints.slice(0, 4).map((b) => ({
+            ilvl: b.ilvl,
+            unlockCount: b.unlockCount,
+            samples: b.sampleLabelsKo,
+          })),
+          specCeiling: {
+            kind: specCeiling.kind,
+            headlineKo: specCeiling.headlineKo,
+            sublineKo: specCeiling.sublineKo,
+            weapon: specCeiling.weapon,
+            armour: specCeiling.armour,
+            summary: specCeiling.summary.targetMax,
+          },
+          presets: presets.map((p) => ({ id: p.id, nameKo: p.nameKo, targetModIds: p.targetModIds })),
+          steps: plan.steps.map((s) => ({
+            stepNumber: s.stepNumber,
+            phaseKo: s.phaseKo,
+            titleKo: s.titleKo,
+            actionSummaryKo: s.actionSummaryKo,
+            riskLevel: s.riskLevel,
+          })),
+          bestStrategy: plan.bestStrategy
+            ? {
+                nameKo: plan.bestStrategy.nameKo,
+                expectedCostEx: plan.bestStrategy.expectedCostEx,
+                p90CostEx: plan.bestStrategy.p90CostEx,
+              }
+            : null,
+          matchingEssences: plan.matchingEssences.slice(0, 5),
+          forgemarkNoteKo: plan.forgemarkNoteKo,
+          provenanceKo: CRAFT_PROVENANCE_BADGE_KO,
+        },
+      };
+    }
     const base = db.bases.find(b => b.id === args.baseId);
     if (args.baseId !== undefined && (!base || !isCraftBase(base))) throw new Error('제작할 수 있는 베이스 ID를 선택하세요.');
     if (name === 'query_craft_db') {

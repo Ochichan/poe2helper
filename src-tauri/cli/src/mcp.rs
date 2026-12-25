@@ -15,6 +15,7 @@ const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 pub const ALLOWED_MCP_TOOLS: &[&str] = &[
     "query_craft_db",
     "simulate_craft_plan",
+    "analyze_craft_guide",
     "get_calcs_breakdown",
     "rank_passive_nodes",
     "search_passive_nodes",

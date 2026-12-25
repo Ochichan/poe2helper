@@ -1,0 +1,48 @@
+{
+  "checkedAt": "2026-12-25T12:09:30.744Z",
+  "checks": [
+    {
+      "name": "open_craft_guide_tab",
+      "pass": true,
+      "heading": "친절한 제작 가이드 · 옵션·스펙·시세 천장"
+    },
+    {
+      "name": "bow_diagnosis_and_ceiling",
+      "pass": true,
+      "hasFracturedBadge": true,
+      "hasT1LockWarning": true,
+      "hasMaxDpsCeiling": true
+    },
+    {
+      "name": "value_ladder_roadmap_glossary",
+      "pass": true,
+      "hasLadderStages": true,
+      "hasStrategyTable": true,
+      "glossaryHighlighted": true
+    },
+    {
+      "name": "korean_paste_and_live_diff",
+      "pass": true,
+      "baseDetected": "홀린 신발",
+      "diffBannerVisible": true
+    },
+    {
+      "name": "overlay_ready_480px_layout",
+      "pass": true,
+      "scrollWidth": 480,
+      "clientWidth": 480
+    },
+    {
+      "name": "handoff_to_simulator",
+      "pass": true,
+      "preservedBase": "홀린 신발"
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "screenshots": [
+    "docs/evidence/craft-guide/01-bow-diagnosis-ceiling.png",
+    "docs/evidence/craft-guide/02-roadmap-and-glossary.png",
+    "docs/evidence/craft-guide/03-overlay-ready-480px.png"
+  ]
+}

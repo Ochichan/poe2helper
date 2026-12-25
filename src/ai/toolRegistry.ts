@@ -100,6 +100,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   get_calcs_breakdown: '상세 계산 내역 분석',
   query_craft_db: '제작 DB 검색',
   simulate_craft_plan: '제작 계획 시뮬레이션',
+  analyze_craft_guide: '친절한 제작 가이드 분석',
   rank_passive_nodes: '패시브 노드 효율 순위',
   search_passive_nodes: '패시브 노드 검색',
   search_gems_and_gear: '젬·장비·고유 검색',
@@ -1723,7 +1724,7 @@ export async function executeAiToolAsync(
     return executeBuildAuthoringTool(toolName, args, opts.getStore ?? (() => store));
   }
 
-  if (toolName === 'query_craft_db' || toolName === 'simulate_craft_plan') {
+  if (toolName === 'query_craft_db' || toolName === 'simulate_craft_plan' || toolName === 'analyze_craft_guide') {
     const { runCraftTool } = await import('./craftTools');
     return runCraftTool(toolName, args, store, opts.signal);
   }

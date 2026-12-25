@@ -395,6 +395,14 @@ export function CommandPalette({
         run: () => { store.setReforgeSubTab('market'); store.setActiveView('reforge'); },
       },
       {
+        id: 'nav-craft-guide',
+        groupKo: '앱 화면',
+        titleKo: '친절한 제작 가이드',
+        subtitleKo: '베이스·아이템 붙여넣기 → 스펙 천장·실시간 시세·단계별 레시피',
+        keywords: 'craft guide 제작 가이드 베이스 천장 옵션 시세 얼마 레시피 poe2way',
+        run: () => { store.setReforgeSubTab('guide'); store.setActiveView('reforge'); },
+      },
+      {
         id: 'nav-craft',
         groupKo: '앱 화면',
         titleKo: '제작 시뮬레이터',
