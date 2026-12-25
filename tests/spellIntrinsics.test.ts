@@ -50,7 +50,7 @@ describe('verified 1.0 spell intrinsics', () => {
     expect(spellIntrinsicCoverage).toMatchObject({
       includedSkillCount: 8,
       includedLevelCount: 320,
-      dumpSpellHitCandidateCount: 36,
+      dumpSpellHitCandidateCount: 35,
     });
     expect(spellIntrinsicCoverage.excludedSkillIds).toContain('FireballPlayer');
     expect(spellIntrinsicCoverage.excludedSkillIds).toContain('BallLightningPlayer');

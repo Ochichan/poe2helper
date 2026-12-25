@@ -17,7 +17,7 @@ const output = join(dataDir, 'poe2-craft-db.json');
 // Only the literal table syntax in GGG's generated item data is accepted. Unknown syntax must
 // fail a sync instead of executing upstream code or silently dropping a field.
 function parseTable(source) {
-  const scanner = /\s+|--[^\n]*|"(?:\\.|[^"\\])*"|\[\[[\s\S]*?\]\]|-?\d+(?:\.\d+)?|[A-Za-z_]\w*|[{}[\]=,]/gy;
+  const scanner = /\s+|--[^\n]*|"(?:\\.|[^"\\])*"|\[\[[\s\S]*?\]\]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Za-z_]\w*|[{}[\]=,]/gy;
   const tokens = [];
   for (let offset = 0; offset < source.length;) {
     const token = scanner.exec(source);
@@ -202,15 +202,19 @@ function extract(data, pin, names, templates, verifiedItems) {
       const rawText = raw.trim();
       const [nameEn, ...lines] = rawText.split(/\r?\n/);
       const variants = lines.filter(line => line.startsWith('Variant: '));
-      const current = variants.indexOf('Variant: Current') + 1;
+      const currentVariant = variants.indexOf('Variant: Current') + 1;
+      const versions = lines.filter(line => line.startsWith('Version: '));
+      const currentVersion = versions.indexOf('Version: Current') + 1;
       const candidates = lines.flatMap(line => {
-        const tag = /^\{variant:([\d,]+)\}/.exec(line);
+        const tag = /^\{(variant|version):([\d,]+)\}/.exec(line);
         const name = tag ? line.slice(tag[0].length) : line;
-        return baseSlots.has(name) ? [{ name, variants: tag?.[1].split(',').map(Number) }] : [];
+        return baseSlots.has(name) ? [{ name, kind: tag?.[1], ids: tag?.[2].split(',').map(Number) }] : [];
       });
       if (!nameEn || !candidates.length) throw new Error('Unknown unique base: ' + nameEn);
       const baseNames = [...new Set(candidates.map(base => base.name))];
-      const baseName = candidates.find(base => !base.variants || base.variants.includes(current))?.name ?? null;
+      const baseName = candidates.find(base =>
+        !base.ids || (base.kind === 'version' ? base.ids.includes(currentVersion) : base.ids.includes(currentVariant))
+      )?.name ?? null;
       const slot = baseSlots.get(baseName ?? baseNames[0]);
       const id = [category, nameEn, baseNames.join('|')].join('/');
       uniques.push({ id, ...nameFields(nameEn, 'uniques'), baseName, baseNames, slot, rawText });

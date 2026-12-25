@@ -1,3 +1,9 @@
+import {
+  defaultGrantedSkillLevelForItemLevel,
+  findBloodforgedTriggerByModLine,
+  findBloodforgedTriggerBySkillName,
+  isGrantsSkillLine,
+} from '../data/bloodforgedSkills';
 import type { Trade2ApiListingEntry, Trade2ApiModEntry } from '../services/trade2Client';
 import { tradeStatTemplateMatches, type TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import type { MarketRatesPayload } from '../types/poe2';
@@ -307,10 +313,12 @@ export function trade2EntryToPobListing(
   const runeLines = formatMods(item.runeMods, 'rune');
   if (runeLines.length > 0) sections.push(runeLines);
 
-  const implicitLines = formatMods(item.implicitMods, 'implicit');
-  if (implicitLines.length > 0) {
-    sections.push([`Implicits: ${implicitLines.length}`, ...implicitLines]);
+  const grantedSkillLines: string[] = [];
+  for (const grant of item.grantedSkills ?? []) {
+    const line = formatPropertyLine(grant);
+    if (line) grantedSkillLines.push(line);
   }
+  const rawImplicitLines = formatMods(item.implicitMods, 'implicit');
 
   // Fractured / Desecrated / Explicit / Crafted mods
   const explicitBlock = [
@@ -319,6 +327,33 @@ export function trade2EntryToPobListing(
     ...formatMods(item.explicitMods),
     ...formatMods(item.craftedMods, 'crafted'),
   ];
+
+  // Synthesize missing `Grants Skill: Level N <Name>` implicit when a Bloodmarked trigger suffix
+  // appears on a Trade2 listing without a matching implicit/grantedSkills entry.
+  const implicitLines = [...grantedSkillLines, ...rawImplicitLines];
+  const existingGrants = new Set<string>();
+  for (const line of implicitLines) {
+    const clean = line.replace(/\s*\((?:implicit|enchant)\)\s*$/i, '').trim();
+    const m =
+      clean.match(/^grants\s+skill\s*:\s*(?:level\s+\d+(?:\.\d+)?\s+)?(.+)$/i) ||
+      clean.match(/^스킬\s*부여\s*:\s*(?:(?:레벨\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*레벨)\s+)?(.+)$/);
+    if (!m) continue;
+    const matched = findBloodforgedTriggerBySkillName(m[1]);
+    existingGrants.add((matched?.grantedSkillNameEn ?? m[1]).trim().toLowerCase());
+  }
+  const defaultGrantLevel = defaultGrantedSkillLevelForItemLevel(item.ilvl);
+  for (const line of explicitBlock) {
+    const trig = findBloodforgedTriggerByModLine(line);
+    if (!trig) continue;
+    const key = trig.grantedSkillNameEn.toLowerCase();
+    if (!existingGrants.has(key)) {
+      existingGrants.add(key);
+      implicitLines.push(`Grants Skill: Level ${defaultGrantLevel} ${trig.grantedSkillNameEn}`);
+    }
+  }
+  if (implicitLines.length > 0) {
+    sections.push([`Implicits: ${implicitLines.length}`, ...implicitLines]);
+  }
   if (explicitBlock.length > 0) sections.push(explicitBlock);
 
   if (item.corrupted) {
@@ -627,6 +662,13 @@ export function toPob2EnglishItemText(
 
   const implicit: string[] = [];
   const explicit: string[] = [];
+  const grantedSkillNames = new Set<string>();
+  const recordGrant = (line: string) => {
+    const m = line.match(/^grants\s+skill\s*:\s*(?:level\s+\d+(?:\.\d+)?\s+)?(.+)$/i);
+    if (!m) return;
+    const matched = findBloodforgedTriggerBySkillName(m[1]);
+    grantedSkillNames.add((matched?.grantedSkillNameEn ?? m[1]).trim().toLowerCase());
+  };
   for (const mod of parsed.mods) {
     if (/^(?:Implicits|고정\s*속성)\s*:\s*\d+$/i.test(mod.text.trim())) continue;
     let enText = mod.text;
@@ -640,8 +682,22 @@ export function toPob2EnglishItemText(
       }
     }
     const suffix = mod.kind === 'fractured' ? ' (fractured)' : mod.kind === 'rune' ? ' (rune)' : '';
-    if (mod.kind === 'implicit') implicit.push(enText);
-    else explicit.push(`${enText}${suffix}`);
+    if (mod.kind === 'implicit' || (isGrantsSkillLine(enText) && mod.kind !== 'fractured')) {
+      implicit.push(enText);
+      recordGrant(enText);
+    } else {
+      explicit.push(`${enText}${suffix}`);
+    }
+  }
+  const defaultSkillLevel = defaultGrantedSkillLevelForItemLevel(parsed.itemLevel);
+  for (const line of explicit) {
+    const trig = findBloodforgedTriggerByModLine(line);
+    if (!trig) continue;
+    const key = trig.grantedSkillNameEn.toLowerCase();
+    if (!grantedSkillNames.has(key)) {
+      grantedSkillNames.add(key);
+      implicit.push(`Grants Skill: Level ${defaultSkillLevel} ${trig.grantedSkillNameEn}`);
+    }
   }
 
   const out: string[] = [];

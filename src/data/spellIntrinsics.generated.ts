@@ -2,10 +2,10 @@
 // Do not edit by hand; intrinsic hit ranges are not full-skill DPS.
 
 export const SPELL_INTRINSICS_SOURCE = {
-  "gameVersion": "1.0.0.1",
-  "gameDump": "poe2-1.0.0.1/skills.min.json",
-  "archiveSha256": "ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec",
-  "independentVerification": "Local GGPK export-pob: Gems.json and Skills/act_int.json"
+  "gameVersion": "1.0.1.2.2",
+  "gameDump": "poe2-1.0.1.2.2/skills.min.json",
+  "archiveSha256": "2dc206549f9a11f98aa30991bbe261e3d0f60734cb5ff918a2510238d1e86620",
+  "independentVerification": "PoB2 0.28.1 (cce19dded6): Gems.lua and Skills/act_int.lua"
 } as const;
 
 export const SPELL_INTRINSIC_SKILLS = {
@@ -1694,7 +1694,7 @@ export const SPELL_INTRINSIC_SKILLS = {
 export const SPELL_INTRINSIC_COVERAGE = {
   "includedSkillCount": 8,
   "includedLevelCount": 320,
-  "dumpSpellHitCandidateCount": 36,
+  "dumpSpellHitCandidateCount": 35,
   "excludedSkillIds": [
     "BallLightningPlayer",
     "EmberFusilladePlayer",

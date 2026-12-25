@@ -1,3 +1,4 @@
+import { BLOODFORGED_DIRECT_GRANT_SKILLS, BLOODFORGED_TRIGGER_SKILLS } from '../data/bloodforgedSkills';
 import { enabledLinkedSockets, remapMainSelection, isTriggerGroup, selectedFullDps, socketSelection } from '../engine/pobIntegrity';
 import { TriggerDetails } from './build/TriggerDetails';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
@@ -33,6 +34,13 @@ function resetSupportMetaForSwap(setup: SkillLinkSetup, idx: number, nextLen: nu
     supportCorruptLevels: syncSupportMeta(setup.supportCorruptLevels, setup.supportIds.length, nextLen, idx, 0),
   };
 }
+
+const BLOODFORGED_NAME_KO_BY_SKILL_ID = new Map<string, string>([
+  ...BLOODFORGED_TRIGGER_SKILLS.flatMap((t): Array<[string, string]> =>
+    t.altSkillId ? [[t.skillId, t.grantedSkillNameKo], [t.altSkillId, t.grantedSkillNameKo]] : [[t.skillId, t.grantedSkillNameKo]],
+  ),
+  ...BLOODFORGED_DIRECT_GRANT_SKILLS.map((d): [string, string] => [d.skillId, d.grantedSkillNameKo]),
+]);
 
 interface BuildSkillsPanelProps {
   store: AppStore;
@@ -236,6 +244,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     return bundle.gems.supportGems
       .filter((g) => {
         if (g.name.startsWith('[DNT-UNUSED]')) return false;
+        if (g.id.startsWith('Triggered')) return false;
         if (effectiveDpsFilter) {
           const hasStat =
             g.calculationAvailable !== false &&
@@ -256,6 +265,94 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   }, [bundle, supportFilterMode, dpsSupportTotalCount, supportSearch]);
 
   if (!bundle || !report || !skillsSummary) return null;
+  const importedItemGrantedSkills = (pob.grantedSkills ?? []).filter((g) => g.source.startsWith('Item:'));
+  const renderGrantedSkillBars = () => (
+    <>
+      {skillsSummary.grantedSkillsDetected.length > 0 && (
+        <div
+          className="panel-footer"
+          style={{ flexWrap: 'wrap', gap: 8, background: 'rgba(212, 168, 83, 0.06)' }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--gold-bright)', fontWeight: 600 }}>
+            <Sparkles size={13} />
+            장비 부여 스킬 감지 ({skillsSummary.grantedSkillsDetected.length}개):
+          </span>
+          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            {skillsSummary.grantedSkillsDetected.map((gs) => {
+              const alreadyAdded = Boolean(
+                gs.matchedSkill &&
+                  (pob.skills.some(
+                    (s) => s.grantedBySlot === gs.slotId && s.activeSkillId === gs.matchedSkill!.id,
+                  ) ||
+                    (pob.grantedSkills ?? []).some(
+                      (g) => g.grantedBySlot === gs.slotId && g.activeSkillId === gs.matchedSkill!.id,
+                    )),
+              );
+              const unavailable = !gs.matchedSkill;
+              return (
+                <button
+                  key={`${gs.slotId}-${gs.rawName}`}
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={unavailable || alreadyAdded}
+                  title={unavailable ? `"${gs.rawName}" 스킬은 현재 젬 카탈로그에 없어 자동 등록할 수 없습니다.` : undefined}
+                  onClick={() => {
+                    if (!gs.matchedSkill) return;
+                    store.addPob2SkillSetup(gs.matchedSkill.id, {
+                      nameKo: `[부여] ${gs.matchedSkill.nameKo}`,
+                      groupName: '부여 스킬',
+                      grantedBySlot: gs.slotId,
+                      gemLevel: gs.grantedLevel,
+                      supportIds: [],
+                    });
+                  }}
+                >
+                  <Plus size={12} />
+                  {gs.slotKo}: {gs.matchedSkill?.nameKo ?? gs.rawName} Lv.{gs.grantedLevel}{' '}
+                  {unavailable ? '(미지원 스킬)' : alreadyAdded ? '(등록됨)' : '등록'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {importedItemGrantedSkills.length > 0 && (
+        <div
+          className="panel-footer"
+          style={{ flexWrap: 'wrap', gap: 8, background: 'rgba(106, 184, 214, 0.06)' }}
+          aria-label="가져온 장비 부여 스킬"
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)', fontWeight: 600, fontSize: 12 }}>
+            <Sparkles size={13} />
+            PoB2 장비 부여 스킬 ({importedItemGrantedSkills.length}개):
+          </span>
+          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            {importedItemGrantedSkills.map((g) => {
+              const sk = bundle.gems.activeSkills.find((a) => a.id === g.activeSkillId);
+              const labelKo = sk?.nameKo ?? BLOODFORGED_NAME_KO_BY_SKILL_ID.get(g.activeSkillId) ?? g.nameKo;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`btn btn-sm ${g.enabled ? 'btn-gold-outline' : 'btn-ghost'}`}
+                  onClick={() =>
+                    store.setPob2State((prev) => ({
+                      ...prev,
+                      grantedSkills: prev.grantedSkills?.map((item) =>
+                        item.id === g.id ? { ...item, enabled: !item.enabled } : item,
+                      ),
+                    }))
+                  }
+                >
+                  {g.enabled ? 'ON' : 'OFF'} · {labelKo} Lv.{g.gemLevel} (보조 {g.supportIds.filter(Boolean).length})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>
+  );
   if (!activeSetup) {
     return (
       <section className="panel" aria-label="스킬 그룹 없음" data-testid="empty-imported-skills">
@@ -277,6 +374,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             </button>
           </div>
         </div>
+        {renderGrantedSkillBars()}
       </section>
     );
   }
@@ -687,49 +785,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           </table>
         </div>
 
-        {skillsSummary.grantedSkillsDetected.length > 0 && (
-          <div
-            className="panel-footer"
-            style={{ flexWrap: 'wrap', gap: 8, background: 'rgba(212, 168, 83, 0.06)' }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--gold-bright)', fontWeight: 600 }}>
-              <Sparkles size={13} />
-              장비 부여 스킬 감지 ({skillsSummary.grantedSkillsDetected.length}개):
-            </span>
-            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-              {skillsSummary.grantedSkillsDetected.map((gs) => {
-                const alreadyAdded = Boolean(
-                  gs.matchedSkill &&
-                    pob.skills.some(
-                      (s) => s.grantedBySlot === gs.slotId && s.activeSkillId === gs.matchedSkill!.id,
-                    ),
-                );
-                const unavailable = !gs.matchedSkill;
-                return (
-                  <button
-                    key={`${gs.slotId}-${gs.rawName}`}
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={unavailable || alreadyAdded}
-                    title={unavailable ? `"${gs.rawName}" 스킬은 현재 젬 카탈로그에 없어 자동 등록할 수 없습니다.` : undefined}
-                    onClick={() => {
-                      if (!gs.matchedSkill) return;
-                      store.addPob2SkillSetup(gs.matchedSkill.id, {
-                        nameKo: `[부여] ${gs.matchedSkill.nameKo}`,
-                        groupName: '부여 스킬',
-                        grantedBySlot: gs.slotId,
-                      });
-                    }}
-                  >
-                    <Plus size={12} />
-                    {gs.slotKo}: {gs.matchedSkill?.nameKo ?? gs.rawName}{' '}
-                    {unavailable ? '(미지원 스킬)' : alreadyAdded ? '(등록됨)' : '등록'}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {renderGrantedSkillBars()}
       </section>
 
       <div className="equal-split">

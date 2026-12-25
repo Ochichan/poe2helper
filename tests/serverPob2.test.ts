@@ -95,7 +95,7 @@ describe('Opt-in Self-Hosted Server PoB2 Compute Fallback (WP-11)', () => {
     expect(outRes.status).toBe(200);
     const out = await outRes.json();
     expect(out.ok).toBe(true);
-    expect(out.result.player.Life).toBe(1937);
+    expect(out.result.player.Life).toBe(1825);
     expect(out.result.player.EnergyShield).toBe(3155);
     expect(out.result.player.CombinedDPS).toBeCloseTo(2354.66, 4);
   }, 60_000);

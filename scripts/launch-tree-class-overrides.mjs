@@ -10,11 +10,11 @@ const DATA = path.join(ROOT, 'src', 'data');
 
 export const GGG_LAUNCH_TREE_SOURCE = Object.freeze({
   repo: 'grindinggear/poe2-skilltree-export',
-  commit: '73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18',
-  url: 'https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json',
+  commit: '1a72b08b75823aae3110523a81f164a99511e7e7',
+  url: 'https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/1a72b08b75823aae3110523a81f164a99511e7e7/data.json',
 });
 
-const PINNED_COUNTS = Object.freeze({ skillOverrides: 324, classPairs: 223, ascendancyPairs: 13 });
+const PINNED_COUNTS = Object.freeze({ skillOverrides: 337, classPairs: 223, ascendancyPairs: 13 });
 
 function readableText(value) {
   return String(value)

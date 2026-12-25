@@ -104,7 +104,7 @@ describe('manual passive simulator', () => {
     expect(base.allocatedNodeIds.filter(id => !Object.hasOwn(before.passiveOwnership, id))).toEqual([]);
     expect(result.rows[0].single).toBe(0);
     expect(result.rows[0].delta).toBeCloseTo(129.62, 2);
-    expect(result.rows[3]).toMatchObject({ current: 1884, result: 1 });
+    expect(result.rows[3]).toMatchObject({ current: 1794, result: 1 });
     expect(comparePassiveOutputs(before, results[7].result, results[2].result, str).rows[0].delta).toBe(0);
     expect(comparePassiveOutputs(before, results[9].result, results[3].result, remove).rows[0].delta).toBeCloseTo(-77.04, 2);
     expect(results[11].result.player.CombinedDPS).toBe(before.player.CombinedDPS);

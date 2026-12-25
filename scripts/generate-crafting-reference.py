@@ -7,8 +7,8 @@ from pathlib import Path
 import re
 from zipfile import ZipFile
 
-VERSION = "1.0.0.3.3"
-SHA256 = "97077cd5037ab1e3c96ed29e5b99525c4381fe57fd93fc37e5b46a094256ab88"
+VERSION = "1.0.1.2.2"
+SHA256 = "2dc206549f9a11f98aa30991bbe261e3d0f60734cb5ff918a2510238d1e86620"
 DATA = Path(__file__).resolve().parents[1] / "src/data"
 
 

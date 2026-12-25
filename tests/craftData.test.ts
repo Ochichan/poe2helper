@@ -42,33 +42,33 @@ describe('pinned craft catalog', () => {
     expect(release.uniques).toHaveLength(517);
     expect(releaseCraft).toMatchObject({
       source: {
-        gameVersion: '1.0.0.3.3',
-        artifactSha256: '97077cd5037ab1e3c96ed29e5b99525c4381fe57fd93fc37e5b46a094256ab88',
-        modsByBaseSha256: '2e2f9ee7b77f74198638e6fbf9e9a90d32432d0442a7e63f3345e2facca38a9f',
+        gameVersion: '1.0.1.2.2',
+        artifactSha256: '2dc206549f9a11f98aa30991bbe261e3d0f60734cb5ff918a2510238d1e86620',
+        modsByBaseSha256: '173b6120e49d7efc5dc0b50da1eb9a1e500d13736663f1e9edfa9280bc3a1b6d',
       },
       bases: expect.any(Array), mods: expect.any(Array), pools: expect.any(Object),
     });
-    expect(releaseCraft.bases).toHaveLength(1852);
-    expect(releaseCraft.mods).toHaveLength(1628);
+    expect(releaseCraft.bases).toHaveLength(1881);
+    expect(releaseCraft.mods).toHaveLength(1630);
     const bladeId = 'Metadata/Items/Weapons/OneHandWeapons/Daggers/EtherealBlade1';
     expect(legacy.bases.some(base => base.id === bladeId)).toBe(true);
     expect(catalog.find(entry => entry.id === bladeId)?.detail).toContain('카탈로그 전용');
     expect(db.bases.some(base => base.id === bladeId)).toBe(false);
-    expect(db.bases.every(base => base.dataVersion === '1.0.0.3.3')).toBe(true);
+    expect(db.bases.every(base => base.dataVersion === '1.0.1.2.2')).toBe(true);
     expect(Object.keys(releaseCraft.pools)).toHaveLength(79);
     expect(catalog.find(entry => entry.nameEn === 'Gothic Sword')).toMatchObject({
-      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.3\.3[\s\S]*mods_by_base 확정 후보[\s\S]*PoB2 레벨 감쇠 가중치 모델/),
+      kind: 'base', detail: expect.stringMatching(/1\.0\.1\.2\.2[\s\S]*mods_by_base 확정 후보[\s\S]*PoB2 레벨 감쇠 가중치 모델/),
     });
     expect(db.bases.find(base => base.nameEn === 'Gothic Sword')).toMatchObject({
-      dataVersion: '1.0.0.3.3', probabilityModel: 'pob2-level-model', calculatorSupported: true,
+      dataVersion: '1.0.1.2.2', probabilityModel: 'pob2-level-model', calculatorSupported: true,
       poolModIds: expect.arrayContaining(['LocalIncreasedPhysicalDamagePercent1']),
     });
     expect(db.bases.find(base => base.nameEn === 'Attuned Wand')).toMatchObject({
-      dataVersion: '1.0.0.3.3', probabilityModel: 'pob2-level-model', calculatorSupported: true, nameKo: '조율된 마법봉',
+      dataVersion: '1.0.1.2.2', probabilityModel: 'pob2-level-model', calculatorSupported: true, nameKo: '조율된 마법봉',
     });
-    expect(bloodforged).toMatchObject({ gameVersion: '1.0.0.3.3', probabilityAvailable: false, rows: expect.any(Array) });
-    expect(bloodforged.rows).toHaveLength(70);
-    expect(catalog.filter(entry => entry.kind === 'special' && entry.id.startsWith('Conquerors'))).toHaveLength(70);
+    expect(bloodforged).toMatchObject({ gameVersion: '1.0.1.2.2', probabilityAvailable: false, rows: expect.any(Array) });
+    expect(bloodforged.rows).toHaveLength(74);
+    expect(catalog.filter(entry => entry.kind === 'special' && entry.id.startsWith('Conquerors'))).toHaveLength(74);
   });
 
   it('inherits trade mappings only when the exact 1.0 stat wording and range shape still match', () => {
@@ -149,7 +149,7 @@ describe('pinned craft catalog', () => {
     expect(db.mods.some((mod) => mod.stats.some((stat) => stat.textKo?.includes('최대 생명력')))).toBe(true);
     expect(db.uniques.find(item => item.nameEn === 'Hand of Wisdom and Action')?.baseName).toBe('Spiral Wraps');
     expect(db.uniques.find(item => item.nameEn === "Voll's Protector")).toMatchObject({
-      baseName: null, baseNames: ['Ironclad Vestments', 'Plated Vestments'],
+      baseName: 'Plated Vestments', baseNames: ['Ironclad Vestments', 'Plated Vestments'],
     });
     expect(db.uniques.some((item) => item.rawText.includes('Headhunter'))).toBe(true);
   });

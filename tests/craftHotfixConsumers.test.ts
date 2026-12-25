@@ -84,7 +84,7 @@ function candidates(item: ParsedItem, vial: BloodvialId): string[] {
   return evaluateReforge(item, suffix.id, preset, vial).candidates.map(candidate => candidate.mod.id);
 }
 
-describe('1.0.0.3.3 craft and reforge consumers', () => {
+describe('1.0.1.2.2 craft and reforge consumers', () => {
   it('makes every launch unique searchable by its client Korean name and retains previous search names', () => {
     const entries = craftCatalog(releaseDb, null).filter(entry => entry.kind === 'unique');
     const byEnglish = new Map(entries.map(entry => [entry.nameEn, entry]));
@@ -93,7 +93,7 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
       return !entry?.nameKo || !entry.keywords.includes(entry.nameKo.toLowerCase());
     });
     expect(missing).toEqual([]);
-    expect(byEnglish.get("Seske's Spoon")).toMatchObject({ id: 'exiledata-unique-513', nameKo: '세스케의 숟가락' });
+    expect(byEnglish.get("Seske's Spoon")).toMatchObject({ id: "dagger/Seske's Spoon/Crone Knife", nameKo: '세스케의 숟가락' });
     expect(byEnglish.get('Greentusk')?.nameKo).toBe('초록엄니');
     expect(byEnglish.get('Agnar')?.nameKo).toBe('아그나');
     expect(byEnglish.get('The Everlasting Gaze')).toMatchObject({
@@ -103,11 +103,11 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
 
   it('labels current equipment and Bloodforged sources without relabelling the pinned 1.0.0.1 catalog', () => {
     const catalog = craftCatalog(releaseDb, null);
-    expect(releaseDb.releaseSource?.gameVersion).toBe('1.0.0.3.3');
-    expect(releaseDb.bases.every(base => base.dataVersion === '1.0.0.3.3')).toBe(true);
-    expect(BLOODFORGED_SOURCE_VERSION).toBe('1.0.0.3.3');
-    expect(BLOODFORGED_CANDIDATE_COUNT).toBe(70);
-    expect(catalog.find(entry => entry.id === 'ConquerorsBowAttacksRepeat1')?.detail).toContain('1.0.0.3.3');
+    expect(releaseDb.releaseSource?.gameVersion).toBe('1.0.1.2.2');
+    expect(releaseDb.bases.every(base => base.dataVersion === '1.0.1.2.2')).toBe(true);
+    expect(BLOODFORGED_SOURCE_VERSION).toBe('1.0.1.2.2');
+    expect(BLOODFORGED_CANDIDATE_COUNT).toBe(74);
+    expect(catalog.find(entry => entry.id === 'ConquerorsBowAttacksRepeat1')?.detail).toContain('1.0.1.2.2');
     expect(catalog.find(entry => entry.id === 'Metadata/Items/Weapons/OneHandWeapons/Daggers/EtherealBlade1')?.detail)
       .toContain('1.0.0.1 출시 카탈로그 전용');
 
@@ -124,7 +124,7 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
       targetModIds: [eligibleCraftMods(unavailableDb, base.id, 82)[0].id],
       trials: 1000,
       seed: 1,
-    })).toThrow('버전 1.0.0.3.3 데이터는 후보 자격만');
+    })).toThrow('버전 1.0.1.2.2 데이터는 후보 자격만');
   });
 
   it('exposes each new level-65 candidate only on the verified weapon tags', () => {
@@ -200,10 +200,14 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
       candidates: [],
     });
     expect(evaluateReforge(sceptre, null, preset, 'none')).toMatchObject({ eligible: true });
+    // Patch 1.0.1 (1.0.1.2.2) enabled Bloodvial of Komaki suffixes on Sceptres (ilvl 65+).
     for (const item of [rareItem('Sceptres', 'Rattling Sceptre', 65), rareItem('셉터', '덜컹대는 셉터', 65)]) {
-      expect(evaluateReforge(item, null, preset, 'komaki')).toMatchObject({
-        eligible: false, eligibilityKnown: false, probabilityKnown: false, candidates: [],
-      });
+      const res = evaluateReforge(item, null, preset, 'komaki');
+      expect(res).toMatchObject({ eligible: true, eligibilityKnown: true, probabilityKnown: false });
+      expect(res.candidates.map(c => c.mod.id)).toEqual(expect.arrayContaining([
+        'ConquerorsSceptreAlliesGainRage1',
+        'ConquerorsSceptrePuppetMasterEffect1',
+      ]));
     }
     expect(evaluateReforge(sceptre, null, preset, 'komaki')).toMatchObject({
       eligible: false, eligibilityKnown: true,
@@ -248,9 +252,18 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
     expect(candidates(rareItem('Targes', 'Aureate Targe'), 'eldra')).not.toContain(
       'ConquerorsBodyArmourDexAppliesToEle1',
     );
+    expect(candidates(rareItem('Targes', 'Aureate Targe'), 'eldra')).toEqual(expect.arrayContaining([
+      'ConquerorsShieldFociAdditionalTotem1',
+      'ConquerorsShieldMaxBlock1',
+    ]));
     expect(candidates(rareItem('Foci', 'Antler Focus'), 'eldra')).not.toContain(
       'ConquerorsBodyArmourManaRecoupFromEle1',
     );
+    expect(candidates(rareItem('Foci', 'Antler Focus'), 'eldra')).toEqual(expect.arrayContaining([
+      'ConquerorsShieldFociAdditionalTotem1',
+      'ConquerorsShieldFociCooldownRecovery1',
+      'ConquerorsShieldFociReducedCritDamageTaken1',
+    ]));
     expect(candidates(rareItem('Body Armours', 'Grand Regalia'), 'eldra')).toEqual(expect.arrayContaining([
       'ConquerorsBodyArmourAvoidArmourBreak1',
       'ConquerorsBodyArmourDexAppliesToEle1',
@@ -258,8 +271,8 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
     ]));
   });
 
-  it('matches all 1,852 shipped bases in English and Korean with exact faction-pair totals', () => {
-    expect(releaseDb.bases).toHaveLength(1852);
+  it('matches all 1,881 shipped bases in English and Korean with exact faction-pair totals', () => {
+    expect(releaseDb.bases).toHaveLength(1881);
     const totals: Record<Exclude<BloodvialId, 'none'>, number> = {
       komaki: 0,
       eldra: 0,
@@ -290,7 +303,7 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
       koreanMatches += 1;
     }
 
-    expect(koreanMatches).toBe(1852);
-    expect(totals).toEqual({ komaki: 1681, eldra: 4235, rithva: 296, sevira: 290 });
+    expect(koreanMatches).toBe(1881);
+    expect(totals).toEqual({ komaki: 1741, eldra: 5269, rithva: 308, sevira: 300 });
   });
 });

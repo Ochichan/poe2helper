@@ -386,7 +386,8 @@ export function transpileLuaOptionalChaining(src) {
             else if (tokens[cur].type === 'punct' && tokens[cur].text === ']') depth -= 1;
             cur += 1;
           }
-          const keyExpr = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+          const rawKey = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+          const keyExpr = transpileLuaOptionalChaining(rawKey).source;
           expr = `__wl_opt(${expr}, ${keyExpr})`;
           continue;
         }
@@ -395,6 +396,32 @@ export function transpileLuaOptionalChaining(src) {
           cur += 1;
           expr = `__wl_opt(${expr}, "${field}")`;
           continue;
+        }
+        if (cur < tokens.length && tokens[cur].type === 'punct' && tokens[cur].text === ':') {
+          cur += 1;
+          while (cur < tokens.length && tokens[cur].type === 'ws') cur += 1;
+          if (cur < tokens.length && tokens[cur].type === 'ident') {
+            const method = tokens[cur].text;
+            cur += 1;
+            while (cur < tokens.length && tokens[cur].type === 'ws') cur += 1;
+            if (cur < tokens.length && tokens[cur].type === 'punct' && tokens[cur].text === '(') {
+              let depth = 1;
+              const argStart = cur + 1;
+              cur += 1;
+              while (cur < tokens.length && depth > 0) {
+                if (tokens[cur].type === 'punct' && tokens[cur].text === '(') depth += 1;
+                else if (tokens[cur].type === 'punct' && tokens[cur].text === ')') depth -= 1;
+                cur += 1;
+              }
+              const rawArgs = tokens.slice(argStart, cur - 1).map((x) => x.text).join('');
+              const argsExpr = transpileLuaOptionalChaining(rawArgs).source.trim();
+              // Preserve Pluto short-circuit semantics when arguments are present so args are not evaluated if receiver is nil.
+              expr = argsExpr
+                ? `(function(__wl_o) if __wl_o ~= nil then return __wl_o:${method}(${argsExpr}) end end)(${expr})`
+                : `__wl_optcall(${expr}, "${method}")`;
+              continue;
+            }
+          }
         }
         throw new Error(`Unexpected token after optional chain: ${tokens[cur]?.text}`);
       }
@@ -407,7 +434,8 @@ export function transpileLuaOptionalChaining(src) {
           else if (tokens[cur].type === 'punct' && tokens[cur].text === ']') depth -= 1;
           cur += 1;
         }
-        const keyExpr = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+        const rawKey = tokens.slice(keyStart, cur - 1).map((x) => x.text).join('');
+        const keyExpr = transpileLuaOptionalChaining(rawKey).source;
         expr = `__wl_opt(${expr}, ${keyExpr})`;
         continue;
       }
@@ -561,6 +589,51 @@ export function transpileLuaArrowLambdas(src) {
   return { source: tokens.map((t) => t.text).join(''), count };
 }
 
+export function transpileLuaConstDeclarations(src) {
+  const tokens = tokenizeLua(src);
+  let count = 0;
+  const prevNonTrivia = (idx) => {
+    let j = idx - 1;
+    while (j >= 0 && (tokens[j].type === 'ws' || tokens[j].type === 'newline' || tokens[j].type === 'comment')) j -= 1;
+    return j >= 0 ? tokens[j] : null;
+  };
+  const nextNonTrivia = (idx) => {
+    let j = idx + 1;
+    while (j < tokens.length && (tokens[j].type === 'ws' || tokens[j].type === 'comment')) j += 1;
+    return j < tokens.length ? tokens[j] : null;
+  };
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t.type !== 'ident' || t.text !== 'const') continue;
+    const prev = prevNonTrivia(i);
+    if (prev && prev.type === 'punct' && (prev.text === '.' || prev.text === ':')) continue;
+    const next = nextNonTrivia(i);
+    if (!next || next.type !== 'ident') continue;
+    // Statement-leading `const x = ...` or `const a, b = ...`
+    let k = i + 1;
+    while (k < tokens.length && (tokens[k].type === 'ws' || tokens[k].type === 'comment')) k += 1;
+    let isDecl = false;
+    while (k < tokens.length && tokens[k].type === 'ident') {
+      k += 1;
+      while (k < tokens.length && (tokens[k].type === 'ws' || tokens[k].type === 'comment')) k += 1;
+      if (k < tokens.length && tokens[k].type === 'punct' && tokens[k].text === ',') {
+        k += 1;
+        while (k < tokens.length && (tokens[k].type === 'ws' || tokens[k].type === 'comment')) k += 1;
+        continue;
+      }
+      if (k < tokens.length && tokens[k].type === 'punct' && tokens[k].text === '=') {
+        isDecl = true;
+      }
+      break;
+    }
+    if (isDecl) {
+      tokens[i] = { type: 'rewritten', text: 'local' };
+      count += 1;
+    }
+  }
+  return { source: tokens.map((t) => t.text).join(''), count };
+}
+
 function buildWebBundle() {
   const pin = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
   const desktopEntries = unpackWLPK1(fs.readFileSync(srcBundlePath));
@@ -577,12 +650,13 @@ function buildWebBundle() {
     let fileOpt = 0;
     let fileCont = 0;
     let fileLambda = 0;
+    let fileConst = 0;
 
     if (entry.path === 'runtime/lua/dkjson.lua' && /local _ENV = nil/.test(src)) {
       // PoB2's patched dkjson.lua adds sortedkeys() using global `table.sort` below `local _ENV = nil`
       // (a no-op in LuaJIT/5.1, fatal in Lua 5.4). Keep _ENV intact in Lua 5.4.
       src = src.replace(/local _ENV = nil/, '-- local _ENV = nil (Lua 5.4 shim for PoB2 sortedkeys)');
-      rewrittenFiles.push({ path: entry.path, compound: 0, optChain: 0, bareContinue: 0, arrowLambda: 0, envFix: 1 });
+      rewrittenFiles.push({ path: entry.path, compound: 0, optChain: 0, bareContinue: 0, arrowLambda: 0, constDecl: 0, envFix: 1 });
       return { path: entry.path, data: Buffer.from(src, 'utf8') };
     }
     if (/[+\-*/%.]=/.test(src)) {
@@ -605,7 +679,12 @@ function buildWebBundle() {
       src = r.source;
       fileLambda = r.count;
     }
-    const totalFile = fileCompound + fileOpt + fileCont + fileLambda;
+    if (/\bconst\b/.test(src)) {
+      const r = transpileLuaConstDeclarations(src);
+      src = r.source;
+      fileConst = r.count;
+    }
+    const totalFile = fileCompound + fileOpt + fileCont + fileLambda + fileConst;
     if (totalFile > 0) {
       totalCompound += fileCompound;
       totalOptChain += fileOpt;
@@ -617,6 +696,7 @@ function buildWebBundle() {
         optChain: fileOpt,
         bareContinue: fileCont,
         arrowLambda: fileLambda,
+        constDecl: fileConst,
       });
       return { path: entry.path, data: Buffer.from(src, 'utf8') };
     }

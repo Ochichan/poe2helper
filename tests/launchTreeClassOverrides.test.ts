@@ -16,9 +16,9 @@ const launchTree = launchTreeJson as unknown as Pob2TreeData;
 
 describe('official launch class override generator', () => {
   it('pins all official overrides and class/ascendancy relations', () => {
-    expect(launchOverrides.source.commit).toBe('73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18');
+    expect(launchOverrides.source.commit).toBe('1a72b08b75823aae3110523a81f164a99511e7e7');
     expect(launchOverrides.counts).toEqual({
-      skillOverrides: 324,
+      skillOverrides: 337,
       classPairs: 223,
       ascendancyPairs: 13,
     });

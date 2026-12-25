@@ -723,14 +723,14 @@ describe('TOP 5 ROI Improvements — End-to-End Verification Proof', () => {
       expect(sorcTx.ok).toBe(true);
       expect(warTx.ok).toBe(true);
 
-      // Sorceress golden outputs: Life=1937, ES=3155
-      expect(sorcA.result.player.Life).toBe(1937);
+      // Sorceress golden outputs (PoB2 0.28.1): Life=1825, ES=3155
+      expect(sorcA.result.player.Life).toBe(1825);
       expect(sorcA.result.player.EnergyShield).toBe(3155);
-      expect(sorcTx.results[0].result.player.Life).toBe(1937);
+      expect(sorcTx.results[0].result.player.Life).toBe(1825);
       expect(sorcTx.results[0].result.player.EnergyShield).toBe(3155);
 
       // Warrior outputs must NEVER be contaminated by Sorceress values and must match across both calls
-      expect(warA.result.player.Life).not.toBe(1937);
+      expect(warA.result.player.Life).not.toBe(1825);
       expect(warA.result.player.EnergyShield).not.toBe(3155);
       expect(warTx.results[0].result.player.Life).toBe(warA.result.player.Life);
       expect(warTx.results[0].result.player.EnergyShield).toBe(warA.result.player.EnergyShield);

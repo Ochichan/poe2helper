@@ -17,16 +17,16 @@ describe('pinned offline 1.0 launch tree', () => {
     expect(launchTree.version).toBe('1_0');
     expect(calculatorTree.version).toBe('0_5');
     expect(vendorPin.repo).toBe('PathOfBuildingCommunity/PathOfBuilding-PoE2');
-    expect(vendorPin.commit).toBe('868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9');
+    expect(vendorPin.commit).toBe('cce19dded62c037ef570ebbcb7080dc18adb83cb');
     expect(vendorPin.calculation?.treeVersion).toBe('1_0');
-    expect(launchTree.provenance?.ggg.commit).toBe('73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18');
+    expect(launchTree.provenance?.ggg.commit).toBe('1a72b08b75823aae3110523a81f164a99511e7e7');
     expect(launchTree.provenance?.pob2.repo).toBe('PathOfBuildingCommunity/PathOfBuilding-PoE2');
-    expect(launchTree.provenance?.pob2.commit).toBe('8522a8184509b53a9813fe296f57e9b6875925e1');
+    expect(launchTree.provenance?.pob2.commit).toBe('cce19dded62c037ef570ebbcb7080dc18adb83cb');
   });
 
   it('exposes the full visual graph with reciprocal navigation', () => {
-    expect(Object.keys(launchTree.nodes)).toHaveLength(5399);
-    expect(launchTree.edges).toHaveLength(6408);
+    expect(Object.keys(launchTree.nodes)).toHaveLength(5417);
+    expect(launchTree.edges).toHaveLength(6430);
     for (const [id, node] of Object.entries(launchTree.nodes)) {
       expect(node.officialPassiveId, id).toBeTruthy();
       for (const adjacent of node.adj) expect(launchTree.nodes[adjacent]?.adj, `${id} -> ${adjacent}`).toContain(id);
@@ -67,10 +67,10 @@ describe('pinned offline 1.0 launch tree', () => {
     expect(knightChoice.choiceEffects?.every((effect) => effect.stats.length > 0)).toBe(true);
   });
 
-  it('keeps all 960 official recipes searchable and marks graph visibility', () => {
+  it('keeps all 963 official recipes searchable and marks graph visibility', () => {
     const recipes = Object.values(launchTree.launchAnoints ?? {});
-    expect(recipes).toHaveLength(960);
-    expect(recipes.filter((entry) => entry.inGraph)).toHaveLength(942);
+    expect(recipes).toHaveLength(963);
+    expect(recipes.filter((entry) => entry.inGraph)).toHaveLength(945);
     expect(recipes.filter((entry) => !entry.inGraph)).toHaveLength(18);
     expect(launchTree.launchAnoints?.['3663']).toEqual({
       nodeId: '3663',

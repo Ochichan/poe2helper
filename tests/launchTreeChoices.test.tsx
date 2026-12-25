@@ -31,13 +31,13 @@ describe('official 1.0 launch-tree choice planning', () => {
     const storage = memoryStorage();
     let selections = {};
     const parents = Object.values(tree.nodes).filter((node) => node.choiceEffects?.length);
-    expect(parents).toHaveLength(15);
+    expect(parents).toHaveLength(14);
     for (const parent of parents) {
       selections = updateLaunchTreeChoice(tree, selections, parent.id, parent.choiceEffects![0].id);
     }
     saveLaunchTreeChoices(tree, selections, storage);
     expect(loadLaunchTreeChoices(tree, storage)).toEqual(selections);
-    expect(Object.keys(selections)).toHaveLength(15);
+    expect(Object.keys(selections)).toHaveLength(14);
     expect(Object.keys(selections).every((key) => key.startsWith('1_0:'))).toBe(true);
   });
 

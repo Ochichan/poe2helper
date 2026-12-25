@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-const GAME_VERSION = '1.0.0.1';
-const ARCHIVE_SHA256 = 'ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec';
+const GAME_VERSION = '1.0.1.2.2';
+const ARCHIVE_SHA256 = '2dc206549f9a11f98aa30991bbe261e3d0f60734cb5ff918a2510238d1e86620';
 const POB_SHA256 = {
-  'Gems.json': '9b0c4f15933aff3e0e9c2f30740b1572ba306a733f6e3dede585a0f074363439',
-  'Skills/act_int.json': '362ef53a32d7b465861c8e180c72aca4c6bbd1684760089e086e1783c737e18a',
+  'Gems.lua': '89fc159cb2a8fb62b8bdfdeb5ba38e5a88b8a42a757de6baf1af73c558d6de89',
+  'Skills/act_int.lua': 'cc2360dbe848680d1367abfbf3d19ac215790ccf0a33b7ee30c61be57767c97f',
 };
 
 function verifiedFile(file, expected) {
@@ -131,7 +131,7 @@ function numericDumpValue(row, index, label) {
 }
 
 function numericPobValue(row, index, label) {
-  const value = row?.[String(index + 1)];
+  const value = row?.[index] ?? row?.[String(index + 1)];
   if (!Number.isInteger(value)) throw new Error(`${label}: expected an encoded PoB integer value`);
   return value;
 }
@@ -223,7 +223,7 @@ function renderGenerated(catalog, coverage) {
     gameVersion: GAME_VERSION,
     gameDump: `poe2-${GAME_VERSION}/skills.min.json`,
     archiveSha256: ARCHIVE_SHA256,
-    independentVerification: 'Local GGPK export-pob: Gems.json and Skills/act_int.json',
+    independentVerification: 'PoB2 0.28.1 (cce19dded6): Gems.lua and Skills/act_int.lua',
   }, null, 2)} as const;\n\nexport const SPELL_INTRINSIC_SKILLS = ${JSON.stringify(catalog, null, 2)} as const;\n\nexport const SPELL_INTRINSIC_COVERAGE = ${JSON.stringify(coverage, null, 2)} as const;\n`;
 }
 
@@ -231,8 +231,50 @@ const args = parseArgs(process.argv.slice(2));
 verifiedFile(args.source, ARCHIVE_SHA256);
 const skills = readZipJson(args.source, 'skills.min.json');
 const pobRoot = path.resolve(args.pob);
-const pobGems = JSON.parse(verifiedFile(path.join(pobRoot, 'Gems.json'), POB_SHA256['Gems.json']).toString('utf8'));
-const pobSkills = JSON.parse(verifiedFile(path.join(pobRoot, 'Skills', 'act_int.json'), POB_SHA256['Skills/act_int.json']).toString('utf8'));
+verifiedFile(path.join(pobRoot, 'src', 'Data', 'Gems.lua'), POB_SHA256['Gems.lua']);
+verifiedFile(path.join(pobRoot, 'src', 'Data', 'Skills', 'act_int.lua'), POB_SHA256['Skills/act_int.lua']);
+const luaLoader = `
+local json = require("dkjson")
+SkillType = setmetatable({}, { __index = function(_, k) return k end })
+ModFlag = setmetatable({}, { __index = function() return 0 end })
+KeywordFlag = setmetatable({}, { __index = function() return 0 end })
+local gems = dofile(arg[0] .. "/src/Data/Gems.lua")
+local skills = {}
+assert(dofile(arg[0] .. "/src/Data/Skills/act_int.lua"))(skills, function() return {} end, function() return {} end, function() return {} end)
+local outSkills = {}
+for id, s in pairs(skills) do
+  local lv = {}
+  for i = 1, 40 do
+    local row = s.levels and s.levels[i] or {}
+    lv[i] = { cost = row.cost }
+  end
+  local sets = {}
+  for i, set in ipairs(s.statSets or {}) do
+    local slv = {}
+    for l = 1, 40 do
+      local row = set.levels and set.levels[l] or {}
+      local nums = {}
+      for k = 1, 8 do
+        if type(row[k]) == "number" then nums[k] = row[k] end
+      end
+      slv[l] = nums
+    end
+    sets[i] = { label = set.label, stats = set.stats or {}, levels = slv }
+  end
+  outSkills[id] = { castTime = s.castTime, levels = lv, statSets = sets }
+end
+local outGems = {}
+for k, g in pairs(gems) do
+  outGems[k] = { gemType = g.gemType, grantedEffectId = g.grantedEffectId }
+end
+print(json.encode({ gems = outGems, skills = outSkills }))
+os.exit()
+`;
+const { gems: pobGems, skills: pobSkills } = JSON.parse(execFileSync('luajit', ['-e', luaLoader, pobRoot], {
+  env: { ...process.env, LUA_PATH: `${path.join(pobRoot, 'runtime', 'lua', '?.lua')};;` },
+  encoding: 'utf8',
+  maxBuffer: 64 * 1024 * 1024,
+}));
 const extracted = SPELLS.map((config) => extractSkill(config, skills, pobSkills));
 if (args['compare-hotfix']) {
   const archive = args['compare-hotfix'];

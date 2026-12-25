@@ -52,15 +52,15 @@ describe.skipIf(!hasLuajit)('Pyromantic Pact in the real LuaJIT engine', () => {
       { method: 'outputs' },
       { method: 'setConfig', args: { values: { wlCurrentMana: 100 } } },
       { method: 'outputs' },
-      { method: 'setConfig', args: { values: { wlCurrentMana: 1299 } } },
+      { method: 'setConfig', args: { values: { wlCurrentMana: 1240 } } },
       { method: 'outputs' },
-      { method: 'setConfig', args: { values: { wlCurrentMana: 1300 } } },
+      { method: 'setConfig', args: { values: { wlCurrentMana: 1241 } } },
       { method: 'outputs' },
       { method: 'setConfig', args: { values: { wlCurrentMana: -1 } } },
       { method: 'outputs' },
       { method: 'setConfig', args: { values: { wlCurrentMana: 101 } } },
       { method: 'outputs' },
-      { method: 'setConfig', args: { values: { wlCurrentMana: 1301 } } },
+      { method: 'setConfig', args: { values: { wlCurrentMana: 1242 } } },
       { method: 'outputs' },
     ]);
     const zero = output(replies[2]);
@@ -71,21 +71,21 @@ describe.skipIf(!hasLuajit)('Pyromantic Pact in the real LuaJIT engine', () => {
 
     expect(zero.pactVersion).toBe('wl-pact-v1');
     expect(zero.pact).toEqual({
-      currentMana: 0, maximumMana: 2000, highMana: false,
+      currentMana: 0, maximumMana: 1908, highMana: false,
       extraFirePct: 0, extraCostPct: 6.1, assumed: false, version: 'wl-pact-v1',
     });
-    expect(zero.player.ManaCost).toBe(203); // 81 base + ceil(2000 * 6.1%)
+    expect(zero.player.ManaCost).toBe(198); // 81 base + ceil(1908 * 6.1%)
     expect(at99.pact.extraFirePct).toBe(0);
     expect(at100.pact.extraFirePct).toBe(4);
-    expect(below.pact).toMatchObject({ currentMana: 1299, highMana: false, extraFirePct: 48, extraCostPct: 6.1 });
-    expect(below.player.ManaCost).toBe(203);
-    expect(high.pact).toMatchObject({ currentMana: 1300, highMana: true, extraFirePct: 104, extraCostPct: 12.2 });
-    expect(high.player.ManaCost).toBe(325); // 81 base + ceil(2000 * 12.2%)
+    expect(below.pact).toMatchObject({ currentMana: 1240, highMana: false, extraFirePct: 48, extraCostPct: 6.1 });
+    expect(below.player.ManaCost).toBe(198);
+    expect(high.pact).toMatchObject({ currentMana: 1241, highMana: true, extraFirePct: 96, extraCostPct: 12.2 });
+    expect(high.player.ManaCost).toBe(314); // 81 base + ceil(1908 * 12.2%)
     expect(high.player.FireHitAverage).toBeGreaterThan(below.player.FireHitAverage);
     expect(replies[11]).toMatchObject({ ok: false, error: 'wlCurrentMana expects a finite non-negative number' });
     expect(output(replies[12]).pact).toEqual(high.pact);
     expect(output(replies[14]).pact.extraFirePct).toBe(4);
-    expect(output(replies[16]).pact.extraFirePct).toBe(104);
+    expect(output(replies[16]).pact.extraFirePct).toBe(96);
   }, 60_000);
 
   it('applies to triggered spells but excludes channelling spells, attacks, and minions', () => {
@@ -148,7 +148,7 @@ describe.skipIf(!hasLuajit)('Pyromantic Pact in the real LuaJIT engine', () => {
     const triggerLow = output(replies[15]);
     const triggerHigh = output(replies[17]);
     expect(triggerHigh.mainSkill.skillId).toBe('CometPlayer');
-    expect(triggerHigh.player.ManaCost - triggerLow.player.ManaCost).toBe(122);
+    expect(triggerHigh.player.ManaCost - triggerLow.player.ManaCost).toBe(116);
     expect(triggerHigh.player.FireHitAverage).toBeGreaterThan(triggerLow.player.FireHitAverage);
   }, 90_000);
 
@@ -212,14 +212,14 @@ describe.skipIf(!hasLuajit)('Pyromantic Pact in the real LuaJIT engine', () => {
       { method: 'outputs' },
     ]);
     const out = output(replies[2]);
-    expect(out.pact).toMatchObject({ currentMana: 1102, maximumMana: 1102, highMana: true, extraCostPct: 12.2 });
-    // Base Arc 81 + Archmage ceil(1102 * 6.1%) 68 + Pact ceil(1102 * 12.2%) 135.
-    expect(out.player.ManaCost).toBe(284);
+    expect(out.pact).toMatchObject({ currentMana: 1051, maximumMana: 1051, highMana: true, extraCostPct: 12.2 });
+    // Base Arc 81 + Archmage ceil(1051 * 6.1%) 65 + Pact ceil(1051 * 12.2%) 129.
+    expect(out.player.ManaCost).toBe(275);
     expect(out.player.LightningHitAverage).toBeGreaterThan(154);
     expect(out.player.FireHitAverage).toBeGreaterThan(7.75);
     expect(output(replies[4]).pact.extraCostPct).toBe(12.8);
-    expect(output(replies[4]).player.ManaCost).toBe(329);
+    expect(output(replies[4]).player.ManaCost).toBe(317);
     expect(output(replies[6]).pact.extraCostPct).toBe(10.2);
-    expect(output(replies[6]).player.ManaCost).toBe(285);
+    expect(output(replies[6]).player.ManaCost).toBe(276);
   }, 60_000);
 });

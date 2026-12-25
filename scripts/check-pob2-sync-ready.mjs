@@ -70,7 +70,7 @@ if (socketablesVer !== treeVer) {
 }
 for (const [name, data] of [['tree', runtime10Tree], ['gems', runtime10Gems], ['socketables', runtime10Socketables]]) {
   if (data.version !== '1_0') mismatches.push(`versioned 1.0 ${name} data reports ${data.version}`);
-  if (data.calculation?.gameVersion !== '1.0.0.1') mismatches.push(`versioned 1.0 ${name} data lacks pinned 1.0.0.1 provenance`);
+  if (data.calculation?.gameVersion !== '1.0.1.2.2') mismatches.push(`versioned 1.0 ${name} data lacks pinned 1.0.1.2.2 provenance`);
 }
 for (const [name, expected] of Object.entries(runtime10Manifest.files ?? {})) {
   const bytes = fs.readFileSync(path.join(runtime10Dir, name));

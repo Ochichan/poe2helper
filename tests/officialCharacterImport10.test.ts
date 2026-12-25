@@ -348,7 +348,7 @@ describe('official character import with the selected 1.0 release bundle', () =>
     expect(typed.state.skills[0].linkSockets).toBe(4);
   });
 
-  it.each([[1, 21, 59], [-1, 19, 53]])('applies the imported corruption modifier %i once to the local report', async (delta, expectedLevel, coefficient) => {
+  it.each([[1, 21, 75], [-1, 19, 68]])('applies the imported corruption modifier %i once to the local report', async (delta, expectedLevel, coefficient) => {
     const fixture = releaseFixture();
     fixture.character.passives = { hashes: [] };
     fixture.character.equipment = [];

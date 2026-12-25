@@ -8,7 +8,7 @@ describe('pinned 1.0 crafting reference', () => {
     expect(data.alloys).toHaveLength(13);
     const options = data.alloys.flatMap(({ options }) => options);
     expect(options).toHaveLength(47);
-    expect(options.flatMap(({ slots }) => slots)).toHaveLength(137);
+    expect(options.flatMap(({ slots }) => slots)).toHaveLength(142);
 
     expect(data.emotions).toHaveLength(26);
     const combinations = data.emotions.flatMap(({ jewels }) => Object.values(jewels));

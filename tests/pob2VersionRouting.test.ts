@@ -51,7 +51,9 @@ describe('version-routed PoB2 runtimes', () => {
     expect(nodes['37778'].stats[0]).toBe('20% reduced Spirit Reservation Efficiency of Skills');
     for (const id of ['12795', '57253']) expect(nodes[id].stats).toContain('Grants 4 Passive Skill Points');
     for (const id of ['9994', '23710', '33812', '55536']) {
-      expect(nodes[id].name).toBe(bundle10.tree.nodes[id].name);
+      // 0.5.5 GGG export used historical ascendancy start names (e.g. Master of the Elements),
+      // while 1.0.1 GGG export restored the display ascendancy names (e.g. Invoker).
+      expect(nodes[id].name).toBe(legacy.corrections[id as keyof typeof legacy.corrections].name);
       expect(nodes[id].asc).toBe(raw.nodes[id].asc);
       expect(nodes[id].adj).toBe(raw.nodes[id].adj);
     }

@@ -6,10 +6,19 @@ local read_bundle = __wl_read
 local read_bundle_chunk = __wl_read_chunk
 assert(read_bundle or read_bundle_chunk, "host must provide __wl_read or __wl_read_chunk")
 
--- Safe optional chaining helper used by transpiled `a?.b` / `a?.[k]` expressions.
+-- Safe optional chaining helpers used by transpiled `a?.b` / `a?.[k]` / `a?.:m(...)` expressions.
 function __wl_opt(t, k)
 	if t ~= nil then
 		return t[k]
+	end
+	return nil
+end
+function __wl_optcall(t, k, ...)
+	if t ~= nil then
+		local fn = t[k]
+		if fn ~= nil then
+			return fn(t, ...)
+		end
 	end
 	return nil
 end

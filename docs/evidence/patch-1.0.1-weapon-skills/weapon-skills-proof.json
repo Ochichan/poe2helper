@@ -1,0 +1,204 @@
+{
+  "verifiedAt": "2026-12-25T05:26:20.729Z",
+  "pob2Pin": {
+    "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+    "commit": "cce19dded62c037ef570ebbcb7080dc18adb83cb",
+    "bundleSha256": "6900a5cd35a33efd4aa402dd36af6bf949cfa8adcd56d435931cc8c2d278b261"
+  },
+  "exileDataVersion": "1.0.1.2.2",
+  "officialTreeCommit": "1a72b08b75823aae3110523a81f164a99511e7e7",
+  "bloodmarkedTriggerSkillsVerified": {
+    "total": 14,
+    "passed": 14,
+    "items": [
+      {
+        "modId": "ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1",
+        "grantedSkillNameEn": "Elemental Discharge",
+        "grantedSkillNameKo": "원소 방출",
+        "baseName": "Attuned Wand",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredElementalDischargeOnConsumeIgnitePlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1",
+        "grantedSkillNameEn": "Accelerated Growth",
+        "grantedSkillNameKo": "가속된 성장",
+        "baseName": "Ashen Staff",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredAcceleratedGrowthOnDrenchPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsTriggerIceFragmentsOnHitVsFrozenEnemy1",
+        "grantedSkillNameEn": "Ice Fragments",
+        "grantedSkillNameKo": "얼음 파편",
+        "baseName": "Hunting Spear",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "IceFragmentsPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsSpendPowerChargeToTriggerMoonbeamOnHit1",
+        "grantedSkillNameEn": "Moonbeam",
+        "grantedSkillNameKo": "달의 광선",
+        "baseName": "Gothic Quarterstaff",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredMoonbeamFromPowerChargePlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlamLanding1",
+        "grantedSkillNameEn": "Crater",
+        "grantedSkillNameKo": "분화구",
+        "baseName": "Wooden Club",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredCraterFromEnduranceChargePlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsTriggerSkitteringStoneOnSlam1",
+        "grantedSkillNameEn": "Skittering Stone",
+        "grantedSkillNameKo": "달리는 돌",
+        "baseName": "Wooden Club",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredSkitteringStoneOnSlamPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsTriggerFleshChunksOnKill1",
+        "grantedSkillNameEn": "Flesh Chunks",
+        "grantedSkillNameKo": "살점 덩어리",
+        "baseName": "Bastard Sword",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredFleshChunksOnKillPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsTriggerImpalingBladeOnHeavyStun1",
+        "grantedSkillNameEn": "Impaling Blade",
+        "grantedSkillNameKo": "꿰뚫는 칼날",
+        "baseName": "Glass Shank",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredImpalingBladeOnStunPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsTriggerToxicPustuleOnPoison1",
+        "grantedSkillNameEn": "Poison Pustule",
+        "grantedSkillNameKo": "독성 농포",
+        "baseName": "Glass Shank",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredToxicPustuleOnPoisonPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsSwordVampiricSandDisks1",
+        "grantedSkillNameEn": "Blood Pool",
+        "grantedSkillNameKo": "피 웅덩이",
+        "baseName": "Bastard Sword",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredSandDiskBloodGroundPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsDaggerEngulfInDarknessChaosSkills1",
+        "grantedSkillNameEn": "Grasp of Darkness",
+        "grantedSkillNameKo": "어둠의 장악",
+        "baseName": "Glass Shank",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "EngulfedInDarknessFromHitWithChaosSkillsPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1",
+        "grantedSkillNameEn": "Blood Nova",
+        "grantedSkillNameKo": "피 폭발",
+        "baseName": "Utility Belt",
+        "zeroWeight": false,
+        "ok": true,
+        "resolvedSkillId": "TriggeredBloodNovaFromLifeFlaskPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsTriggerBoneShrapnelOnPin1",
+        "grantedSkillNameEn": "Bone Shrapnel",
+        "grantedSkillNameKo": "뼈 파편",
+        "baseName": "Attuned Wand",
+        "zeroWeight": true,
+        "ok": true,
+        "resolvedSkillId": "TriggeredBoneShrapnelOnPinPlayer",
+        "resolvedLevel": 19
+      },
+      {
+        "modId": "ConquerorsGrantsSpendFrenzyChargeToTriggerBuriedBladeOnHit1",
+        "grantedSkillNameEn": "Buried Blade",
+        "grantedSkillNameKo": "묻힌 칼날",
+        "baseName": "Bastard Sword",
+        "zeroWeight": true,
+        "ok": true,
+        "resolvedSkillId": "TriggeredBuriedBladeFromFrenzyChargePlayer",
+        "resolvedLevel": 19
+      }
+    ]
+  },
+  "elementalDischargeLuaJitVsWasm": [
+    {
+      "scenario": "wand_lv19_base",
+      "skillId": "TriggeredElementalDischargeOnConsumeIgnitePlayer",
+      "luajitAverageDamage": 1122.66,
+      "wasmAverageDamage": 1122.66,
+      "absDiff": 0
+    },
+    {
+      "scenario": "wand_lv19_plus3_spell_skills",
+      "skillId": "TriggeredElementalDischargeOnConsumeIgnitePlayer",
+      "luajitAverageDamage": 1747.13,
+      "wasmAverageDamage": 1747.13,
+      "absDiff": 0
+    },
+    {
+      "scenario": "wand_lv19_plus3_with_elemental_focus_and_conc_area",
+      "skillId": "TriggeredElementalDischargeOnConsumeIgnitePlayer",
+      "luajitAverageDamage": 2839.375,
+      "wasmAverageDamage": 2839.375,
+      "absDiff": 0
+    }
+  ],
+  "patch101Highlights": {
+    "cycloneDamageMultLv1_20_40": [
+      23,
+      72,
+      190
+    ],
+    "bloodforgedSuffixCount": 74,
+    "eldraShieldFocusSuffixes": [
+      "ConquerorsShieldFociAdditionalTotem1",
+      "ConquerorsShieldFociCooldownRecovery1",
+      "ConquerorsShieldFociReducedCritDamageTaken1",
+      "ConquerorsShieldMaxBlock1"
+    ],
+    "komakiSceptreSuffixes": [
+      "ConquerorsSceptreAlliesGainRage1",
+      "ConquerorsSceptrePuppetMasterEffect1"
+    ],
+    "batIdol": {
+      "id": "Metadata/Items/SoulCores/IdolBat",
+      "name": "Bat Idol",
+      "nameKo": "박쥐 우상"
+    },
+    "treeNodeCount": 5417,
+    "treeAnointRecipeCount": 963
+  }
+}

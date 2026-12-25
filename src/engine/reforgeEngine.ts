@@ -1,3 +1,4 @@
+import { BLOODMARKED_MOD_KO_BY_ID } from '../data/bloodforgedSkills';
 import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
 import { BLOODVIALS, FORGEMARK_MATERIALS } from '../data/reforgeData';
 import type {
@@ -26,7 +27,7 @@ export function resolveForgemarkMaterial(category: ItemCategory): ForgemarkMater
 
 function categorySpawnTag(category: ItemCategory): string | null {
   if (category === 'quarterstaff') return 'warstaff';
-  if (category === 'unknown' || category === 'quiver' || category === 'shield' || category === 'focus') return null;
+  if (category === 'unknown' || category === 'quiver') return null;
   return category;
 }
 
@@ -88,7 +89,7 @@ function bloodforgedCandidates(item: ParsedItem, vial: BloodvialId): ModPoolEntr
     id: row.id,
     group: row.groups[0] ?? row.id,
     slot: 'suffix',
-    labelKo: row.text ?? row.id,
+    labelKo: BLOODMARKED_MOD_KO_BY_ID[row.id] ?? row.text ?? row.id,
     labelEn: row.text ?? row.id,
     minIlvl: row.level,
     weight: 0,

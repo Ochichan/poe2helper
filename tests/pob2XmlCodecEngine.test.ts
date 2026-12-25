@@ -161,12 +161,13 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', { concurrent: true }
       fs.readFileSync(path.join(ROOT, 'public/data/pob2/1_0/poe2-gems.json'), 'utf8'),
     ) as LoadedPob2Bundle['gems'];
     const releaseSupportNames = new Map(releaseGems.supportGems.map(({ id, name }) => [id, name]));
-    // Legacy 0.5 penetration/spore supports removed from PoB2 1.0 Lua gem tables.
+    // Legacy 0.5 penetration/spore/catharsis supports removed or disabled in PoE2 1.0.1 / PoB2 0.28.1 Lua gem tables.
     const removedIn10Supports = new Set([
       'SupportColdPenetrationPlayer',
       'SupportLightningPenetrationPlayer',
       'SupportFirePenetrationPlayer',
       'SupportPoisonSpores',
+      'SupportCatharsisPlayer',
     ]);
     const supportIds = bundle.gems.supportGems.map(({ id }) => id);
     const presentSupports = supportIds.filter((id) => !POB2_ABSENT_GEM_IDS.has(id) && !removedIn10Supports.has(id));

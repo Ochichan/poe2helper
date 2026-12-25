@@ -137,8 +137,8 @@ describe.skipIf(spawnSync('luajit', ['-v']).status !== 0)('pinned Lua engine', (
     expect(first.after.dps).toBeCloseTo(first.before.dps, 8);
     expect(first.after.ehp).toBeCloseTo(first.before.ehp, 8);
     expect(second.after.str - second.before.str).toBe(10);
-    expect(second.before.ehp).toBeCloseTo(2102.73, 2);
-    expect(second.after.ehp).toBeCloseTo(2125.56, 2);
+    expect(second.before.ehp).toBeCloseTo(1879.4963581232, 2);
+    expect(second.after.ehp).toBeCloseTo(1900.1048708219, 2);
     expect(second.after.dps).toBeCloseTo(206.85, 2);
     expect(second.after.warnings.some(s => s.includes('Intelligence'))).toBe(true);
   }, 60_000);

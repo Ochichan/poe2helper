@@ -1,0 +1,114 @@
+{
+  "pin": "cce19dded62c037ef570ebbcb7080dc18adb83cb",
+  "scenarios": 7,
+  "vmComparisons": 14,
+  "roundTrips": 7,
+  "evidence": {
+    "original": {
+      "skill": "ArcPlayer",
+      "mana": 1051,
+      "current": 1051,
+      "extraFirePct": 80,
+      "cost": 210,
+      "hit": 1440,
+      "mainDps": 3105.5090909091,
+      "combinedDps": 3197.7517476007,
+      "cometDps": 12.503806367507,
+      "fullDps": 3210.2555539682
+    },
+    "moreMana": {
+      "skill": "ArcPlayer",
+      "mana": 2081,
+      "current": 2081,
+      "extraFirePct": 160,
+      "cost": 335,
+      "hit": 2795.25,
+      "mainDps": 4448.4386363636,
+      "combinedDps": 4796.0133156746,
+      "cometDps": 32.657394008109,
+      "fullDps": 4828.6707096827
+    },
+    "lowMana": {
+      "skill": "ArcPlayer",
+      "mana": 1051,
+      "current": 100,
+      "extraFirePct": 4,
+      "cost": 146,
+      "hit": 152.5,
+      "mainDps": 1829.7136363636,
+      "combinedDps": 1830.7481745025,
+      "cometDps": 5.0205380852084,
+      "fullDps": 1835.7687125877
+    },
+    "grantOff": {
+      "skill": "ArcPlayer",
+      "mana": 1051,
+      "current": null,
+      "extraFirePct": null,
+      "cost": 81,
+      "hit": 84.75,
+      "mainDps": 1762.5795454545,
+      "combinedDps": 1762.8990567619,
+      "cometDps": 4.5996407959747,
+      "fullDps": 1767.4986975578
+    },
+    "noNode": {
+      "skill": "ArcPlayer",
+      "mana": 1051,
+      "current": null,
+      "extraFirePct": null,
+      "cost": 81,
+      "hit": 0,
+      "mainDps": 1678.6,
+      "combinedDps": 1678.6,
+      "cometDps": 4.4991002377179,
+      "fullDps": 1683.0991002377
+    },
+    "selectedComet": {
+      "skill": "CometPlayer",
+      "mana": 1051,
+      "current": 1051,
+      "extraFirePct": 80,
+      "cost": 302,
+      "hit": 4600,
+      "mainDps": 12.503806367507,
+      "combinedDps": 12.686164697951,
+      "cometDps": 12.503806367507,
+      "fullDps": 3210.2555539682
+    },
+    "repeat": {
+      "skill": "ArcPlayer",
+      "mana": 1051,
+      "current": 1051,
+      "extraFirePct": 80,
+      "cost": 210,
+      "hit": 1440,
+      "mainDps": 3105.5090909091,
+      "combinedDps": 3197.7517476007,
+      "cometDps": 12.503806367507,
+      "fullDps": 3210.2555539682
+    }
+  },
+  "previews": {
+    "remove": {
+      "expected": {
+        "CombinedDPS": -1519.1517476007002,
+        "FullDPS": -1527.1564537304998
+      },
+      "predicted": {
+        "CombinedDPS": -1519.1517476007,
+        "FullDPS": -1527.1564537305
+      }
+    },
+    "add": {
+      "expected": {
+        "CombinedDPS": 1519.1517476007002,
+        "FullDPS": 1527.1564537304998
+      },
+      "predicted": {
+        "CombinedDPS": 1519.1517476007,
+        "FullDPS": 1527.1564537305
+      }
+    }
+  }
+}

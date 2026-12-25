@@ -91,6 +91,11 @@ export interface Trade2ApiListingEntry {
       displayMode?: number;
       type?: number;
     }>;
+    grantedSkills?: Array<{
+      name?: string;
+      values?: Array<[string, number]>;
+      displayMode?: number;
+    }>;
     requirements?: Array<{
       name?: string;
       values?: Array<[string, number]>;

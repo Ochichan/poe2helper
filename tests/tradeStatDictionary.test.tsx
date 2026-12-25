@@ -20,14 +20,13 @@ const currentPayload = JSON.parse(
 ) as TradeStatDictionaryPayload & Record<string, unknown>;
 
 const priorVerified = [
-  ['explicit.stat_175767143', '4초마다 재생으로 인한 초당 생명력 회복 #당 생명력 4 회복', 'Every 4 seconds, Recover 4 Life for every # Life Recovery per second from Regeneration'],
   ['explicit.stat_1993713050', '처치한 적의 2미터 내에 있는 적들에게 과잉살상 피해의 #%를 줌', 'Deal #% of Overkill damage to enemies within 2 metres of the enemy killed'],
   ['explicit.stat_2830644599', '마무리 타격 한계치 #% 증가', '#% increased Culling Strike Threshold'],
   ['explicit.stat_2940260479', '직접 사용하는 강타 스킬이 추가 여진 유발', 'Slam Skills you use yourself cause an additional Aftershock'],
   ['explicit.stat_3102607795', '에너지 보호막 최대치의 #%를 기절 한계치에 추가', 'Add #% of maximum Energy Shield to your Stun Threshold'],
   ['explicit.stat_3231324164', '반경 내 소형 패시브 스킬이 에너지 보호막 최대치의 #%를 기절 한계치에 추가도 부여', 'Small Passive Skills in Radius also grant Add #% of maximum Energy Shield to your Stun Threshold'],
   ['rune.stat_183811881', '기절 및 상태 이상 한계치 #', '# to Stun and Ailment Threshold'],
-  ['explicit.stat_4029077262', '최초 일격 시 대상 동결', 'Freezes targets with Opening Blows'],
+  ['explicit.stat_4029077262', '최초 일격 시 대상 동결', 'Freezes targets with Opening Blows, no more than once per enemy'],
 ] as const;
 
 const latestCheckpoints = [
@@ -78,20 +77,18 @@ const latestCheckpoints = [
 ] as const;
 
 describe('versioned Trade2 bilingual stat dictionary', () => {
-  it('pins the byte-audited 8359-row current join and its verified checkpoints', () => {
+  it('pins the byte-audited 9459-row current join and its verified checkpoints', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     expect(currentPayload).toMatchObject({
-      verifiedAt: '2026-12-11T22:42:09Z',
-      globalSha256: '7d45d8bdeadf24bf9b75fe02c4c97b794c9ca404374d24d8382204094bf1a78c',
-      kakaoSha256: '17c20a3e96c1cfaa4241766c77d1222d2df46a13be4438d45dae54affe326e67',
-      canonicalSha256: 'c414ca68a48ef299cd04eaab82af186c83dc801727c9c5d79d02ec19d8039f26',
-      snapshotSha256: 'fd0fdfc35bca6f748e78934a0ba445449820c19a4a4e8a575384b76c318a8d37',
-      globalSourceFile: 'www.pathofexile.com-stats-7d45d8bdeadf24bf9b75fe02c4c97b794c9ca404374d24d8382204094bf1a78c.json',
-      kakaoSourceFile: 'poe.kakaogames.com-stats-17c20a3e96c1cfaa4241766c77d1222d2df46a13be4438d45dae54affe326e67.json',
-      count: 8359,
+      verifiedAt: '2026-12-25T04:38:38.050Z',
+      globalSha256: 'd6e82e625a7bac16025fb05aa7bd9fa568ef88c77fd745f05242ee70b7d8b425',
+      kakaoSha256: 'b20458c86e8790d7046dfcf602ef3e750adf25821fce97080cccbd16c346ba5f',
+      canonicalSha256: 'a5e757e31fc628a9ecc295438ebcefef609b7bed1522c9b879589f4cc9ec9ae4',
+      snapshotSha256: '576dd40250018f18a465a82fe4a6f6f382fbb09c8160088b0928387cb586fbaf',
+      count: 9459,
     });
-    expect(dictionary).toHaveLength(8359);
-    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8359);
+    expect(dictionary).toHaveLength(9459);
+    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(9459);
     for (const [id, textKo, textEn] of [...priorVerified, ...latestCheckpoints]) {
       expect(dictionary.find((entry) => entry.id === id)).toMatchObject({ id, textKo, textEn });
     }
@@ -101,10 +98,10 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
     expect(createHash('sha256').update(canonical).digest('hex')).toBe(currentPayload.canonicalSha256);
   });
 
-  it('uses current translations by ID while retaining 118 historical-only lookups', () => {
+  it('uses current translations by ID while retaining 119 historical-only lookups', () => {
     const dictionary = mergeTradeStatDictionaries(currentPayload, historicalPayload);
-    expect(dictionary).toMatchObject({ currentCount: 8359, legacyOnlyCount: 118 });
-    expect(dictionary.entries).toHaveLength(8477);
+    expect(dictionary).toMatchObject({ currentCount: 9459, legacyOnlyCount: 119 });
+    expect(dictionary.entries).toHaveLength(9578);
     const currentRow = dictionary.entries.find((entry) => entry.id === 'skill.life_remnants');
     expect(currentRow).toMatchObject({
       textKo: '스킬 부여: #레벨 생명력 잔류물',

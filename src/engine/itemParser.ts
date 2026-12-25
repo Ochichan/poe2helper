@@ -1,7 +1,47 @@
+import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
 import { MOD_POOL } from '../data/reforgeData';
 import { itemCopyForParsing } from './itemCopyText';
 import { readWeaponDamageProperties, weaponDamageLabel } from './weaponDamageProperties';
 import type { BuildReforgePreset, ItemCategory, ParsedItem, ParsedModLine } from '../types/poe2';
+
+const BASE_TAG_TO_CATEGORY: Readonly<Record<string, ItemCategory>> = {
+  bow: 'bow',
+  crossbow: 'crossbow',
+  claw: 'claw',
+  axe: 'axe',
+  sword: 'sword',
+  flail: 'flail',
+  talisman: 'talisman',
+  trap: 'trap',
+  spear: 'spear',
+  warstaff: 'quarterstaff',
+  wand: 'wand',
+  mace: 'mace',
+  staff: 'staff',
+  dagger: 'dagger',
+  sceptre: 'sceptre',
+  quiver: 'quiver',
+  body_armour: 'body_armour',
+  helmet: 'helmet',
+  gloves: 'gloves',
+  boots: 'boots',
+  belt: 'belt',
+  shield: 'shield',
+  focus: 'focus',
+  ring: 'ring',
+  amulet: 'amulet',
+};
+
+const EXACT_BASE_CATEGORY = new Map<string, ItemCategory>();
+for (const group of bloodforgedSuffixes.baseTagGroups) {
+  const tag = group.tags.find((t) => Object.hasOwn(BASE_TAG_TO_CATEGORY, t));
+  if (!tag) continue;
+  const category = BASE_TAG_TO_CATEGORY[tag];
+  for (const name of group.names) {
+    const key = name.trim().toLowerCase();
+    if (key) EXACT_BASE_CATEGORY.set(key, category);
+  }
+}
 
 const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bcrossbows?\b|석궁|쇠뇌/i, category: 'crossbow' },
@@ -11,7 +51,7 @@ const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bswords?\b|검/i, category: 'sword' },
   { pattern: /\bflails?\b|도리깨/i, category: 'flail' },
   { pattern: /\btalismans?\b|부적/i, category: 'talisman' },
-  { pattern: /\btrap\s*tools?\b|덫 도구|^traps?$|^덫$/i, category: 'trap' },
+  { pattern: /\btrap\s*tools?\b|\btraps?\b|덫\s*도구|(?:\s|^)덫$/i, category: 'trap' },
   { pattern: /\bquivers?\b|화살통/i, category: 'quiver' },
   { pattern: /\bbows?\b|활/i, category: 'bow' },
   { pattern: /\bspears?\b|창/i, category: 'spear' },
@@ -31,11 +71,28 @@ const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bamulets?\b|목걸이/i, category: 'amulet' },
 ];
 
+function stripBaseSuffixNote(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed.endsWith(')')) return trimmed;
+  const open = trimmed.lastIndexOf('(');
+  if (open <= 0 || trimmed.slice(open + 1, -1).includes(')')) return trimmed;
+  return trimmed.slice(0, open).trim();
+}
+
 export function detectItemCategory(itemClass: string, baseType: string): ItemCategory {
-  for (const source of [itemClass, baseType]) {
-    if (!source) continue;
+  if (itemClass) {
     for (const entry of CLASS_MAP) {
-      if (entry.pattern.test(source)) {
+      if (entry.pattern.test(itemClass)) {
+        return entry.category;
+      }
+    }
+  }
+  if (baseType) {
+    const lower = baseType.trim().toLowerCase();
+    const exact = EXACT_BASE_CATEGORY.get(lower) ?? EXACT_BASE_CATEGORY.get(stripBaseSuffixNote(lower));
+    if (exact) return exact;
+    for (const entry of CLASS_MAP) {
+      if (entry.pattern.test(baseType)) {
         return entry.category;
       }
     }
@@ -110,12 +167,13 @@ function classifyModLine(
   index: number,
   preset?: BuildReforgePreset,
 ): ParsedModLine {
-  const isImplicit = /\(implicit\)|\(고정\)|\(enchant\)|\(인챈트\)/i.test(rawLine);
   const isFractured = /\(fractured\)|\(분열\)/i.test(rawLine);
   const isRune = /\(rune\)|\(룬\)/i.test(rawLine);
   const cleanText = rawLine
     .replace(/\s*\((implicit|fractured|rune|crafted|enchant|고정|분열|룬|인챈트)\)/gi, '')
     .trim();
+  const isGrantedSkill = /^(?:grants\s+skill\s*:|스킬\s*부여\s*:)/i.test(cleanText);
+  const isImplicit = /\(implicit\)|\(고정\)|\(enchant\)|\(인챈트\)/i.test(rawLine) || (isGrantedSkill && !isFractured);
   const kind: ParsedModLine['kind'] = isFractured
     ? 'fractured'
     : isImplicit

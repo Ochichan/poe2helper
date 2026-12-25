@@ -585,8 +585,8 @@ Item Level: 75
 
   it('keeps independent 0.5 and 1.0 passive ownership profiles across persistence round trips', () => {
     const legacyNodeIds = Object.keys(bundle.tree.nodes);
-    expect(legacyNodeIds.filter((id) => releaseTree.nodes[id] && bundle.tree.nodes[id].name !== releaseTree.nodes[id].name)).toHaveLength(390);
-    expect(legacyNodeIds.filter((id) => !releaseTree.nodes[id])).toHaveLength(128);
+    expect(legacyNodeIds.filter((id) => releaseTree.nodes[id] && bundle.tree.nodes[id].name !== releaseTree.nodes[id].name)).toHaveLength(400);
+    expect(legacyNodeIds.filter((id) => !releaseTree.nodes[id])).toHaveLength(127);
     expect(bundle.tree.nodes['151'].name).toBe('Accuracy');
     expect(releaseTree.nodes['151'].name).toBe('Frenzy Charge Duration');
 

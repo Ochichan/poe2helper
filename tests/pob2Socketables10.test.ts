@@ -34,9 +34,9 @@ function slot(patch: Partial<EquippedGearSlot>): EquippedGearSlot {
 
 describe('PoE 2 1.0 socketable catalogue', () => {
   it('publishes all pinned augments with stable IDs, raw line order, and explicit calculation scope', () => {
-    expect(socketables.socketables).toHaveLength(318);
-    expect(new Set(socketables.socketables.map((entry) => entry.id)).size).toBe(318);
-    expect(socketables.calculation?.independentVerification?.files).toHaveProperty('ModRunes.min.json');
+    expect(socketables.socketables).toHaveLength(319);
+    expect(new Set(socketables.socketables.map((entry) => entry.id)).size).toBe(319);
+    expect(socketables.calculation?.independentVerification?.files).toHaveProperty('ModRunes.lua');
 
     const gaze = socketables.socketables.find((entry) => entry.name === "Amanamu's Gaze");
     expect(gaze).toMatchObject({
