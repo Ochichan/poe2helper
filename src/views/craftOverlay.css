@@ -1,0 +1,184 @@
+/* Transparent frameless Craft Guide Overlay Window (Phase 2 — Windows & macOS) */
+
+html[data-craft-overlay='true'],
+html[data-craft-overlay='true'] body,
+html[data-craft-overlay='true'] #root {
+  background: transparent !important;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.craft-overlay-shell {
+  --overlay-alpha: 0.92;
+  --overlay-ct-alpha: 0.76;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(11, 13, 18, var(--overlay-alpha));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(212, 168, 83, 0.36);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.56);
+  color: var(--text-primary);
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.craft-overlay-shell.is-click-through {
+  border: 1.5px dashed rgba(212, 168, 83, 0.78);
+  background: rgba(11, 13, 18, var(--overlay-ct-alpha));
+}
+
+.craft-overlay-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(18, 21, 29, 0.72);
+  flex-shrink: 0;
+  min-width: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.craft-overlay-drag-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  cursor: grab;
+  overflow: hidden;
+}
+
+.craft-overlay-drag-zone:active {
+  cursor: grabbing;
+}
+
+.craft-overlay-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.craft-overlay-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.craft-overlay-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-right: 2px;
+}
+
+.craft-overlay-opacity input[type='range'] {
+  width: 56px;
+  height: 4px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.craft-overlay-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.craft-overlay-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--text-primary);
+}
+
+.craft-overlay-icon-btn.active {
+  border-color: rgba(212, 168, 83, 0.65);
+  background: rgba(212, 168, 83, 0.18);
+  color: var(--gold-bright);
+}
+
+.craft-overlay-clickthrough-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(212, 168, 83, 0.16);
+  border-bottom: 1px solid rgba(212, 168, 83, 0.42);
+  color: var(--gold-bright);
+  font-size: 11.5px;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+
+.craft-overlay-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(71, 201, 148, 0.12);
+  border-bottom: 1px solid rgba(71, 201, 148, 0.3);
+  color: #a9f0d2;
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.craft-overlay-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px;
+  scrollbar-width: thin;
+}
+
+.craft-overlay-body .craft-guide-card {
+  background: rgba(16, 19, 27, 0.84);
+}
+
+.craft-overlay-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(14, 17, 24, 0.78);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.craft-overlay-shortcuts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

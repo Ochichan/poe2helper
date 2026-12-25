@@ -8,6 +8,7 @@ import {
   Hammer,
   Layers,
   Lock,
+  PictureInPicture2,
   Play,
   Search,
   Shield,
@@ -59,6 +60,11 @@ export interface CraftGuidePanelProps {
   onOpenSimulator?: () => void;
   initialRawText?: string;
   onConsumeInitialRawText?: () => void;
+  onRawTextChange?: (rawText: string) => void;
+  onOpenOverlay?: (rawText: string) => void;
+  overlayVisible?: boolean;
+  overlayClickThrough?: boolean;
+  onUnlockOverlayClickThrough?: () => void;
   compact?: boolean;
 }
 
@@ -99,6 +105,11 @@ export function CraftGuidePanel({
   onOpenSimulator,
   initialRawText = '',
   onConsumeInitialRawText,
+  onRawTextChange,
+  onOpenOverlay,
+  overlayVisible = false,
+  overlayClickThrough = false,
+  onUnlockOverlayClickThrough,
   compact = false,
 }: CraftGuidePanelProps) {
   const [rawText, setRawText] = useState(initialRawText);
@@ -265,6 +276,7 @@ export function CraftGuidePanel({
   function applyPastedText(
     nextText: string,
     diffMode: 'none' | 'capture_snapshot' | 'first_edit_only' = 'capture_snapshot',
+    notifyRawChange = true,
   ) {
     const trimmed = nextText.trim();
     if (!trimmed) {
@@ -282,6 +294,7 @@ export function CraftGuidePanel({
       setPreviousInspected(inspected);
     }
     setRawText(nextText);
+    if (notifyRawChange) onRawTextChange?.(nextText);
     if (!trimmed) {
       setPastedNotice(null);
       return;
@@ -317,9 +330,13 @@ export function CraftGuidePanel({
   const consumedInitialRef = useRef<string>('');
   useEffect(() => {
     const trimmed = initialRawText.trim();
-    if (!trimmed || consumedInitialRef.current === trimmed) return;
+    if (!trimmed) {
+      consumedInitialRef.current = '';
+      return;
+    }
+    if (consumedInitialRef.current === trimmed) return;
     consumedInitialRef.current = trimmed;
-    applyPastedText(initialRawText, 'none');
+    applyPastedText(initialRawText, 'none', false);
     onConsumeInitialRawText?.();
   }, [initialRawText]);
 
@@ -335,6 +352,7 @@ export function CraftGuidePanel({
 
   function selectBase(base: CraftBase) {
     setRawText('');
+    onRawTextChange?.('');
     setPreviousInspected(null);
     setQualityOverride(null);
     setBasePickerOpen(false);
@@ -347,11 +365,11 @@ export function CraftGuidePanel({
     const clamped = Math.max(1, Math.min(100, Math.trunc(nextIlvl)));
     if (rawText.trim()) {
       // Update iLv line inside pasted text so user can simulate higher-iLv base ceiling immediately.
-      if (/^(?:Item Level|아이템 레벨)\s*:\s*\d+/mi.test(rawText)) {
-        setRawText(rawText.replace(/^((?:Item Level|아이템 레벨)\s*:\s*)\d+/mi, `$1${clamped}`));
-      } else {
-        setRawText(`${rawText.trim()}\n--------\nItem Level: ${clamped}`);
-      }
+      const updatedText = /^(?:Item Level|아이템 레벨)\s*:\s*\d+/mi.test(rawText)
+        ? rawText.replace(/^((?:Item Level|아이템 레벨)\s*:\s*)\d+/mi, `$1${clamped}`)
+        : `${rawText.trim()}\n--------\nItem Level: ${clamped}`;
+      setRawText(updatedText);
+      onRawTextChange?.(updatedText);
     }
     // Preserve full targetModIds across iLv previews so lowering then raising iLv restores higher-tier targets.
     onChange({ baseId: activeBase.id, ilvl: clamped, targetModIds: selection.targetModIds });
@@ -537,6 +555,27 @@ export function CraftGuidePanel({
               <Sparkles size={14} style={{ color: 'var(--gold)' }} />
               AI 코치에게 질문
             </button>
+            {!compact && onOpenOverlay && (
+              <button
+                type="button"
+                className={`btn ${overlayVisible ? 'btn-jade-outline' : ''}`}
+                title="게임 위에 투명·클릭통과 오버레이 창으로 제작 가이드를 띄웁니다 (Windows·macOS)"
+                onClick={() => onOpenOverlay(rawText)}
+              >
+                <PictureInPicture2 size={14} />
+                {overlayVisible ? '오버레이 숨기기' : '오버레이로 띄우기'}
+              </button>
+            )}
+            {!compact && overlayVisible && overlayClickThrough && onUnlockOverlayClickThrough && (
+              <button
+                type="button"
+                className="btn btn-gold-outline"
+                onClick={onUnlockOverlayClickThrough}
+              >
+                <Lock size={14} />
+                오버레이 클릭 통과 해제
+              </button>
+            )}
             {onOpenSimulator && (
               <button
                 type="button"

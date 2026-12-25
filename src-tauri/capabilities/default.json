@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default window permissions for Wraeclast Ledger",
-  "windows": ["main"],
+  "windows": ["main", "craft-overlay"],
   "permissions": [
     "core:default",
     "core:window:allow-set-always-on-top",

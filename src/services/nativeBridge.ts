@@ -325,3 +325,108 @@ export async function listenUpdateProgress(
   const { listen } = await import('@tauri-apps/api/event');
   return listen<AppUpdateProgressEvent>('app-update-progress', (event) => onProgress(event.payload));
 }
+
+export interface CraftOverlayStatus {
+  open: boolean;
+  visible: boolean;
+  clickThrough: boolean;
+  opacity: number;
+  pinnedAllSpaces: boolean;
+  width: number;
+  height: number;
+  globalShortcutsEnabled: boolean;
+  toggleShortcut: string;
+  clickThroughShortcut: string;
+  shortcutError: string | null;
+  platform: 'macos' | 'windows' | 'linux' | 'web';
+}
+
+export interface CraftOverlayUpdate {
+  clickThrough?: boolean;
+  opacity?: number;
+  pinnedAllSpaces?: boolean;
+  globalShortcutsEnabled?: boolean;
+  toggleShortcut?: string;
+  clickThroughShortcut?: string;
+}
+
+export interface CraftOverlayMainAction {
+  action: 'open-simulator' | 'open-guide' | 'ask-ai-coach';
+  prompt?: string | null;
+}
+
+export const DEFAULT_CRAFT_OVERLAY_STATUS: CraftOverlayStatus = {
+  open: false,
+  visible: false,
+  clickThrough: false,
+  opacity: 0.92,
+  pinnedAllSpaces: true,
+  width: 480,
+  height: 820,
+  globalShortcutsEnabled: false,
+  toggleShortcut: 'Alt+Shift+G',
+  clickThroughShortcut: 'Alt+Shift+X',
+  shortcutError: null,
+  platform: 'web',
+};
+
+export function isCraftOverlayWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('window') === 'craft-overlay';
+}
+
+export async function getCraftOverlayStatus(): Promise<CraftOverlayStatus> {
+  if (!isTauriRuntime()) return DEFAULT_CRAFT_OVERLAY_STATUS;
+  try {
+    return await tauriInvoke<CraftOverlayStatus>('craft_overlay_get_state');
+  } catch {
+    return DEFAULT_CRAFT_OVERLAY_STATUS;
+  }
+}
+
+export async function toggleCraftOverlay(): Promise<CraftOverlayStatus> {
+  if (!isTauriRuntime()) return DEFAULT_CRAFT_OVERLAY_STATUS;
+  return tauriInvoke<CraftOverlayStatus>('craft_overlay_toggle');
+}
+
+export async function setCraftOverlayOpen(open: boolean): Promise<CraftOverlayStatus> {
+  if (!isTauriRuntime()) return DEFAULT_CRAFT_OVERLAY_STATUS;
+  return tauriInvoke<CraftOverlayStatus>('craft_overlay_set_open', { open });
+}
+
+export async function updateCraftOverlayConfig(update: CraftOverlayUpdate): Promise<CraftOverlayStatus> {
+  if (!isTauriRuntime()) return { ...DEFAULT_CRAFT_OVERLAY_STATUS, ...update };
+  return tauriInvoke<CraftOverlayStatus>('craft_overlay_update_config', { update });
+}
+
+export async function resetCraftOverlayBounds(): Promise<CraftOverlayStatus> {
+  if (!isTauriRuntime()) return DEFAULT_CRAFT_OVERLAY_STATUS;
+  return tauriInvoke<CraftOverlayStatus>('craft_overlay_reset_bounds');
+}
+
+export async function focusMainFromOverlay(
+  action?: CraftOverlayMainAction['action'],
+  prompt?: string,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriInvoke<void>('craft_overlay_focus_main', {
+    action: action ?? null,
+    prompt: prompt ?? null,
+  });
+}
+
+export async function subscribeCraftOverlayState(
+  onStatus: (status: CraftOverlayStatus) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<CraftOverlayStatus>('craft-overlay-state', (event) => onStatus(event.payload));
+}
+
+export async function subscribeCraftOverlayMainAction(
+  onAction: (payload: CraftOverlayMainAction) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<CraftOverlayMainAction>('craft-overlay-main-action', (event) => onAction(event.payload));
+}

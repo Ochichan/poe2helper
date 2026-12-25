@@ -10,9 +10,11 @@ import {
   HelpCircle,
   Layers,
   Link2,
+  Lock,
   MapPin,
   Minimize2,
   NotebookText,
+  PictureInPicture2,
   Plus,
   Search,
   Shield,
@@ -26,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AgentControl } from '../agent/useAgentControl';
+import { useCraftOverlay } from '../store/craftOverlayContext';
 import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
 import { useAppUpdater } from '../services/appUpdater';
@@ -103,6 +106,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const [creatingDataset, setCreatingDataset] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const drafts = useContext(DraftContext);
+  const craftOverlay = useCraftOverlay();
   const updater = useAppUpdater();
   const { setAuthModalOpen, setAiConnectionModalOpen } = store;
   const { closeModal: closeUpdateModal } = updater;
@@ -720,16 +724,46 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           </button>
 
           {store.isDesktop && (
-            <button
-              type="button"
-              className="topbar-btn-quiet"
-              aria-label="미니 오버레이"
-              title="항상 위에 표시되는 미니 오버레이로 전환"
-              onClick={() => void store.toggleCompactHud()}
-            >
-              <Minimize2 size={13} />
-              <span>미니 창</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`topbar-btn-quiet ${craftOverlay.status.visible ? 'active' : ''}`}
+                aria-label={craftOverlay.status.visible ? '제작 오버레이 숨기기' : '제작 오버레이 열기'}
+                aria-pressed={craftOverlay.status.visible}
+                title={
+                  craftOverlay.status.globalShortcutsEnabled
+                    ? `투명 제작 가이드 오버레이 (${craftOverlay.status.toggleShortcut})`
+                    : '게임 위에 띄우는 투명 제작 가이드 오버레이 (Windows·macOS)'
+                }
+                onClick={() => void craftOverlay.toggle()}
+              >
+                {craftOverlay.status.visible && <span className="status-dot online" style={{ marginRight: 0 }} />}
+                <PictureInPicture2 size={13} />
+                <span>제작 오버레이</span>
+              </button>
+              {craftOverlay.status.visible && craftOverlay.status.clickThrough && (
+                <button
+                  type="button"
+                  className="topbar-btn update-pill-btn"
+                  aria-label="제작 오버레이 클릭 통과 해제"
+                  title="클릭 통과를 해제해 오버레이 버튼과 붙여넣기를 다시 조작할 수 있게 합니다"
+                  onClick={() => void craftOverlay.updateConfig({ clickThrough: false })}
+                >
+                  <Lock size={13} style={{ color: 'var(--gold)' }} />
+                  <span>클릭 통과 해제</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="topbar-btn-quiet"
+                aria-label="미니 오버레이"
+                title="항상 위에 표시되는 미니 오버레이로 전환"
+                onClick={() => void store.toggleCompactHud()}
+              >
+                <Minimize2 size={13} />
+                <span>미니 창</span>
+              </button>
+            </>
           )}
         </div>
       </header>

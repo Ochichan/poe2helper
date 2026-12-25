@@ -25,7 +25,15 @@ import { DEFAULT_LEAGUE_OPTIONS } from '../services/marketRates';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { loadCraftDb } from '../services/pob2DataLoader';
+import {
+  CRAFT_OVERLAY_HANDOFF_EVENT,
+  CRAFT_OVERLAY_HANDOFF_KEY,
+  loadCraftOverlayHandoff,
+  saveCraftOverlayHandoff,
+  takePendingMainGuideHandoff,
+} from '../services/craftOverlaySync';
 import type { CraftDb } from '../types/craftDb';
+import { useCraftOverlay } from '../store/craftOverlayContext';
 import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { MarketCategory } from '../types/poe2';
 import { ExchangeHistoryPanel } from './ExchangeHistoryPanel';
@@ -98,9 +106,31 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
   const [simOpened, setSimOpened] = useState(subTab === 'craft');
+  const craftOverlay = useCraftOverlay();
   const { session: { selection }, select, version, switchVersion } = useCraftWorkbench();
   const db = loadedDb?.version === version ? loadedDb.data : null;
   const craftSourceVersion = db?.releaseSource?.gameVersion ?? db?.gameVersion ?? '1.0';
+  useEffect(() => {
+    const consumePending = () => {
+      const pending = takePendingMainGuideHandoff();
+      if (pending && pending.trim()) setGuideInitialText(pending);
+    };
+    consumePending();
+    if (typeof window === 'undefined') return;
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key !== CRAFT_OVERLAY_HANDOFF_KEY) return;
+      const handoff = loadCraftOverlayHandoff();
+      if (!handoff) return;
+      select(handoff.selection);
+      if (handoff.rawText.trim()) setGuideInitialText(handoff.rawText);
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(CRAFT_OVERLAY_HANDOFF_EVENT, consumePending);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(CRAFT_OVERLAY_HANDOFF_EVENT, consumePending);
+    };
+  }, [select]);
   useEffect(() => {
     if (!craftOpen || db) return;
     let active = true;
@@ -387,6 +417,21 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             onOpenSimulator={() => setSubTab('craft')}
             initialRawText={guideInitialText}
             onConsumeInitialRawText={() => setGuideInitialText('')}
+            onOpenOverlay={(rawText) => {
+              saveCraftOverlayHandoff({ selection, rawText });
+              if (craftOverlay.supported) {
+                void craftOverlay.setOpen(!craftOverlay.status.visible);
+              } else {
+                store.pushToast(
+                  'gold',
+                  '투명·클릭통과 오버레이는 데스크톱 앱 전용',
+                  'Windows·macOS 데스크톱 앱에서 바로 띄울 수 있으며, 웹에서는 주소 뒤에 ?window=craft-overlay 로 미리볼 수 있습니다.',
+                );
+              }
+            }}
+            overlayVisible={craftOverlay.status.visible}
+            overlayClickThrough={craftOverlay.status.clickThrough}
+            onUnlockOverlayClickThrough={() => void craftOverlay.updateConfig({ clickThrough: false })}
           />
         )}
         {subTab === 'db' && <CraftDbPanel store={store} db={db} selection={selection}
