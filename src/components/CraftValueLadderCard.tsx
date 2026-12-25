@@ -95,7 +95,7 @@ export function CraftValueLadderCard({
         store.selectedLeague,
         realm,
         securableOnly,
-        stages.map((s) => [s.id, s.mods.map((m) => m.id)]),
+        stages.map((s) => [s.id, realm === 'kakao' ? s.queryKakao : s.queryGlobal]),
       ]),
     [realm, securableOnly, stages, store.selectedLeague],
   );
@@ -306,6 +306,11 @@ export function CraftValueLadderCard({
                   선택 옵션 중 {stage.unmappedModCount}개는 공식 거래소 스탯 ID가 없어 나머지 {stage.mappedFilterCount}개 기준으로 검색합니다.
                 </p>
               )}
+              {stage.cappedModCount > 0 && (
+                <p className="panel-hint">
+                  거래소 검색 복잡도 제한으로 전체 {stage.mods.length}개 중 상위 {stage.mappedFilterCount}개 스탯만 필터에 적용됩니다 (제외된 목표 {stage.cappedModCount}개 — 실매물 목록에서 추가 옵션을 확인하세요).
+                </p>
+              )}
 
               {state?.error && (
                 <p className="craft-guide-warn" role="alert">
@@ -413,15 +418,21 @@ export function CraftValueLadderCard({
         })}
       </div>
 
-      {craftVsBuyVerdict && (
+      {craftVsBuyVerdict && finalStage && (
         <div className="craft-verdict-box" role="status">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Scale size={15} />
             <strong>직접 제작 vs 완제품 구매 판정</strong>
-            <span className={`tag ${craftVsBuyVerdict.tagClass}`}>{craftVsBuyVerdict.badgeLabelKo}</span>
+            <span className={`tag ${finalStage.isPartialFilter ? 'tag-quiet' : craftVsBuyVerdict.tagClass}`}>
+              {finalStage.isPartialFilter ? '부분 조건 참고 비교' : craftVsBuyVerdict.badgeLabelKo}
+            </span>
             {bestStrategyNameKo && <small>기준 전략: {bestStrategyNameKo}</small>}
           </div>
-          <p>{craftVsBuyVerdict.summaryKo}</p>
+          <p>
+            {finalStage.isPartialFilter
+              ? `최종 목표 ${finalStage.mods.length}유효 중 ${finalStage.mappedFilterCount}개 스탯만 매물 필터에 반영된 참고 가격입니다. 실제 ${finalStage.mods.length}유효 완제품 시세는 더 높을 수 있습니다. (${craftVsBuyVerdict.summaryKo})`
+              : craftVsBuyVerdict.summaryKo}
+          </p>
         </div>
       )}
     </section>

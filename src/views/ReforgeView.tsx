@@ -386,6 +386,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             onChange={select}
             onOpenSimulator={() => setSubTab('craft')}
             initialRawText={guideInitialText}
+            onConsumeInitialRawText={() => setGuideInitialText('')}
           />
         )}
         {subTab === 'db' && <CraftDbPanel store={store} db={db} selection={selection}

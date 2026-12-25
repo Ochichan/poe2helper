@@ -105,7 +105,13 @@ export function useAppStore() {
                       : 'tree',
   );
   const [reforgeSubTab, setReforgeSubTab] = useState<'guide' | 'appraise' | 'market' | 'bridge' | 'db' | 'craft'>(() =>
-    initialTab === 'guide' || initialTab === 'db' || initialTab === 'craft' || initialTab === 'market' || initialTab === 'bridge' ? initialTab : 'appraise',
+    (initialTab === 'guide' && readInitialView() === 'reforge') ||
+    initialTab === 'db' ||
+    initialTab === 'craft' ||
+    initialTab === 'market' ||
+    initialTab === 'bridge'
+      ? initialTab
+      : 'appraise',
   );
   const [isCompactHud, setIsCompactHud] = useState<boolean>(() => readInitialView() === 'hud');
   const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);

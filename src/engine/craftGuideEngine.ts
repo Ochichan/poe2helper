@@ -113,6 +113,9 @@ export interface InspectedCraftItem {
   ambiguousLines: string[];
   prefixCount: number;
   suffixCount: number;
+  /** Affix capacity per side for the item's CURRENT rarity (0 for Normal, 1 for Magic, rare cap for Rare). */
+  currentMaxPerSide: number;
+  /** Rare affix capacity per side for this base (typically 3; 2 for Jewels, 1 for Flasks/Charms). */
   maxPerSide: number;
   openPrefixes: number;
   openSuffixes: number;
@@ -311,6 +314,10 @@ export interface ValueLadderStage {
   mods: CraftMod[];
   mappedFilterCount: number;
   unmappedModCount: number;
+  /** Number of mapped mods omitted because Trade2 query keeps at most 4 explicit stat filters. */
+  cappedModCount: number;
+  /** True when the Trade2 query does not enforce every mod in this stage (unmapped or >4 stats). */
+  isPartialFilter: boolean;
   queryKakao: Trade2SearchQuery;
   queryGlobal: Trade2SearchQuery;
 }
@@ -696,7 +703,39 @@ function stripBaseParens(name: string): string {
   return trimmed.slice(0, open).trim();
 }
 
-function resolveCraftBaseFromLines(db: CraftDb, lines: readonly string[], fallbackBaseId?: string): CraftBase | null {
+function fillModLinesWithRolledValues(
+  templateLines: readonly string[],
+  rolledValues: readonly number[],
+  fallbackFraction: number,
+): string[] {
+  if (rolledValues.length === 0) {
+    return fillModLinesAtFraction(templateLines, fallbackFraction);
+  }
+  const tokenRe = /\((-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\)|([+-]?\d+(?:\.\d+)?)/g;
+  const totalPlaceholders = templateLines.reduce(
+    (sum, line) => sum + [...line.matchAll(tokenRe)].length,
+    0,
+  );
+  if (totalPlaceholders !== rolledValues.length) {
+    return fillModLinesAtFraction(templateLines, fallbackFraction);
+  }
+  let cursor = 0;
+  return templateLines.map((line) =>
+    line.replace(tokenRe, (full, low: string | undefined, high: string | undefined) => {
+      const val = rolledValues[cursor++];
+      if (!Number.isFinite(val)) return full;
+      if (low !== undefined && high !== undefined) return String(val);
+      return full.startsWith('+') && val >= 0 ? `+${val}` : String(val);
+    }),
+  );
+}
+
+function resolveCraftBaseFromLines(
+  db: CraftDb,
+  lines: readonly string[],
+  fallbackBaseId?: string,
+  strictBase = false,
+): CraftBase | null {
   const craftable = db.bases.filter(isCraftBase);
   for (const line of lines.slice(0, 14)) {
     const trimmed = line.trim();
@@ -727,6 +766,7 @@ function resolveCraftBaseFromLines(db: CraftDb, lines: readonly string[], fallba
     const fb = getCraftDbBase(db, fallbackBaseId);
     if (fb && isCraftBase(fb)) return fb;
   }
+  if (strictBase) return null;
   const classLine = lines.find((line) => /^(?:Item Class|아이템 종류)\s*:/i.test(line));
   if (classLine) {
     const cls = classLine.split(':').slice(1).join(':').trim();
@@ -759,8 +799,11 @@ export function inspectCraftGuideItem(
     rawText?: string;
     baseId?: string;
     ilvl?: number;
+    /** Explicit quality override (e.g. slider). When omitted, parsed Quality line (or 0) is used. */
     quality?: number;
     sockets?: number;
+    /** When true, throws if neither rawText nor baseId matches a craftable base (no silent fallback). */
+    strictBase?: boolean;
   },
 ): InspectedCraftItem {
   const rawText = (options.rawText ?? '').replace(/\r\n/g, '\n').trim();
@@ -771,9 +814,9 @@ export function inspectCraftGuideItem(
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const base = resolveCraftBaseFromLines(db, lines, options.baseId);
+  const base = resolveCraftBaseFromLines(db, lines, options.baseId, Boolean(options.strictBase));
   if (!base) {
-    throw new Error('제작 가능한 베이스 데이터를 찾지 못했습니다.');
+    throw new Error('인식할 수 있는 제작 베이스를 찾지 못했습니다. 유효한 baseId 또는 베이스 이름이 포함된 아이템 원문을 입력하세요.');
   }
 
   const ilvlMatch = parsedRaw.match(/^(?:Item Level|아이템 레벨)\s*:\s*(\d{1,3})/mi);
@@ -794,10 +837,9 @@ export function inspectCraftGuideItem(
   }
 
   const qualMatch = parsedRaw.match(/^(?:Quality|퀄리티)\s*:\s*\+?(\d{1,2})%/mi);
-  const quality = Math.max(
-    0,
-    Math.min(30, qualMatch ? Number(qualMatch[1]) : Math.trunc(options.quality ?? 0)),
-  );
+  const resolvedQuality =
+    options.quality !== undefined ? Math.trunc(options.quality) : qualMatch ? Number(qualMatch[1]) : 0;
+  const quality = Math.max(0, Math.min(30, resolvedQuality));
 
   const socketMatch = parsedRaw.match(/^(?:Sockets|홈)\s*:\s*(.+)$/mi);
   const sockets = socketMatch
@@ -969,7 +1011,8 @@ export function inspectCraftGuideItem(
         tierRanges,
         rollPercent,
         higherTierIlvlRequired,
-        canDivineImprove: !isFractured && !corrupted && hasVariableRange && rollPercent !== null && rollPercent < 80,
+        canDivineImprove:
+          !isFractured && !corrupted && !mirrored && hasVariableRange && rollPercent !== null && rollPercent < 80,
       });
     }
   }
@@ -980,6 +1023,8 @@ export function inspectCraftGuideItem(
 
   const prefixCount = mods.filter((m) => m.side === 'Prefix').length;
   const suffixCount = mods.filter((m) => m.side === 'Suffix').length;
+  const currentMaxPerSide =
+    rarity === 'Normal' ? 0 : rarity === 'Magic' ? Math.min(1, maxPerSide) : maxPerSide;
 
   return {
     base,
@@ -999,9 +1044,10 @@ export function inspectCraftGuideItem(
     ambiguousLines,
     prefixCount,
     suffixCount,
+    currentMaxPerSide,
     maxPerSide,
-    openPrefixes: Math.max(0, maxPerSide - prefixCount),
-    openSuffixes: Math.max(0, maxPerSide - suffixCount),
+    openPrefixes: Math.max(0, currentMaxPerSide - prefixCount),
+    openSuffixes: Math.max(0, currentMaxPerSide - suffixCount),
     hasFractured: mods.some((m) => m.isFractured),
     sourceKind: hasRawText ? 'pasted' : 'base_only',
     rawText,
@@ -1686,12 +1732,14 @@ export function computeCraftSpecCeiling(
     accumulateLineIntoSpec(maxAcc, line, isWeapon, isArmour);
   }
 
-  // Current item mods (use actual rolled lines if available, else mid roll)
+  // Current item mods: always reconstruct concrete English lines using actual rolled values
+  // so both Korean and English pasted items compute exact current DPS/defences/stats.
   for (const entry of inspected.mods) {
-    const linesToParse =
-      entry.mod.lines.length === 1 && entry.rolledValues.length > 0
-        ? [entry.rawLine]
-        : fillModLinesAtFraction(entry.mod.lines, (entry.rollPercent ?? 50) / 100);
+    const linesToParse = fillModLinesWithRolledValues(
+      entry.mod.lines,
+      entry.rolledValues,
+      (entry.rollPercent ?? 50) / 100,
+    );
     for (const line of linesToParse) {
       accumulateLineIntoSpec(currentAcc, line, isWeapon, isArmour);
     }
@@ -1890,10 +1938,38 @@ export function getSlotCraftPresets(db: CraftDb, base: CraftBase, ilvl: number):
     }
   };
 
-  const isPhysWeapon = (base.weapon.PhysicalDamageMax ?? 0) > 0;
-  const isCasterWeapon = ['Wand', 'Staff', 'Sceptre'].includes(base.slot);
+  const isWarstaff =
+    base.subType === 'Warstaff' || base.itemClass === 'Warstaff' || base.tags.includes('warstaff');
+  const isCasterWeapon = !isWarstaff && ['Wand', 'Staff', 'Sceptre'].includes(base.slot);
+  const isPhysWeapon = !isCasterWeapon && (base.weapon.PhysicalDamageMax ?? 0) > 0;
 
-  if (isPhysWeapon) {
+  if (isCasterWeapon) {
+    buildPreset(
+      'caster-endgame',
+      '주문 캐스터 종결 (주문 피해 + 스킬 레벨 + 시전 속도 + 주문 치명타)',
+      '종결 (T1)',
+      '스킬 레벨과 주문 피해·시전 속도를 함께 챙겨 주문 화력을 극대화하는 조합입니다.',
+      [
+        [/^WeaponCasterDamagePrefix$/i, /increased Spell Damage/i],
+        [/^IncreaseSocketedGemLevel$/i, /to Level of all .* Skills/i],
+        [/^IncreasedCastSpeed$/i],
+        [/^SpellCriticalStrikeChanceIncrease$/i, /^CriticalStrikeMultiplier$/i],
+      ],
+      true,
+    );
+    buildPreset(
+      'caster-budget',
+      '주문 실속 스타터 (주문 피해 + 마나/정신력 + 시속)',
+      '실속 가성비',
+      '적은 예산으로 스킬 레벨 또는 주문 피해 + 시전 속도 2~3유효를 먼저 확보하는 조합입니다.',
+      [
+        [/^WeaponCasterDamagePrefix$/i, /^LocalIncreasedSpiritPercent$/i, /^BaseSpirit$/i],
+        [/^IncreasedMana$/i, /^BaseSpirit$/i],
+        [/^IncreasedCastSpeed$/i],
+      ],
+      false,
+    );
+  } else if (isPhysWeapon) {
     buildPreset(
       'phys-endgame',
       '순수 물리 종결 (물리% + 플랫 + 공속 + 치명타)',
@@ -1922,32 +1998,6 @@ export function getSlotCraftPresets(db: CraftDb, base: CraftBase, ilvl: number):
       ],
       true,
     );
-  } else if (isCasterWeapon) {
-    buildPreset(
-      'caster-endgame',
-      '주문 캐스터 종결 (주문 피해 + 스킬 레벨 + 시전 속도 + 주문 치명타)',
-      '종결 (T1)',
-      '스킬 레벨과 주문 피해·시전 속도를 함께 챙겨 주문 화력을 극대화하는 조합입니다.',
-      [
-        [/^WeaponCasterDamagePrefix$/i, /increased Spell Damage/i],
-        [/^IncreaseSocketedGemLevel$/i, /to Level of all .* Skills/i],
-        [/^IncreasedCastSpeed$/i],
-        [/^SpellCriticalStrikeChanceIncrease$/i, /^CriticalStrikeMultiplier$/i],
-      ],
-      true,
-    );
-    buildPreset(
-      'caster-budget',
-      '주문 실속 스타터 (주문 피해 + 마나/정신력 + 시속)',
-      '실속 가성비',
-      '적은 예산으로 스킬 레벨 또는 주문 피해 + 시전 속도 2~3유효를 먼저 확보하는 조합입니다.',
-      [
-        [/^WeaponCasterDamagePrefix$/i, /^LocalIncreasedSpiritPercent$/i, /^BaseSpirit$/i],
-        [/^IncreasedMana$/i, /^BaseSpirit$/i],
-        [/^IncreasedCastSpeed$/i],
-      ],
-      false,
-    );
   } else if (base.slot === 'Boots') {
     buildPreset(
       'boots-endgame',
@@ -1957,6 +2007,33 @@ export function getSlotCraftPresets(db: CraftDb, base: CraftBase, ilvl: number):
       [
         [/^MovementVelocity$/i, /Movement Speed/i],
         [/^IncreasedLife$/i, /^IncreasedEnergyShield$/i, /^DefencesPercent$/i],
+        [/^FireResistance$/i, /^ColdResistance$/i, /^LightningResistance$/i],
+        [/^ChaosResistance$/i, /^ColdResistance$/i, /^LightningResistance$/i],
+      ],
+      true,
+    );
+  } else if (base.slot === 'Gloves') {
+    buildPreset(
+      'gloves-offence',
+      '공격·생존 균형 장갑 (생명력/ES + 플랫 피해 + 공격 속도 + 저항)',
+      '종결 (T1)',
+      '장갑 전용 공격 속도·플랫 피해와 생명력/저항을 함께 챙기는 실전 종결 목표입니다.',
+      [
+        [/^IncreasedLife$/i, /^IncreasedEnergyShield$/i, /^BaseLocalDefences$/i],
+        [/^PhysicalDamage$/i, /^LightningDamage$/i, /^ColdDamage$/i, /^FireDamage$/i],
+        [/^IncreasedAttackSpeed$/i, /^CriticalStrikeMultiplier$/i, /^IncreaseSocketedGemLevel$/i],
+        [/^FireResistance$/i, /^ColdResistance$/i, /^LightningResistance$/i, /^ChaosResistance$/i],
+      ],
+      true,
+    );
+    buildPreset(
+      'gloves-defence',
+      '방어 특화 장갑 (방어/ES% + 플랫 방어 + 이중 저항)',
+      '실속 가성비',
+      '방어구 자체 수치와 저항 보강에 집중하는 안정적인 장갑 제작 목표입니다.',
+      [
+        [/^DefencesPercent$/i, /^IncreasedPhysicalDamageReductionRatingPercent$/i, /^EvasionRatingPercent$/i],
+        [/^BaseLocalDefences$/i, /^IncreasedEnergyShield$/i, /^IncreasedLife$/i],
         [/^FireResistance$/i, /^ColdResistance$/i, /^LightningResistance$/i],
         [/^ChaosResistance$/i, /^ColdResistance$/i, /^LightningResistance$/i],
       ],
@@ -2000,7 +2077,7 @@ export function getSlotCraftPresets(db: CraftDb, base: CraftBase, ilvl: number):
       ],
       true,
     );
-  } else if (base.slot === 'Ring' || base.slot === 'Belt' || base.slot === 'Gloves' || base.slot === 'Quiver') {
+  } else if (base.slot === 'Ring' || base.slot === 'Belt' || base.slot === 'Quiver') {
     buildPreset(
       'acc-endgame',
       '생존 + 화력 균형 종결 (생명력 + 플랫 피해 + 이중 저항)',
@@ -2336,7 +2413,7 @@ export function buildGuidedCraftPlan(
   targetModIds: readonly string[],
   prices: Readonly<Record<string, number>> = {},
 ): GuidedCraftPlan {
-  const { base, ilvl, rarity, corrupted, openPrefixes, openSuffixes, hasFractured } = inspected;
+  const { base, ilvl, rarity, corrupted, mirrored, openPrefixes, openSuffixes, hasFractured } = inspected;
   const targetMods = targetModIds
     .map((id) => getCraftDbMod(db, id))
     .filter((m): m is CraftMod => Boolean(m));
@@ -2390,13 +2467,18 @@ export function buildGuidedCraftPlan(
   const steps: GuidedCraftStep[] = [];
   let stepNo = 1;
 
-  if (corrupted) {
+  if (corrupted || mirrored) {
     steps.push({
       stepNumber: stepNo++,
       phaseKo: '제작 불가',
-      titleKo: '타락(Corrupted) 상태라 추가 화폐 제작이 불가능합니다',
-      actionSummaryKo: '이 아이템은 그대로 사용하거나 거래소에 판매하고, 새 미타락 베이스로 제작을 시작하세요.',
-      whyKo: 'PoE 2에서 타락한 장비는 화폐·품질·소켓·에센스를 전혀 적용할 수 없습니다.',
+      titleKo: mirrored
+        ? '복제(Mirrored) 상태라 추가 화폐 제작이 불가능합니다'
+        : '타락(Corrupted) 상태라 추가 화폐 제작이 불가능합니다',
+      actionSummaryKo:
+        '이 아이템은 그대로 사용하거나 거래소에 판매하고, 새 미타락·미복제 베이스로 제작을 시작하세요.',
+      whyKo: mirrored
+        ? 'PoE 2에서 복제된 장비는 화폐·품질·소켓·에센스를 전혀 적용할 수 없습니다.'
+        : 'PoE 2에서 타락한 장비는 화폐·품질·소켓·에센스를 전혀 적용할 수 없습니다.',
       riskLevel: 'high',
       materials: [],
       glossaryKeys: ['vaal'],
@@ -2587,10 +2669,12 @@ export function buildGuidedCraftPlan(
   let readinessTone: GuidedCraftPlan['readinessTone'] = 'jade';
   let headlineKo = `${base.nameKo ?? base.nameEn} · ${targetMods.length > 0 ? `목표 ${targetMods.length}개 기준 단계별 로드맵` : '목표 옵션을 고르면 맞춤 제작 순서가 자동 완성됩니다'}`;
 
-  if (corrupted) {
-    readinessBadgeKo = '타락 · 제작 불가';
+  if (corrupted || mirrored) {
+    readinessBadgeKo = mirrored ? '복제 · 제작 불가' : '타락 · 제작 불가';
     readinessTone = 'crimson';
-    headlineKo = '타락한 아이템이라 추가 제작할 수 없습니다';
+    headlineKo = mirrored
+      ? '복제된 아이템이라 추가 제작할 수 없습니다'
+      : '타락한 아이템이라 추가 제작할 수 없습니다';
   } else if (targetMods.length > 0 && missingTargets.length === 0) {
     readinessBadgeKo = '목표 옵션 전부 달성!';
     readinessTone = 'jade';
@@ -2652,7 +2736,8 @@ function buildStageTradeQuery(
   mods: readonly CraftMod[],
   realm: Trade2Realm,
   securableOnly: boolean,
-): { query: Trade2SearchQuery; mappedCount: number; unmappedCount: number } {
+  baseOnly = false,
+): { query: Trade2SearchQuery; mappedCount: number; unmappedCount: number; cappedCount: number } {
   let category = tradeCategories[base.slot];
   if (base.tags.includes('buckler')) category = 'armour.buckler';
   if (base.subType === 'Warstaff' || base.itemClass === 'Warstaff') category = 'weapon.warstaff';
@@ -2660,6 +2745,7 @@ function buildStageTradeQuery(
   const statFilters: Array<{ id: string; value: { min?: number }; disabled: boolean }> = [];
   const seen = new Set<string>();
   let unmappedCount = 0;
+  let cappedCount = 0;
 
   for (const mod of mods) {
     const stat = mod.stats.find((s) => Boolean(s.tradeHash));
@@ -2668,7 +2754,11 @@ function buildStageTradeQuery(
       continue;
     }
     const id = `explicit.stat_${stat.tradeHash}`;
-    if (seen.has(id) || statFilters.length >= 4) continue;
+    if (seen.has(id)) continue;
+    if (statFilters.length >= 4) {
+      cappedCount += 1;
+      continue;
+    }
     seen.add(id);
     const minVal = extractMinRollForTrade(stat.lines[0] ?? mod.lines[0]);
     statFilters.push({
@@ -2686,14 +2776,23 @@ function buildStageTradeQuery(
   else if (base.nameKo) query.type = base.nameKo;
 
   const filters: Record<string, unknown> = {};
-  if (category) filters.type_filters = { filters: { category: { option: category } } };
-  if (ilvl > 0) filters.misc_filters = { filters: { ilvl: { min: ilvl } } };
+  const typeFilters: Record<string, unknown> = {};
+  if (category) typeFilters.category = { option: category };
+  if (baseOnly) typeFilters.rarity = { option: 'normal' };
+  if (Object.keys(typeFilters).length > 0) filters.type_filters = { filters: typeFilters };
+
+  const miscFilters: Record<string, unknown> = {};
+  if (ilvl > 0) miscFilters.ilvl = { min: ilvl };
+  if (baseOnly) miscFilters.corrupted = { option: 'false' };
+  if (Object.keys(miscFilters).length > 0) filters.misc_filters = { filters: miscFilters };
+
   if (Object.keys(filters).length > 0) query.filters = filters;
 
   return {
     query: { query, sort: { price: 'asc' } },
     mappedCount: statFilters.length,
     unmappedCount,
+    cappedCount,
   };
 }
 
@@ -2710,14 +2809,15 @@ export function buildValueLadderStages(
     .map((id) => getCraftDbMod(db, id))
     .filter((m): m is CraftMod => Boolean(m));
 
-  const stagesRaw: Array<{ id: string; titleKo: string; subtitleKo: string; mods: CraftMod[] }> = [];
+  const stagesRaw: Array<{ id: string; titleKo: string; subtitleKo: string; mods: CraftMod[]; baseOnly?: boolean }> = [];
 
-  // Stage 0: Base only (useful for checking base iLv premium, like POE2WAY Base Prices!)
+  // Stage 0: Uncrafted normal base only (useful for checking base iLv premium, like POE2WAY Base Prices!)
   stagesRaw.push({
     id: 'stage-base',
-    titleKo: `베이스 단가 (iLv ${ilvl}+)`,
-    subtitleKo: `${base.nameKo ?? base.nameEn} iLv ${ilvl} 이상 빈/일반 베이스 시세`,
+    titleKo: `일반 베이스 단가 (iLv ${ilvl}+)`,
+    subtitleKo: `${base.nameKo ?? base.nameEn} iLv ${ilvl} 이상 미타락 노멀 베이스 시세`,
     mods: [],
+    baseOnly: true,
   });
 
   // If user pasted an item with mods, include current item state stage
@@ -2731,17 +2831,17 @@ export function buildValueLadderStages(
     });
   }
 
-  // Progressive target stages: 1 -> 2 -> 3 -> full (capped to at most 4 target steps)
+  // Progressive target stages: keep the true final stage with ALL targetMods (never silently dropping targets 5-6)
   if (targetMods.length > 0) {
     const checkpoints =
       targetMods.length <= 2
         ? [targetMods.length]
         : targetMods.length === 3
           ? [2, 3]
-          : [2, 3, Math.min(4, targetMods.length)];
+          : [2, 3, targetMods.length];
     for (const count of checkpoints) {
       const slice = targetMods.slice(0, count);
-      const isFinal = count === Math.min(4, targetMods.length);
+      const isFinal = count === targetMods.length;
       stagesRaw.push({
         id: `stage-target-${count}`,
         titleKo: isFinal ? `목표 완성 (${count}유효 조합)` : `중간 단계 (${count}유효 확보 시)`,
@@ -2752,8 +2852,8 @@ export function buildValueLadderStages(
   }
 
   return stagesRaw.map((raw, idx) => {
-    const kakao = buildStageTradeQuery(base, ilvl, raw.mods, 'kakao', securableOnly);
-    const global = buildStageTradeQuery(base, ilvl, raw.mods, 'global', securableOnly);
+    const kakao = buildStageTradeQuery(base, ilvl, raw.mods, 'kakao', securableOnly, Boolean(raw.baseOnly));
+    const global = buildStageTradeQuery(base, ilvl, raw.mods, 'global', securableOnly, Boolean(raw.baseOnly));
     return {
       id: raw.id,
       stageIndex: idx,
@@ -2762,6 +2862,8 @@ export function buildValueLadderStages(
       mods: raw.mods,
       mappedFilterCount: kakao.mappedCount,
       unmappedModCount: kakao.unmappedCount,
+      cappedModCount: kakao.cappedCount,
+      isPartialFilter: kakao.unmappedCount > 0 || kakao.cappedCount > 0,
       queryKakao: kakao.query,
       queryGlobal: global.query,
     };

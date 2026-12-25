@@ -384,8 +384,114 @@ describe('CraftGuideEngine — Phase 1 POE2WAY feature parity & math verificatio
       expect(data.lockedT1Count).toBeGreaterThan(0);
       expect(Array.isArray(data.steps)).toBe(true);
       expect((data.steps as unknown[]).length).toBeGreaterThanOrEqual(2);
+
+      // Must reject unrecognized base instead of silently falling back to an arbitrary Amulet.
+      const unknownBaseRes = await executeAiToolAsync(
+        'analyze_craft_guide',
+        { rawText: 'Completely Unknown Text Without Any Base' },
+        mockStore,
+      );
+      expect(unknownBaseRes.ok).toBe(false);
+
+      // Must reject ineligible / out-of-iLv targetModIds.
+      const bow = db.bases.find((b) => b.nameEn === 'Dualstring Bow')!;
+      const ineligibleRes = await executeAiToolAsync(
+        'analyze_craft_guide',
+        { baseId: bow.id, ilvl: 70, targetModIds: ['LocalIncreasedPhysicalDamagePercent8'] },
+        mockStore,
+      );
+      expect(ineligibleRes.ok).toBe(false);
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('covers all PR #104 review edge cases: Korean ceiling rolls, quality override, mirrored items, magic slots, caster/glove presets, and Value Ladder filters', () => {
+    // 1. Korean pasted boots must compute exact current rolled stats (not bare 0).
+    const koBoots = CRAFT_GUIDE_SAMPLES.find((s) => s.id === 'sample-boots-ko')!;
+    const inspectedKo = inspectCraftGuideItem(db, { rawText: koBoots.rawText });
+    const koCeiling = computeCraftSpecCeiling(db, inspectedKo, []);
+    expect(koCeiling.summary.current.moveSpeedPct).toBe(30);
+    expect(koCeiling.summary.current.maxLife).toBe(92);
+    expect(koCeiling.summary.current.totalEleRes).toBe(38);
+
+    // 2. Explicit quality override must supersede parsed Quality line from pasted text.
+    const bowSample = CRAFT_GUIDE_SAMPLES.find((s) => s.id === 'sample-bow-ilvl78')!;
+    const defaultQual = inspectCraftGuideItem(db, { rawText: bowSample.rawText });
+    expect(defaultQual.quality).toBe(14);
+    const overriddenQual = inspectCraftGuideItem(db, { rawText: bowSample.rawText, quality: 20 });
+    expect(overriddenQual.quality).toBe(20);
+
+    // 3. Mirrored items must block crafting steps & Divine improvement.
+    const mirrored = inspectCraftGuideItem(db, {
+      rawText: [
+        'Item Class: Wands',
+        'Rarity: Rare',
+        'Mirror Rod',
+        'Attuned Wand',
+        '--------',
+        'Item Level: 82',
+        '--------',
+        '22% increased Cast Speed',
+        '--------',
+        'Mirrored',
+      ].join('\n'),
+    });
+    expect(mirrored.mirrored).toBe(true);
+    expect(mirrored.mods.every((m) => !m.canDivineImprove)).toBe(true);
+    const mirroredPlan = buildGuidedCraftPlan(db, mirrored, [], TEST_PRICES);
+    expect(mirroredPlan.readinessTone).toBe('crimson');
+    expect(mirroredPlan.steps).toHaveLength(1);
+    expect(mirroredPlan.steps[0].titleKo).toContain('복제');
+
+    // 4. Normal & Magic items report rarity-accurate current open slots (not rare 3/3).
+    const bow = db.bases.find((b) => b.nameEn === 'Dualstring Bow')!;
+    const normalBow = inspectCraftGuideItem(db, { baseId: bow.id, ilvl: 82 });
+    expect(normalBow.currentMaxPerSide).toBe(0);
+    expect(normalBow.openPrefixes).toBe(0);
+    expect(normalBow.openSuffixes).toBe(0);
+
+    const magicBow = inspectCraftGuideItem(db, {
+      rawText: [
+        'Item Class: Bows',
+        'Rarity: Magic',
+        'Tyrannical Dualstring Bow',
+        '--------',
+        'Item Level: 82',
+        '--------',
+        '175% increased Physical Damage',
+      ].join('\n'),
+    });
+    expect(magicBow.rarity).toBe('Magic');
+    expect(magicBow.currentMaxPerSide).toBe(1);
+    expect(magicBow.openPrefixes).toBe(0);
+    expect(magicBow.openSuffixes).toBe(1);
+
+    // 5. Caster weapon with nonzero weapon.PhysicalDamageMax still gets caster presets, and Gloves get glove presets.
+    const wand = db.bases.find((b) => b.nameEn === 'Attuned Wand')!;
+    const wandWithPhys = { ...wand, weapon: { PhysicalDamageMin: 10, PhysicalDamageMax: 20 } };
+    const casterPresets = getSlotCraftPresets(db, wandWithPhys, 82);
+    expect(casterPresets.some((p) => p.id === 'caster-endgame')).toBe(true);
+    expect(casterPresets.some((p) => p.id === 'phys-endgame')).toBe(false);
+
+    const gloves = db.bases.find((b) => b.slot === 'Gloves' && isCraftBase(b))!;
+    const glovePresets = getSlotCraftPresets(db, gloves, 82);
+    expect(glovePresets.some((p) => p.id === 'gloves-offence')).toBe(true);
+
+    // 6. Value Ladder: stage-base enforces normal + uncorrupted, and 5-mod stage tracks cappedModCount & isPartialFilter.
+    const bowPresets = getSlotCraftPresets(db, bow, 82);
+    const physPreset = bowPresets.find((p) => p.id === 'phys-endgame')!;
+    expect(physPreset.targetModIds.length).toBeGreaterThanOrEqual(5);
+    const stages = buildValueLadderStages(db, normalBow, physPreset.targetModIds, { securableOnly: true });
+    const baseStageFilters = stages[0].queryGlobal.query.filters as {
+      type_filters?: { filters?: { rarity?: { option: string } } };
+      misc_filters?: { filters?: { corrupted?: { option: string } } };
+    };
+    expect(baseStageFilters.type_filters?.filters?.rarity).toEqual({ option: 'normal' });
+    expect(baseStageFilters.misc_filters?.filters?.corrupted).toEqual({ option: 'false' });
+    const finalStage = stages.at(-1)!;
+    expect(finalStage.mods.length).toBe(physPreset.targetModIds.length);
+    expect(finalStage.isPartialFilter).toBe(true);
+    expect(finalStage.cappedModCount + finalStage.unmappedModCount).toBeGreaterThan(0);
   });
 });

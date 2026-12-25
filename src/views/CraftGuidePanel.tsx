@@ -15,7 +15,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CraftValueLadderCard } from '../components/CraftValueLadderCard';
 import { computeSlotStatWeights, comparePastedItemAgainstSlot, type StatWeightResult } from '../engine/buildTradeEngine';
 import {
@@ -58,6 +58,7 @@ export interface CraftGuidePanelProps {
   onChange: (next: CraftSelection) => void;
   onOpenSimulator?: () => void;
   initialRawText?: string;
+  onConsumeInitialRawText?: () => void;
   compact?: boolean;
 }
 
@@ -97,11 +98,12 @@ export function CraftGuidePanel({
   onChange,
   onOpenSimulator,
   initialRawText = '',
+  onConsumeInitialRawText,
   compact = false,
 }: CraftGuidePanelProps) {
   const [rawText, setRawText] = useState(initialRawText);
   const [previousInspected, setPreviousInspected] = useState<InspectedCraftItem | null>(null);
-  const [qualityOverride, setQualityOverride] = useState(0);
+  const [qualityOverride, setQualityOverride] = useState<number | null>(null);
   const [baseSearch, setBaseSearch] = useState('');
   const [basePickerOpen, setBasePickerOpen] = useState(false);
   const [modCategory, setModCategory] = useState<CraftModCategoryId | 'all'>('all');
@@ -112,6 +114,7 @@ export function CraftGuidePanel({
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [highlightedGlossaryKey, setHighlightedGlossaryKey] = useState<string | null>(null);
   const [pastedNotice, setPastedNotice] = useState<string | null>(null);
+  const swapReqSeqRef = useRef(0);
   const [swapCheck, setSwapCheck] = useState<BuildSwapCheckState>({
     loading: false,
     source: null,
@@ -121,12 +124,6 @@ export function CraftGuidePanel({
     noteKo: null,
     error: null,
   });
-
-  useEffect(() => {
-    if (initialRawText && initialRawText !== rawText) {
-      setRawText(initialRawText);
-    }
-  }, [initialRawText]);
 
   const craftableBases = useMemo(() => db.bases.filter(isCraftBase), [db.bases]);
 
@@ -148,7 +145,7 @@ export function CraftGuidePanel({
         rawText,
         baseId: selection.baseId,
         ilvl: selection.ilvl,
-        quality: qualityOverride,
+        quality: qualityOverride ?? undefined,
       }),
     [db, qualityOverride, rawText, selection.baseId, selection.ilvl],
   );
@@ -253,16 +250,36 @@ export function CraftGuidePanel({
   );
 
   useEffect(() => {
+    swapReqSeqRef.current += 1;
     setCopiedVirtual(false);
-    setSwapCheck((prev) => ({ ...prev, dpsDeltaPct: null, ehpDeltaPct: null, noteKo: null, error: null }));
+    setSwapCheck((prev) => ({
+      ...prev,
+      loading: false,
+      dpsDeltaPct: null,
+      ehpDeltaPct: null,
+      noteKo: null,
+      error: null,
+    }));
   }, [specCeiling.virtualItemTextMax]);
 
-  function applyPastedText(nextText: string, rememberDiff = true) {
+  function applyPastedText(
+    nextText: string,
+    diffMode: 'none' | 'capture_snapshot' | 'first_edit_only' = 'capture_snapshot',
+  ) {
     const trimmed = nextText.trim();
-    if (rememberDiff && rawText.trim().length > 0 && trimmed.length > 0 && trimmed !== rawText.trim()) {
-      setPreviousInspected(inspected);
-    } else if (!trimmed) {
+    if (!trimmed) {
       setPreviousInspected(null);
+      setQualityOverride(null);
+    } else if (diffMode === 'capture_snapshot' && rawText.trim().length > 0 && trimmed !== rawText.trim()) {
+      setPreviousInspected(inspected);
+    } else if (
+      diffMode === 'first_edit_only' &&
+      !previousInspected &&
+      rawText.trim().length > 0 &&
+      trimmed !== rawText.trim()
+    ) {
+      // Preserve the last stable item as baseline while typing/editing instead of overwriting on every keystroke.
+      setPreviousInspected(inspected);
     }
     setRawText(nextText);
     if (!trimmed) {
@@ -276,18 +293,19 @@ export function CraftGuidePanel({
         ilvl: selection.ilvl,
       });
       const existingIds = nextInspected.mods.map((m) => m.mod.id);
+      const nextMaxTargets = affixesPerSide(nextInspected.base) * 2;
       const nextTargets =
         nextInspected.base.id !== selection.baseId
-          ? existingIds.slice(0, maxPerSide * 2)
+          ? existingIds.slice(0, nextMaxTargets)
           : selection.targetModIds.length > 0
             ? selection.targetModIds
-            : existingIds.slice(0, maxPerSide * 2);
+            : existingIds.slice(0, nextMaxTargets);
       onChange({
         baseId: nextInspected.base.id,
         ilvl: nextInspected.ilvl,
         targetModIds: nextTargets,
       });
-      setQualityOverride(nextInspected.quality);
+      setQualityOverride(null);
       setPastedNotice(
         `${nextInspected.base.nameKo ?? nextInspected.base.nameEn} · iLv ${nextInspected.ilvl} · 옵션 ${nextInspected.mods.length}개 인식 완료`,
       );
@@ -296,11 +314,20 @@ export function CraftGuidePanel({
     }
   }
 
+  const consumedInitialRef = useRef<string>('');
+  useEffect(() => {
+    const trimmed = initialRawText.trim();
+    if (!trimmed || consumedInitialRef.current === trimmed) return;
+    consumedInitialRef.current = trimmed;
+    applyPastedText(initialRawText, 'none');
+    onConsumeInitialRawText?.();
+  }, [initialRawText]);
+
   // GGG ToS 3.30.0 Compliant: manual single-shot clipboard read triggered only on explicit click.
   async function handlePasteClipboardClick() {
     const text = await readClipboard();
     if (text && text.trim().length > 4) {
-      applyPastedText(text, true);
+      applyPastedText(text, 'capture_snapshot');
     } else {
       setPastedNotice('클립보드에 복사된 아이템 원문이 없습니다. 게임에서 아이템에 마우스를 올리고 Ctrl+C 후 다시 눌러 주세요.');
     }
@@ -309,6 +336,7 @@ export function CraftGuidePanel({
   function selectBase(base: CraftBase) {
     setRawText('');
     setPreviousInspected(null);
+    setQualityOverride(null);
     setBasePickerOpen(false);
     setPastedNotice(null);
     const nextIlvl = Math.max(selection.ilvl, base.dropLevel ?? 82);
@@ -325,7 +353,8 @@ export function CraftGuidePanel({
         setRawText(`${rawText.trim()}\n--------\nItem Level: ${clamped}`);
       }
     }
-    onChange({ baseId: activeBase.id, ilvl: clamped, targetModIds: validTargets });
+    // Preserve full targetModIds across iLv previews so lowering then raising iLv restores higher-tier targets.
+    onChange({ baseId: activeBase.id, ilvl: clamped, targetModIds: selection.targetModIds });
   }
 
   function toggleTargetMod(mod: CraftMod) {
@@ -354,6 +383,7 @@ export function CraftGuidePanel({
   }
 
   async function runBuildSwapSimulation(rollMode: 'min' | 'mid' | 'max') {
+    const seq = ++swapReqSeqRef.current;
     const rollLabel = rollMode === 'min' ? '최소 롤' : rollMode === 'mid' ? '평균 롤' : '최대 천장';
     const itemText =
       rollMode === 'min'
@@ -392,6 +422,7 @@ export function CraftGuidePanel({
         const power = await store.pobPrecise.withBuild((call) =>
           call<PobItemSwapPower>('itemSwapPower', { slot: pobSlot, raw: itemText, preserveQuality: true }),
         );
+        if (seq !== swapReqSeqRef.current) return;
         const dpsKey = power.base.FullDPS > 0 || power.with.FullDPS > 0 ? 'FullDPS' : 'CombinedDPS';
         const dpsPct = power.pct[dpsKey] ?? power.pct.CombinedDPS ?? power.pct.TotalDPS ?? 0;
         const ehpPct = power.pct.TotalEHP ?? 0;
@@ -406,6 +437,7 @@ export function CraftGuidePanel({
         });
         return;
       } catch {
+        if (seq !== swapReqSeqRef.current) return;
         // Fall through to TS fallback engine below.
       }
     }
@@ -420,6 +452,7 @@ export function CraftGuidePanel({
           itemText,
           slotId,
         );
+        if (seq !== swapReqSeqRef.current) return;
         if (!fallback) {
           throw new Error('가상 아이템 텍스트를 비교할 수 없습니다.');
         }
@@ -434,6 +467,7 @@ export function CraftGuidePanel({
         });
         return;
       } catch (err) {
+        if (seq !== swapReqSeqRef.current) return;
         setSwapCheck({
           loading: false,
           source: null,
@@ -447,6 +481,7 @@ export function CraftGuidePanel({
       }
     }
 
+    if (seq !== swapReqSeqRef.current) return;
     setSwapCheck({
       loading: false,
       source: null,
@@ -529,7 +564,10 @@ export function CraftGuidePanel({
               rows={compact ? 4 : 5}
               placeholder="인게임에서 베이스/반제품에 마우스를 올리고 Ctrl+C → 여기에 Ctrl+V (또는 위 [클립보드에서 붙여넣기] 클릭)"
               value={rawText}
-              onChange={(e) => applyPastedText(e.target.value, true)}
+              onPaste={() => {
+                if (rawText.trim().length > 0) setPreviousInspected(inspected);
+              }}
+              onChange={(e) => applyPastedText(e.target.value, 'first_edit_only')}
             />
             <div className="craft-guide-btn-row">
               <select
@@ -538,7 +576,7 @@ export function CraftGuidePanel({
                 value=""
                 onChange={(e) => {
                   const found = CRAFT_GUIDE_SAMPLES.find((s) => s.id === e.target.value);
-                  if (found) applyPastedText(found.rawText, false);
+                  if (found) applyPastedText(found.rawText, 'none');
                 }}
               >
                 <option value="" disabled>
@@ -554,7 +592,7 @@ export function CraftGuidePanel({
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  onClick={() => applyPastedText('', false)}
+                  onClick={() => applyPastedText('', 'none')}
                 >
                   <X size={13} />
                   원문 비우기
@@ -654,15 +692,23 @@ export function CraftGuidePanel({
               <div className="craft-slot-meter">
                 <small>접두어 (Prefix)</small>
                 <strong>
-                  {inspected.prefixCount} / {maxPerSide}{' '}
-                  <span className="craft-open-slot">({inspected.openPrefixes}칸 비어 있음)</span>
+                  {inspected.prefixCount} / {inspected.currentMaxPerSide}{' '}
+                  <span className="craft-open-slot">
+                    {inspected.rarity === 'Normal'
+                      ? `(희귀 시 ${maxPerSide}칸)`
+                      : `(${inspected.openPrefixes}칸 비어 있음${inspected.rarity === 'Magic' ? ` · 희귀 시 ${maxPerSide}칸` : ''})`}
+                  </span>
                 </strong>
               </div>
               <div className="craft-slot-meter">
                 <small>접미어 (Suffix)</small>
                 <strong>
-                  {inspected.suffixCount} / {maxPerSide}{' '}
-                  <span className="craft-open-slot">({inspected.openSuffixes}칸 비어 있음)</span>
+                  {inspected.suffixCount} / {inspected.currentMaxPerSide}{' '}
+                  <span className="craft-open-slot">
+                    {inspected.rarity === 'Normal'
+                      ? `(희귀 시 ${maxPerSide}칸)`
+                      : `(${inspected.openSuffixes}칸 비어 있음${inspected.rarity === 'Magic' ? ` · 희귀 시 ${maxPerSide}칸` : ''})`}
+                  </span>
                 </strong>
               </div>
             </div>

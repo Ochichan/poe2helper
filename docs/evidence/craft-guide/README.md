@@ -8,8 +8,8 @@
 
 | 검증 항목 | 관측 결과 | 재현 방법 / 근거 |
 |---|---|---|
-| 전체 Vitest 스위트 | **146개 파일 통과 · 1,435개 통과 · 0개 실패** (52개 조건부 제외) | `npm test` |
-| 신규 제작 가이드 엔진 & 1.0 전 베이스 코퍼스 | **11/11 통과** — 병합 1.0 DB 제작 가능 베이스 **1,000종 이상 전수 순회(충돌 0, NaN 0, 잘못된 프리셋 0)**, 무기 곱연산 품질 20% pDPS·하이브리드 물리%+명중·순수 ES 방어구 수식 손계산 일치, 한/영 붙여넣기, iLv 커트라인, 가치 사다리, 진행 Diff, `analyze_craft_guide` AI 도구 | [craftGuide.test.ts](../../../tests/craftGuide.test.ts) |
+| 전체 Vitest 스위트 | **146개 파일 통과 · 1,436개 통과 · 0개 실패** (52개 조건부 제외) | `npm test` |
+| 신규 제작 가이드 엔진 & 1.0 전 베이스 코퍼스 | **12/12 통과** — 병합 1.0 DB 제작 가능 베이스 **1,000종 이상 전수 순회(충돌 0, NaN 0, 잘못된 프리셋 0)**, 무기 곱연산 품질 20% pDPS·하이브리드 물리%+명중·순수 ES 방어구 수식 손계산 일치, 한/영 붙여넣기, iLv 커트라인, 가치 사다리, 진행 Diff, `analyze_craft_guide` AI 도구, 리뷰 회귀 방지 | [craftGuide.test.ts](../../../tests/craftGuide.test.ts) |
 | 신규 제작 가이드 UI & 2단계 오버레이 대비 모드 | **3/3 통과** — 일반 데스크톱 모드, `compact={true}` 오버레이 대비 모드, 웹 폴백 안내 SSR 렌더 확인 | [craftGuideUi.test.tsx](../../../tests/craftGuideUi.test.tsx) |
 | 헤드리스 Chromium 실브라우저 E2E | **6/6 시나리오 통과 · `pageerror` 0건 · `console.error` 0건** — 활 iLv 78→82 해금, 순수 물리 종결 467.9 pDPS 천장, 가치 사다리, 단계별 레시피·4전략·용어 사전 강조, 한글 장화(`홀린 신발`) 실시간 Diff, 480px 오버레이 폭 무오버플로(`480 === 480`), 시뮬레이터 연동 | [results.json](results.json) · [craft-guide-smoke.mjs](../../../scripts/craft-guide-smoke.mjs) |
 | 정적 분석 · 의존성 · 번들 | `tsc --noEmit` 0오류 · `oxlint` 0경고 0오류(530파일) · `depcruise` 0위반(607모듈) · `vite build` 성공 | `npm run typecheck && npm run lint && npm run depcruise && npm run build` |

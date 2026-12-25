@@ -1274,6 +1274,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       query_craft_db: { query: 'life' },
       simulate_craft_plan: { baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82,
         steps: [{ action: 'transmute' }], targetModIds: ['Intelligence1'] },
+      analyze_craft_guide: { baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82 },
       get_calcs_breakdown: { section: 'all' },
       rank_passive_nodes: { metric: 'dps', limit: 3 },
       search_passive_nodes: { query: 'life', limit: 3 },
