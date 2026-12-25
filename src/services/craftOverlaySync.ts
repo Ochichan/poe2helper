@@ -1,6 +1,7 @@
 import type { CraftSelection } from '../types/craftSelection';
 import type { DisplayPreferences, Pob2BuildState } from '../types/pob2';
 import type { MarketRatesPayload } from '../types/poe2';
+import type { ExchangeHour } from './gggExchange';
 import {
   DEFAULT_DISPLAY_PREFS,
   FALLBACK_MARKET,
@@ -22,6 +23,7 @@ export interface CraftOverlayHandoff {
 export interface CraftOverlayMarketSnapshot {
   selectedLeague: string;
   marketRates: MarketRatesPayload;
+  craftExchange?: ExchangeHour | null;
   updatedAt: number;
 }
 
@@ -30,6 +32,7 @@ export interface CraftOverlayReadOnlyContext {
   displayPrefs: DisplayPreferences;
   selectedLeague: string;
   marketRates: MarketRatesPayload;
+  craftExchange: ExchangeHour | null;
 }
 
 export const OVERLAY_SHORTCUT_PRESETS = {
@@ -150,12 +153,17 @@ export function loadCraftOverlayHandoff(): CraftOverlayHandoff | null {
   }
 }
 
-export function saveCraftOverlayMarketSnapshot(selectedLeague: string, marketRates: MarketRatesPayload): void {
+export function saveCraftOverlayMarketSnapshot(
+  selectedLeague: string,
+  marketRates: MarketRatesPayload,
+  craftExchange: ExchangeHour | null = null,
+): void {
   if (typeof window === 'undefined') return;
   try {
     const payload: CraftOverlayMarketSnapshot = {
       selectedLeague,
       marketRates,
+      craftExchange,
       updatedAt: Date.now(),
     };
     window.localStorage.setItem(CRAFT_OVERLAY_MARKET_KEY, JSON.stringify(payload));
@@ -176,6 +184,7 @@ export function loadCraftOverlayMarketSnapshot(): CraftOverlayMarketSnapshot | n
     return {
       selectedLeague: parsed.selectedLeague,
       marketRates: parsed.marketRates,
+      craftExchange: parsed.craftExchange ?? null,
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
   } catch {
@@ -194,6 +203,7 @@ export function readPersistedOverlayContext(): CraftOverlayReadOnlyContext {
     displayPrefs: { ...DEFAULT_DISPLAY_PREFS, ...persisted.displayPrefs },
     selectedLeague: market?.selectedLeague ?? FALLBACK_MARKET.league,
     marketRates: market?.marketRates ?? FALLBACK_MARKET,
+    craftExchange: market?.craftExchange ?? null,
   };
 }
 

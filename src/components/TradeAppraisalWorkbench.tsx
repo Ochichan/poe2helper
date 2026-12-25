@@ -315,6 +315,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   const [liveListings, setLiveListings] = useState<Trade2FetchedListing[]>([]);
   const [priceBand, setPriceBand] = useState<Trade2PriceBandSummary | null>(null);
   const [optionPremium, setOptionPremium] = useState<Trade2OptionPremiumSummary | null>(null);
+  const [optionPremiumTargetLabel, setOptionPremiumTargetLabel] = useState<string | null>(null);
+  const [lastSearchedQueryKey, setLastSearchedQueryKey] = useState<string | null>(null);
   const [uniqueSnapshot, setUniqueSnapshot] = useState<UniqueMarketSnapshot | null>(null);
 
   const [buildDelta, setBuildDelta] = useState<AppraisalBuildDelta | null>(null);
@@ -322,6 +324,9 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
   const [dumpQueue, setDumpQueue] = useState<DumpTabQueueItem[]>([]);
+  const [dumpQueueOpen, setDumpQueueOpen] = useState<boolean>(
+    () => store.displayPrefs?.uiMode !== 'simple',
+  );
   const [confirmClearQueue, setConfirmClearQueue] = useState(false);
   const [autoQueueOnAppraise, setAutoQueueOnAppraise] = useState(false);
 
@@ -350,16 +355,35 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
     return () => window.clearInterval(timer);
   }, [rateLimit.inCooldown, realm]);
 
+  useEffect(() => {
+    searchGeneration.current += 1;
+    setSearching(false);
+    setLiveListings([]);
+    setPriceBand(null);
+    setOptionPremium(null);
+    setOptionPremiumTargetLabel(null);
+    setLastSearchedQueryKey(null);
+    setSearchError(null);
+    setDesktopNoticeUrl(null);
+  }, [realm, store.selectedLeague]);
+
+  useEffect(() => {
+    if (dumpQueue.length > 0) setDumpQueueOpen(true);
+  }, [dumpQueue.length]);
+
   // Keep synced when store.activeItemText changes from outside (e.g. demo mode or paste) and clear stale price state.
   useEffect(() => {
     if (store.activeItemText !== rawText && initialRawText === undefined) {
       searchGeneration.current += 1;
       setSearching(false);
+      setSlotOverride('auto');
       setRawText(store.activeItemText ?? '');
       setDraft(store.activeItemText?.trim() ? parseItemForTradeQuery(store.activeItemText, { dictionary }) : null);
       setLiveListings([]);
       setPriceBand(null);
       setOptionPremium(null);
+      setOptionPremiumTargetLabel(null);
+      setLastSearchedQueryKey(null);
       setSearchError(null);
       setDesktopNoticeUrl(null);
     }
@@ -387,6 +411,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       setLiveListings([]);
       setPriceBand(null);
       setOptionPremium(null);
+      setOptionPremiumTargetLabel(null);
+      setLastSearchedQueryKey(null);
       setSearchError(null);
       setDesktopNoticeUrl(null);
       if (emitToast && nextText.trim()) {
@@ -439,7 +465,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         rollMarginPct: prev.rollMarginPct,
         mods: fresh.mods.map((m, idx) => {
           const old = prev.mods[idx];
-          return old && old.text === m.text
+          return old && old.text === m.text && old.matched
             ? { ...m, enabled: old.enabled, minValue: old.minValue }
             : m;
         }),
@@ -450,6 +476,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   // Evaluate PoB2 build delta whenever rawText or slot changes
   useEffect(() => {
     if (!rawText.trim()) {
+      setBuildEvaluating(false);
       setBuildDelta(null);
       return;
     }
@@ -488,6 +515,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
           if (!cancelled) setBuildEvaluating(false);
         });
     } else if (store.pob2Bundle && store.pob2Report?.calculation.completeDpsAvailable) {
+      setBuildEvaluating(false);
       const cmp = comparePastedItemAgainstSlot(
         store.pob2Bundle.tree,
         store.pob2Bundle.gems,
@@ -514,6 +542,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         setBuildDelta(null);
       }
     } else {
+      setBuildEvaluating(false);
       setBuildDelta(null);
     }
 
@@ -614,13 +643,19 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       const idx = prev.findIndex((entry) => entry.rawText === rawText);
       if (idx < 0) return prev;
       const cur = prev[idx];
-      const nextTier = estEx !== null ? classifyDumpTier(estEx, divineRate) : cur.tier;
+      const nextEstEx = estEx ?? cur.estimatedEx;
+      const nextTier = nextEstEx !== null ? classifyDumpTier(nextEstEx, divineRate) : cur.tier;
       const nextDps = hasDps ? buildDelta.dpsDeltaPct : cur.dpsDeltaPct;
       const nextEhp = hasDps ? buildDelta.ehpDeltaPct : cur.ehpDeltaPct;
+      // Preserve previously resolved price verdict when revisiting a priced queue item before re-searching.
+      const nextVerdict =
+        estEx !== null || cur.estimatedEx === null || verdict.verdict === 'equip_upgrade'
+          ? verdict.verdict
+          : cur.verdict;
       if (
-        cur.estimatedEx === estEx &&
+        cur.estimatedEx === nextEstEx &&
         cur.tier === nextTier &&
-        cur.verdict === verdict.verdict &&
+        cur.verdict === nextVerdict &&
         cur.dpsDeltaPct === nextDps &&
         cur.ehpDeltaPct === nextEhp
       ) {
@@ -629,9 +664,9 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       const next = [...prev];
       next[idx] = {
         ...cur,
-        estimatedEx: estEx,
+        estimatedEx: nextEstEx,
         tier: nextTier,
-        verdict: verdict.verdict,
+        verdict: nextVerdict,
         dpsDeltaPct: nextDps,
         ehpDeltaPct: nextEhp,
       };
@@ -640,6 +675,13 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   }, [rawText, priceBand, uniqueRefEx, buildDelta, verdict.verdict, store.marketRates.items]);
 
   const currentQuery = useMemo(() => (draft ? serializeTrade2QueryPayload(draft) : null), [draft]);
+  const currentQueryKey = useMemo(
+    () => (currentQuery ? JSON.stringify([store.selectedLeague, realm, currentQuery]) : null),
+    [store.selectedLeague, realm, currentQuery],
+  );
+  const optionPremiumCurrent = Boolean(
+    priceBand && lastSearchedQueryKey && currentQueryKey === lastSearchedQueryKey,
+  );
   const browserUrl = useMemo(
     () =>
       currentQuery
@@ -688,14 +730,19 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         expectedLeague: store.selectedLeague,
         maxAgeMinutes: 7 * 24 * 60,
       }));
+      setLastSearchedQueryKey(currentQueryKey);
       setOptionPremium(null);
+      setOptionPremiumTargetLabel(null);
+    } catch (err) {
+      if (generation !== searchGeneration.current) return;
+      setSearchError(err instanceof Error ? err.message : '거래소 시세 조회 중 오류가 발생했습니다.');
     } finally {
       if (generation === searchGeneration.current) setSearching(false);
     }
   };
 
   const handleOptionPremiumSearch = async () => {
-    if (!draft || liveListings.length === 0) return;
+    if (!draft || liveListings.length === 0 || !optionPremiumCurrent) return;
     const target = draft.mods.find((mod) => mod.enabled && mod.matched);
     if (!target) {
       store.pushToast('gold', '비교할 옵션 없음', '검색에 포함된 일반 옵션을 하나 이상 선택하세요.');
@@ -705,6 +752,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
     setSearching(true);
     setSearchError(null);
     setOptionPremium(null);
+    setOptionPremiumTargetLabel(target.text);
     try {
       const withoutTarget: TradeItemQueryDraft = {
         ...draft,
@@ -731,6 +779,9 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         expectedLeague: store.selectedLeague,
         maxAgeMinutes: 7 * 24 * 60,
       }));
+    } catch (err) {
+      if (generation !== searchGeneration.current) return;
+      setSearchError(err instanceof Error ? err.message : '옵션 프리미엄 비교 조회 중 오류가 발생했습니다.');
     } finally {
       if (generation === searchGeneration.current) setSearching(false);
     }
@@ -790,7 +841,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   const dumpSummary = useMemo(() => summarizeDumpTabQueue(dumpQueue, divineRate), [dumpQueue, divineRate]);
 
   return (
-    <section className="panel" aria-label="비오버레이 원클릭 거래 감정 작업대" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <section className="panel" aria-label="수동 원클릭 거래 감정 작업대" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h2 className="panel-title">
@@ -798,7 +849,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
             실시간 시세 · PoB2 실측 감정 작업대
           </h2>
           <span className="panel-hint">
-            오버레이/백그라운드 감시 없음 · 수동 붙여넣기 또는 버튼 1회 클릭으로 시세·빌드 업그레이드·재련 3분류 판정
+            백그라운드 클립보드 감시·게임 입력 없음 · 수동 붙여넣기 또는 버튼 1회 클릭으로 시세·빌드 업그레이드·재련 3분류 판정
           </span>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1094,7 +1145,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                   {priceBand && <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={searching || rateLimit.inCooldown}
+                    disabled={searching || rateLimit.inCooldown || !optionPremiumCurrent}
+                    title={!optionPremiumCurrent ? '필터가 변경되었습니다. 먼저 [실시간 시세 검색]을 다시 실행하세요.' : undefined}
                     onClick={() => void handleOptionPremiumSearch()}
                   >
                     <Layers size={13} /> 선택 옵션 있음/없음 중앙값 비교
@@ -1184,6 +1236,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                         {priceBand.confidenceReasonsKo?.length ? ` · ${priceBand.confidenceReasonsKo.join(' · ')}` : ''}
                       </div>
                       {optionPremium && <div role="status" style={{ marginTop: 5, fontSize: 11.5, color: optionPremium.status === 'withheld' ? 'var(--crimson)' : 'var(--jade)' }}>
+                        {optionPremiumTargetLabel ? `[${optionPremiumTargetLabel}] ` : ''}
                         {optionPremium.reasonKo}
                         {' · '}있음 {optionPremium.withOption.pricedCount}건 / 없음 {optionPremium.withoutOption.pricedCount}건
                       </div>}
@@ -1284,7 +1337,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         {/* 3. Dump-Tab Appraisal Queue & Focus Shortcuts (always visible even before pasting an item) */}
         <details
           className="panel"
-          open={store.displayPrefs?.uiMode !== 'simple' || dumpQueue.length > 0}
+          open={dumpQueueOpen}
+          onToggle={(e) => setDumpQueueOpen(e.currentTarget.open)}
           aria-label="덤프 탭 연속 감정 큐"
         >
           <summary className="panel-header" style={{ flexWrap: 'wrap', gap: 8, cursor: 'pointer' }}>
@@ -1487,7 +1541,8 @@ function BulkTriageAndShortcutBar({
         </summary>
         <div style={{ padding: '0 10px 10px', display: 'grid', gap: 8 }}>
           <textarea
-            className="input mono"
+            className="textarea mono"
+            aria-label="창고 연속 감정 일괄 원문 입력"
             style={{ minHeight: 72, fontSize: 11.5 }}
             value={bulkDumpDraft}
             onChange={(e) => setBulkDumpDraft(e.target.value)}
@@ -1533,11 +1588,13 @@ function BulkTriageAndShortcutBar({
         </label>
         {shortcutCfg.enabled && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[]).map((act) => (
-              <span key={act} className="tag mono">
-                {shortcutCfg.bindings[act]}: {SHORTCUT_ACTION_LABELS_KO[act].labelKo}
-              </span>
-            ))}
+            {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[])
+              .filter((act) => store.isDesktop || act !== 'toggle_compact_hud')
+              .map((act) => (
+                <span key={act} className="tag mono">
+                  {shortcutCfg.bindings[act]}: {SHORTCUT_ACTION_LABELS_KO[act].labelKo}
+                </span>
+              ))}
           </div>
         )}
       </div>

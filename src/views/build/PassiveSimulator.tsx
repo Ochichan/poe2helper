@@ -21,12 +21,13 @@ interface Props {
 
 type Result = Awaited<ReturnType<typeof simulatePassive>>;
 type Run = { plan: SimulationPlan; result?: Result; error?: string };
-const numeric = (v: number | null) => v === null ? '—' : v.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+const numeric = (v: number | null) =>
+  v === null || !Number.isFinite(v) ? '—' : v.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
 const eligible = (n: Pob2TreeNode) => !n.isOnlyImage && n.kind !== 'start' && n.kind !== 'ascStart';
 const ownerLabel = { shared: '공용', set1: '세트 I', set2: '세트 II', set3: '세트 III', conflict: '중복', unallocated: '미배정' };
 
 function Change({ value }: { value: number | null }) {
-  if (value === null) return <>—</>;
+  if (value === null || !Number.isFinite(value)) return <>—</>;
   const text = value !== 0 && Math.abs(value) < 0.01 ? (value > 0 ? '+0.01 미만' : '−0.01 미만') : fmtSigned(value, 2);
   return <span style={{ color: value > 0 ? 'var(--jade)' : value < 0 ? 'var(--crimson)' : 'var(--text-muted)' }}>{text}</span>;
 }
@@ -64,6 +65,9 @@ export function PassiveSimulator({ bundle, base, precise, initialId, onShowTree 
   const { tree } = bundle;
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState(initialId);
+  useEffect(() => {
+    if (initialId) setTarget(initialId);
+  }, [initialId]);
   const [attribute, setAttribute] = useState<TravelAttribute>('int');
   const [run, setRun] = useState<Run | null>(null);
   const controller = useRef<AbortController | null>(null);

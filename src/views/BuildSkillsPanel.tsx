@@ -858,9 +858,9 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     store.updatePob2SkillSetup(activeSetup.id, { activeSkillId: e.target.value, mainActiveSkill: 1, mainActiveSkillCalcs: 1 })
                   }
                 >
-                  {!filteredActiveSkills.some((g) => g.id === activeSetup.activeSkillId) && report.activeSkill && (
-                    <option value={report.activeSkill.id}>
-                      {report.activeSkill.nameKo} · {report.activeSkill.isAttack ? '공격' : '주문'}
+                  {!filteredActiveSkills.some((g) => g.id === activeSetup.activeSkillId) && selectedGem && (
+                    <option value={selectedGem.id}>
+                      {selectedGem.nameKo} · {selectedGem.isAttack ? '공격' : '주문'}
                     </option>
                   )}
                   {filteredActiveSkills.map((sk) => (
@@ -1121,7 +1121,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       const level = key === 'supportLevels';
                       const fallback = level ? 20 : 0;
                       return <label key={key}>{level ? '레벨' : '품질'} <NumericInput className="input" style={{width:60}}
-                        min={level ? 1 : 0} max={40} integer value={activeSetup[key]?.[idx] ?? fallback}
+                        min={level ? 1 : 0} max={level ? 40 : 23} integer value={activeSetup[key]?.[idx] ?? fallback}
                         onChangeValue={v => store.updatePob2SkillSetup(activeSetup.id, {
                           [key]: activeSetup.supportIds.map((_, i) => i === idx ? v : activeSetup[key]?.[i] ?? fallback),
                         })}/></label>;

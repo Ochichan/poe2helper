@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, State, WebviewUrl,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size, State, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -173,12 +173,18 @@ pub struct CraftOverlayMainActionPayload {
     pub prompt: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonitorRect {
+    /// Physical work-area origin X on the virtual desktop.
     pub x: i32,
+    /// Physical work-area origin Y on the virtual desktop.
     pub y: i32,
+    /// Physical work-area width.
     pub width: i32,
+    /// Physical work-area height.
     pub height: i32,
+    /// Monitor DPI scale factor (>= 0.5).
+    pub scale_factor: f64,
 }
 
 struct OverlayInner {
@@ -190,6 +196,8 @@ struct OverlayInner {
 
 pub struct CraftOverlayState {
     inner: Mutex<OverlayInner>,
+    /// Serializes lazy overlay window creation so concurrent toggles never race on the label.
+    window_build_lock: Mutex<()>,
     /// Serializes disk persistence so concurrent bounds/config updates always write the newest snapshot.
     persist_lock: Mutex<()>,
 }
@@ -203,6 +211,7 @@ impl Default for CraftOverlayState {
                 bounds_save_gen: 0,
                 bounds_dirty: false,
             }),
+            window_build_lock: Mutex::new(()),
             persist_lock: Mutex::new(()),
         }
     }
@@ -335,26 +344,30 @@ pub fn validate_global_shortcut_combo(raw: &str) -> Result<(String, Shortcut), S
     Ok((display, shortcut))
 }
 
-/// Computes a safe logical (x, y) position within available monitor work areas.
-/// If saved coordinates are missing or fall off-screen (e.g. disconnected second monitor),
-/// snaps neatly to the right edge of the primary monitor so PoE 2 center view stays clear.
+/// Computes a safe physical (x, y) position within available monitor work areas.
+/// If saved coordinates are missing or fall off-screen (e.g. disconnected second monitor or
+/// Windows minimized `-32000` sentinel), snaps neatly inside the primary monitor's work area
+/// along the right edge so PoE 2's center view and the taskbar stay unobstructed.
 pub fn clamp_bounds_to_monitors(
     saved: Option<(i32, i32)>,
-    width: f64,
-    height: f64,
+    width_logical: f64,
+    height_logical: f64,
     monitors: &[MonitorRect],
 ) -> Option<(i32, i32)> {
     let primary = *monitors.first()?;
-    let w = width.round() as i32;
-    let h = height.round() as i32;
 
     if let Some((sx, sy)) = saved {
         // Ignore OS sentinel minimized coordinates (e.g. Windows -32000).
         if sx > -16_000 && sy > -16_000 {
             let visible_on_any = monitors.iter().any(|m| {
+                let scale = m.scale_factor.max(0.5);
+                let w = (width_logical * scale).round() as i32;
+                let h = (height_logical * scale).round() as i32;
+                let min_overlap_x = (120.0 * scale).round() as i32;
+                let min_overlap_y = (80.0 * scale).round() as i32;
                 let overlap_x = (sx + w).min(m.x + m.width) - sx.max(m.x);
                 let overlap_y = (sy + h).min(m.y + m.height) - sy.max(m.y);
-                overlap_x >= 120 && overlap_y >= 80
+                overlap_x >= min_overlap_x && overlap_y >= min_overlap_y
             });
             if visible_on_any {
                 return Some((sx, sy));
@@ -362,8 +375,11 @@ pub fn clamp_bounds_to_monitors(
         }
     }
 
-    let margin_x = 24;
-    let margin_y = 64;
+    let scale = primary.scale_factor.max(0.5);
+    let w = (width_logical * scale).round() as i32;
+    let h = (height_logical * scale).round() as i32;
+    let margin_x = (24.0 * scale).round() as i32;
+    let margin_y = (40.0 * scale).round() as i32;
     let max_x = primary.x + (primary.width - w - margin_x).max(0);
     let max_y = primary.y + (primary.height - h - margin_y).max(0);
     let default_x = max_x.max(primary.x);
@@ -438,11 +454,11 @@ fn collect_monitor_rects(app: &AppHandle) -> Vec<MonitorRect> {
     let mut out = Vec::new();
     if let Some(main_win) = app.get_webview_window("main") {
         if let Ok(Some(primary)) = main_win.primary_monitor() {
-            out.push(monitor_to_logical_rect(&primary));
+            out.push(monitor_to_physical_work_rect(&primary));
         }
         if let Ok(monitors) = main_win.available_monitors() {
             for monitor in monitors {
-                let rect = monitor_to_logical_rect(&monitor);
+                let rect = monitor_to_physical_work_rect(&monitor);
                 if !out.contains(&rect) {
                     out.push(rect);
                 }
@@ -452,15 +468,23 @@ fn collect_monitor_rects(app: &AppHandle) -> Vec<MonitorRect> {
     out
 }
 
-fn monitor_to_logical_rect(monitor: &tauri::Monitor) -> MonitorRect {
+fn monitor_to_physical_work_rect(monitor: &tauri::Monitor) -> MonitorRect {
     let scale = monitor.scale_factor().max(0.5);
-    let pos = monitor.position();
-    let size = monitor.size();
+    let work = monitor.work_area();
     MonitorRect {
-        x: (f64::from(pos.x) / scale).round() as i32,
-        y: (f64::from(pos.y) / scale).round() as i32,
-        width: (f64::from(size.width) / scale).round() as i32,
-        height: (f64::from(size.height) / scale).round() as i32,
+        x: work.position.x,
+        y: work.position.y,
+        width: work.size.width as i32,
+        height: work.size.height as i32,
+        scale_factor: scale,
+    }
+}
+
+const fn effective_always_on_top(config: &CraftOverlayConfig) -> bool {
+    if cfg!(target_os = "macos") {
+        true
+    } else {
+        config.pinned_all_spaces
     }
 }
 
@@ -477,7 +501,12 @@ fn apply_macos_overlay_flags(window: &WebviewWindow, pinned_all_spaces: bool) {
             // SAFETY: Tauri returns a valid NSWindow pointer on the main thread for a live window.
             let ns_window = unsafe { &*(raw_ptr as *const NSWindow) };
             ns_window.setLevel(NSFloatingWindowLevel);
+            // Clear mutually exclusive AppKit space/fullscreen flags before applying auxiliary
+            // overlay flags so `[NSWindow setCollectionBehavior:]` never raises NSInvalidArgumentException.
             let mut behavior = ns_window.collectionBehavior();
+            behavior &= !(NSWindowCollectionBehavior::MoveToActiveSpace
+                | NSWindowCollectionBehavior::FullScreenPrimary
+                | NSWindowCollectionBehavior::FullScreenNone);
             if pinned_all_spaces {
                 behavior |= NSWindowCollectionBehavior::CanJoinAllSpaces
                     | NSWindowCollectionBehavior::FullScreenAuxiliary;
@@ -494,7 +523,7 @@ fn apply_macos_overlay_flags(window: &WebviewWindow, pinned_all_spaces: bool) {
 fn apply_macos_overlay_flags(_window: &WebviewWindow, _pinned_all_spaces: bool) {}
 
 fn apply_window_overlay_flags(window: &WebviewWindow, config: &CraftOverlayConfig) {
-    let _ = window.set_always_on_top(true);
+    let _ = window.set_always_on_top(effective_always_on_top(config));
     let _ = window.set_visible_on_all_workspaces(config.pinned_all_spaces);
     let _ = window.set_ignore_cursor_events(config.click_through);
     let _ = window.set_focusable(!config.click_through);
@@ -539,6 +568,12 @@ fn ensure_overlay_window(
     app: &AppHandle,
     config: &CraftOverlayConfig,
 ) -> Result<WebviewWindow, String> {
+    let state = app.state::<CraftOverlayState>();
+    let _build_guard = match state.window_build_lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+
     if let Some(existing) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         apply_window_overlay_flags(&existing, config);
         return Ok(existing);
@@ -548,7 +583,7 @@ fn ensure_overlay_window(
     let saved = config.x.zip(config.y);
     let placement = clamp_bounds_to_monitors(saved, config.width, config.height, &monitors);
 
-    let mut builder = WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         OVERLAY_WINDOW_LABEL,
         WebviewUrl::App("index.html?window=craft-overlay".into()),
@@ -559,21 +594,20 @@ fn ensure_overlay_window(
     .max_inner_size(MAX_OVERLAY_WIDTH, MAX_OVERLAY_HEIGHT)
     .decorations(false)
     .transparent(true)
-    .always_on_top(true)
+    .always_on_top(effective_always_on_top(config))
     .shadow(false)
     .skip_taskbar(true)
     .visible_on_all_workspaces(config.pinned_all_spaces)
     .resizable(true)
+    .maximizable(false)
     .focused(!config.click_through)
-    .visible(false);
+    .visible(false)
+    .build()
+    .map_err(|err| format!("오버레이 창을 생성하지 못했습니다: {err}"))?;
 
     if let Some((x, y)) = placement {
-        builder = builder.position(f64::from(x), f64::from(y));
+        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
     }
-
-    let window = builder
-        .build()
-        .map_err(|err| format!("오버레이 창을 생성하지 못했습니다: {err}"))?;
 
     apply_window_overlay_flags(&window, config);
 
@@ -597,11 +631,9 @@ fn ensure_overlay_window(
             let state = app_handle.state::<CraftOverlayState>();
             let scheduled_gen = if let Ok(mut guard) = state.inner.lock() {
                 if let Some(p) = pos {
-                    let lx = (f64::from(p.x) / scale).round() as i32;
-                    let ly = (f64::from(p.y) / scale).round() as i32;
-                    if lx > -16_000 && ly > -16_000 {
-                        guard.config.x = Some(lx);
-                        guard.config.y = Some(ly);
+                    if p.x > -16_000 && p.y > -16_000 {
+                        guard.config.x = Some(p.x);
+                        guard.config.y = Some(p.y);
                     }
                 }
                 if let Some(s) = size {
@@ -650,6 +682,20 @@ fn show_or_hide_overlay(app: &AppHandle, show: bool) -> Result<CraftOverlayStatu
 
     if show {
         let win = ensure_overlay_window(app, &config)?;
+        // Re-clamp existing hidden windows in case an external monitor was disconnected while hidden.
+        let monitors = collect_monitor_rects(app);
+        if let Ok(pos) = win.outer_position() {
+            if let Some((cx, cy)) = clamp_bounds_to_monitors(
+                Some((pos.x, pos.y)),
+                config.width,
+                config.height,
+                &monitors,
+            ) {
+                if cx != pos.x || cy != pos.y {
+                    let _ = win.set_position(Position::Physical(PhysicalPosition::new(cx, cy)));
+                }
+            }
+        }
         apply_window_overlay_flags(&win, &config);
         win.show().map_err(|err| err.to_string())?;
         if !config.click_through {
@@ -708,11 +754,16 @@ fn sync_global_shortcuts(app: &AppHandle, config: &CraftOverlayConfig) -> Option
 
     // GGG ToS 3.30.0: Global shortcuts ONLY toggle overlay visibility or click-through.
     // Never read clipboard, fetch Trade2, capture screen, or send game input here.
+    // Offload to spawn_blocking so first-time WebviewWindowBuilder::build() never deadlocks
+    // Windows WebView2 COM initialization on the main UI thread.
     if let Err(err) =
         app.global_shortcut()
             .on_shortcut(toggle_sc, move |handle, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
-                    let _ = toggle_overlay_visibility(handle);
+                    let app_clone = handle.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = toggle_overlay_visibility(&app_clone);
+                    });
                 }
             })
     {
@@ -727,7 +778,10 @@ fn sync_global_shortcuts(app: &AppHandle, config: &CraftOverlayConfig) -> Option
         app.global_shortcut()
             .on_shortcut(click_sc, move |handle, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
-                    let _ = toggle_overlay_click_through(handle);
+                    let app_clone = handle.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = toggle_overlay_click_through(&app_clone);
+                    });
                 }
             })
     {
@@ -772,12 +826,13 @@ pub fn craft_overlay_get_state(
     current_status(&app, &state)
 }
 
-#[tauri::command]
+// Async so lazy WebviewWindowBuilder::build() runs off the UI thread (prevents Windows WebView2 deadlock).
+#[tauri::command(async)]
 pub fn craft_overlay_toggle(app: AppHandle) -> Result<CraftOverlayStatus, String> {
     toggle_overlay_visibility(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn craft_overlay_set_open(app: AppHandle, open: bool) -> Result<CraftOverlayStatus, String> {
     show_or_hide_overlay(&app, open)
 }
@@ -788,10 +843,13 @@ pub fn craft_overlay_update_config(
     state: State<'_, CraftOverlayState>,
     update: CraftOverlayUpdate,
 ) -> Result<CraftOverlayStatus, String> {
-    let (next_config, shortcuts_changed) = {
+    let (next_config, shortcuts_changed, unlocked_click_through) = {
         let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+        let prev_click_through = guard.config.click_through;
+        let had_shortcut_error = guard.shortcut_error.is_some();
         let mut candidate = guard.config.clone();
         let mut sc_changed = false;
+        let mut touched_shortcut_field = false;
 
         if let Some(click_through) = update.click_through {
             candidate.click_through = click_through;
@@ -805,12 +863,14 @@ pub fn craft_overlay_update_config(
             candidate.pinned_all_spaces = pinned;
         }
         if let Some(enabled) = update.global_shortcuts_enabled {
+            touched_shortcut_field = true;
             if candidate.global_shortcuts_enabled != enabled {
                 sc_changed = true;
             }
             candidate.global_shortcuts_enabled = enabled;
         }
         if let Some(raw_toggle) = update.toggle_shortcut {
+            touched_shortcut_field = true;
             let (display, _) = validate_global_shortcut_combo(&raw_toggle)?;
             if candidate.toggle_shortcut != display {
                 sc_changed = true;
@@ -818,11 +878,16 @@ pub fn craft_overlay_update_config(
             candidate.toggle_shortcut = display;
         }
         if let Some(raw_click) = update.click_through_shortcut {
+            touched_shortcut_field = true;
             let (display, _) = validate_global_shortcut_combo(&raw_click)?;
             if candidate.click_through_shortcut != display {
                 sc_changed = true;
             }
             candidate.click_through_shortcut = display;
+        }
+        // Allow retrying registration with the same combo after resolving an external shortcut conflict.
+        if had_shortcut_error && touched_shortcut_field {
+            sc_changed = true;
         }
 
         if canonical_shortcut_key(&candidate.toggle_shortcut)
@@ -834,7 +899,8 @@ pub fn craft_overlay_update_config(
         }
 
         guard.config = candidate.clone();
-        (candidate, sc_changed)
+        let unlocked = prev_click_through && !candidate.click_through;
+        (candidate, sc_changed, unlocked)
     };
 
     if shortcuts_changed {
@@ -848,7 +914,9 @@ pub fn craft_overlay_update_config(
 
     if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         apply_window_overlay_flags(&win, &next_config);
-        if !next_config.click_through && win.is_visible().unwrap_or(false) {
+        // Only focus the overlay when explicitly unlocking click-through so dragging opacity or
+        // toggling settings inside SettingsModal never steals focus away from the main window.
+        if unlocked_click_through && win.is_visible().unwrap_or(false) {
             let _ = win.set_focus();
         }
     }
@@ -886,10 +954,7 @@ pub fn craft_overlay_reset_bounds(
             next_config.height,
         )));
         if let Some((x, y)) = placement {
-            let _ = win.set_position(Position::Logical(LogicalPosition::new(
-                f64::from(x),
-                f64::from(y),
-            )));
+            let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
         }
         apply_window_overlay_flags(&win, &next_config);
     }
@@ -962,44 +1027,54 @@ mod tests {
 
     #[test]
     fn clamps_overlay_bounds_into_visible_monitors_and_recovers_offscreen() {
+        // Mixed-DPI setup: 100% 1080p primary (work area minus 40px taskbar) + 150% 4K secondary.
         let monitors = vec![
             MonitorRect {
                 x: 0,
                 y: 0,
                 width: 1920,
-                height: 1080,
+                height: 1040,
+                scale_factor: 1.0,
             },
             MonitorRect {
                 x: 1920,
                 y: 0,
-                width: 2560,
-                height: 1440,
+                width: 3840,
+                height: 2100,
+                scale_factor: 1.5,
             },
         ];
 
-        // Valid saved position on second monitor is preserved.
+        // Valid saved physical position on mixed-DPI second monitor is preserved intact.
         assert_eq!(
             clamp_bounds_to_monitors(Some((2100, 120)), 480.0, 820.0, &monitors),
             Some((2100, 120))
         );
 
-        // Windows minimized sentinel (-32000, -32000) snaps cleanly to primary right edge.
+        // Windows minimized sentinel (-32000, -32000) snaps cleanly to primary work-area right edge.
         assert_eq!(
             clamp_bounds_to_monitors(Some((-32000, -32000)), 480.0, 820.0, &monitors),
-            Some((1416, 64))
+            Some((1416, 40))
         );
 
         // Disconnected third monitor coordinates recover onto primary right edge.
         assert_eq!(
-            clamp_bounds_to_monitors(Some((5000, 100)), 480.0, 820.0, &monitors),
-            Some((1416, 64))
+            clamp_bounds_to_monitors(Some((7000, 100)), 480.0, 820.0, &monitors),
+            Some((1416, 40))
         );
 
-        // No saved position places overlay along right edge of primary monitor.
-        assert_eq!(
-            clamp_bounds_to_monitors(None, 480.0, 820.0, &monitors),
-            Some((1416, 64))
-        );
+        // 1080p @ 125% DPI (work area height 1030px, 820*1.25 = 1025px) stays inside work area above taskbar.
+        let high_dpi_1080p = vec![MonitorRect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1030,
+            scale_factor: 1.25,
+        }];
+        let (dx, dy) =
+            clamp_bounds_to_monitors(None, 480.0, 820.0, &high_dpi_1080p).expect("placement");
+        assert!(dx >= 0 && dx + 600 <= 1920);
+        assert!(dy >= 0 && dy + 1025 <= 1030);
     }
 
     #[test]
@@ -1032,5 +1107,17 @@ mod tests {
         assert_eq!(loaded, clean);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn effective_always_on_top_matches_platform_pin_semantics() {
+        let mut cfg = CraftOverlayConfig {
+            pinned_all_spaces: false,
+            ..Default::default()
+        };
+        assert_eq!(effective_always_on_top(&cfg), cfg!(target_os = "macos"));
+
+        cfg.pinned_all_spaces = true;
+        assert!(effective_always_on_top(&cfg));
     }
 }

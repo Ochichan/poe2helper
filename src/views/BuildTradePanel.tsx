@@ -12,6 +12,7 @@ import {
 } from '../engine/buildTradeEngine';
 import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
 import { toPob2EnglishItemText } from '../engine/trade2ItemToPob';
+import { ensureTradeQueryStatDictionary } from '../engine/tradeQueryBuilder';
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
@@ -169,7 +170,9 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
       setPobSwapLoading(true);
       setPobSwapError(null);
       try {
-        const englishRaw = toPob2EnglishItemText(pasteDraft);
+        const dict = await ensureTradeQueryStatDictionary().catch(() => null);
+        if (swapRequestIdRef.current !== reqId) return;
+        const englishRaw = toPob2EnglishItemText(pasteDraft, dict ?? undefined);
         const res = await store.pobPrecise.withBuild((call) =>
           call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }),
         );

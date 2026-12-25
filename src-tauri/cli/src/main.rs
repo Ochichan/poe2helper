@@ -48,7 +48,7 @@ OPTIONS
 EXIT CODES
   0 ok   1 the app rejected the command   2 bad usage   3 the app is not reachable
 
-The app must be running with agent control enabled (its top bar: 연동 > AI 에이전트 CLI 제어).
+The app must be running with agent control enabled (설정 → 체험 데이터 · 개발자 고급 설정 → 외부 AI 에이전트 CLI 제어).
 wl controls the companion app only. It never sends input to the game.";
 
 enum Failure {
@@ -85,6 +85,14 @@ fn main() -> ExitCode {
         let edit_build = match &args[1..] {
             [] => false,
             [flag] if flag == "--edit-build" => true,
+            [flag] if flag == "--help" || flag == "-h" => {
+                println!(
+                    "usage: wl mcp-bridge [--edit-build]\n\n\
+                     Runs a JSON-RPC 2.0 MCP stdio bridge against the running Wraeclast Ledger desktop app.\n\
+                     By default, only read/simulate tools are exposed. Pass --edit-build to also allow build authoring tools."
+                );
+                return ExitCode::SUCCESS;
+            }
             _ => {
                 eprintln!("usage: wl mcp-bridge [--edit-build]");
                 return ExitCode::from(2);

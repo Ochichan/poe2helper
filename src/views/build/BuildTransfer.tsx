@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Download, FolderOpen, ShieldCheck } from 'lucide-react';
 import type { AppStore } from '../../store/useAppStore';
 import type { OfficialBuildGuide } from '../../data/buildData';
+import { formatAscendancyKo, formatClassKo } from '../../data/curatedCommunityCatalog';
 import { buildForSharing, previewConversion } from '../../engine/buildTransfer';
 import { encodePob2BuildCode } from '../../engine/pob2Engine';
 import { encodePob2XmlCode } from '../../engine/pob2XmlCodec';
@@ -75,12 +76,12 @@ function TransferDialog({ store, request, close }: { store: AppStore; request: R
         setReceipt(path);
       } else if (target === 'public') {
         const url = await store.createPublicShortLink('build', state.buildName,
-          `${state.classId} · ${state.ascendancyId} Lv.${state.level}`, { code: encodePob2BuildCode(state) });
+          `${formatClassKo(state.classId)} · ${formatAscendancyKo(state.ascendancyId)} Lv.${state.level}`, { code: encodePob2BuildCode(state) });
         if (url) close();
         else setError('공개 링크를 만들지 못했습니다. 서버 연결을 확인하거나 수첩 코드를 사용하세요.');
       } else if (target === 'party') {
         if (await store.publishSharedItem('snapshot', state.buildName,
-          `${state.classId} · ${state.ascendancyId} Lv.${state.level}`, { pob2State: state })) close();
+          `${formatClassKo(state.classId)} · ${formatAscendancyKo(state.ascendancyId)} Lv.${state.level}`, { pob2State: state })) close();
         else setError('파티에 보내지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.');
       } else {
         const code = target === 'pob' ? await encodePob2XmlCode(state, bundle) : encodePob2BuildCode(state);
@@ -102,14 +103,14 @@ function TransferDialog({ store, request, close }: { store: AppStore; request: R
       <code>{receipt}</code>
       <p>{!inPlanner && '받은 파일을 문서 → My Games → Path of Exile 2 → BuildPlanner에 넣으세요. '}
         게임의 패시브 트리에서 빌드 플래너를 열고 ‘{guide?.name}’을 선택하세요.</p>
-      {inPlanner && <button className="btn" onClick={() => void openBuildPlannerDir(store.buildPlannerDir).catch(e => setError(String(e)))}>
+      {inPlanner && <button type="button" className="btn" onClick={() => void openBuildPlannerDir(store.buildPlannerDir).catch(e => setError(String(e)))}>
         <FolderOpen size={14}/> 저장 폴더 열기</button>}
     </> : manual ? <ManualCopy text={manual}/> : <>
       <section className="sub-card transfer-summary">
         <small>{target === 'editor' ? '가이드 편집본' : target === 'guide' ? '선택한 공략' : '현재 빌드'} <ArrowRight size={12}/> {guide ? file : labels[target]}</small>
         <strong>{guide?.name ?? state.buildName}</strong>
-        <span>{guide ? `${guide.class} · 패시브 ${guide.passives?.length ?? 0} · 스킬 ${guide.skills?.length ?? 0} · 장비 안내 ${guide.inventory_slots?.length ?? 0} · 육성 구간 ${guide.level_intervals.length}`
-          : `${state.classId} · Lv.${state.level} · 스킬 ${state.skills.length} · 장착 장비 ${Object.values(state.gear).filter(g => !isEmptyGearSlot(g)).length} · 무기 세트 ${state.activeWeaponSet ?? 1}`}</span>
+        <span>{guide ? `${formatClassKo(guide.class)} · 패시브 ${guide.passives?.length ?? 0} · 스킬 ${guide.skills?.length ?? 0} · 장비 안내 ${guide.inventory_slots?.length ?? 0} · 육성 구간 ${guide.level_intervals.length}`
+          : `${formatClassKo(state.classId)} · Lv.${state.level} · 스킬 ${state.skills.length} · 장착 장비 ${Object.values(state.gear).filter(g => !isEmptyGearSlot(g)).length} · 무기 세트 ${state.activeWeaponSet ?? 1}`}</span>
       </section>
       {target === 'pob' && <p>긴 코드를 복사합니다. PoB2의 Import/Export Build에서 붙여넣고 Import to a new build → Import를 누르세요.</p>}
       {target === 'wlp' && <p>다른 수첩에서 여는 코드입니다. 장비와 계산 설정이 포함됩니다.</p>}

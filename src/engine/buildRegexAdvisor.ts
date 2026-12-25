@@ -1,5 +1,6 @@
 import { formatClassKo } from '../data/curatedCommunityCatalog';
 import type { RegexMode } from '../data/regexData';
+import { activeGearSet, gearInWeaponSet } from './activeGear';
 import type { Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import type { PobOutputs } from '../types/pobPrecise';
 
@@ -31,10 +32,16 @@ export function adviseRegexForBuild(input: {
   const es = typeof p?.EnergyShield === 'number' ? p.EnergyShield : report?.totalEs ?? 0;
   const armour = typeof p?.Armour === 'number' ? p.Armour : report?.totalArmour ?? 0;
   const evasion = typeof p?.Evasion === 'number' ? p.Evasion : report?.totalEvasion ?? 0;
-  const fireRes = typeof p?.FireResist === 'number' ? p.FireResist : report?.fireResPct ?? 0;
-  const coldRes = typeof p?.ColdResist === 'number' ? p.ColdResist : report?.coldResPct ?? 0;
-  const lightRes = typeof p?.LightningResist === 'number' ? p.LightningResist : report?.lightningResPct ?? 0;
-  const chaosRes = typeof p?.ChaosResist === 'number' ? p.ChaosResist : report?.chaosResPct ?? 0;
+  const uncappedRes = (baseKey: string, overCapKey: string, fallback: number): number => {
+    const base = typeof p?.[baseKey] === 'number' && Number.isFinite(p[baseKey]) ? p[baseKey] : null;
+    if (base === null) return fallback;
+    const overCap = typeof p?.[overCapKey] === 'number' && Number.isFinite(p[overCapKey]) ? p[overCapKey] : 0;
+    return base + Math.max(0, overCap);
+  };
+  const fireRes = uncappedRes('FireResist', 'FireResistOverCap', report?.fireResPct ?? 0);
+  const coldRes = uncappedRes('ColdResist', 'ColdResistOverCap', report?.coldResPct ?? 0);
+  const lightRes = uncappedRes('LightningResist', 'LightningResistOverCap', report?.lightningResPct ?? 0);
+  const chaosRes = typeof p?.ChaosResist === 'number' && Number.isFinite(p.ChaosResist) ? p.ChaosResist : report?.chaosResPct ?? 0;
   const minEleRes = Math.min(fireRes, coldRes, lightRes);
   const esDominant = es > 0 && es >= life * 0.8;
   const ciLike = life > 0 && life <= 5 && es >= 1000;
@@ -46,7 +53,8 @@ export function adviseRegexForBuild(input: {
     .map((s) => `${s.nameKo} ${s.activeSkillId} ${(s.supportIds ?? []).join(' ')}`)
     .join(' ')
     .toLowerCase();
-  const mainWeaponText = `${state.gear.weapon?.baseType ?? ''} ${state.gear.weapon?.nameKo ?? ''} ${state.gear.weapon?.rawText ?? ''}`.toLowerCase();
+  const activeWeapon = gearInWeaponSet(state, activeGearSet(state)).weapon;
+  const mainWeaponText = `${activeWeapon?.baseType ?? ''} ${activeWeapon?.nameKo ?? ''} ${activeWeapon?.rawText ?? ''}`.toLowerCase();
 
   const reasons: RegexAdviceItem[] = [];
   const add = (optionId: string, reasonKo: string) => {

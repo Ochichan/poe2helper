@@ -110,6 +110,14 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
+html[data-craft-overlay='true'],
+html[data-craft-overlay='true'] body,
+html[data-craft-overlay='true'] #root {
+  background: transparent !important;
+  overflow: hidden;
+  height: 100%;
+}
+
 button,
 input,
 select,

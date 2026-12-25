@@ -388,6 +388,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input
                           className="input"
+                          aria-label="새 파티 방 이름"
                           style={{ flex: 1, fontSize: 12.5 }}
                           placeholder="새 파티 방 이름 (예: 길드 오픈런 1팀)"
                           value={newRoomName}
@@ -406,6 +407,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input
                           className="input mono"
+                          aria-label="다른 파티 초대코드 입력"
                           style={{ flex: 1, fontSize: 12.5 }}
                           placeholder="다른 파티 초대코드 입력 (예: wl-a1b2c3d4)"
                           value={joinCodeDraft}
@@ -422,7 +424,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                         </button>
                       </div>
                       {roomError && (
-                        <div style={{ fontSize: 12, color: '#f39595' }}>{roomError}</div>
+                        <div role="alert" style={{ fontSize: 12, color: '#f39595' }}>{roomError}</div>
                       )}
                     </div>
                   )}

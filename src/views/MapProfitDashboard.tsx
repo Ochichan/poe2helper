@@ -20,9 +20,13 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
   const [targetRunId, setTargetRunId] = useState<string>('');
   const [statusMsg, setStatusMsg] = useState<{ tone: 'jade' | 'crimson'; text: string } | null>(null);
 
-  const divineExRate = useMemo(() => {
+  const { divineExRate, isLiveDivineRate } = useMemo(() => {
     const div = store.marketRates?.items.find((i) => i.id === 'divine' || /divine orb/i.test(i.nameEn ?? ''));
-    return div && div.priceEx > 0 ? div.priceEx : DEFAULT_DIVINE_RATE_EX;
+    const valid = Boolean(div && Number.isFinite(div.priceEx) && div.priceEx > 0);
+    return {
+      divineExRate: valid ? div!.priceEx : DEFAULT_DIVINE_RATE_EX,
+      isLiveDivineRate: Boolean(store.marketRates?.isLive && valid),
+    };
   }, [store.marketRates]);
 
   const analytics = useMemo(
@@ -114,7 +118,7 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
             맵 파밍 수익 대시보드 (잭팟 분리 · 원-페이스트 정산)
           </h2>
           <p className="panel-hint" style={{ margin: '4px 0 0' }}>
-            1 디바인({divineExRate} 엑잘) 이상 잭팟 드롭을 분리해 실제 안정 시간당 수익과 전략 A/B 효율을 비교합니다.
+            1 디바인({divineExRate} 엑잘{isLiveDivineRate ? ' · 실시간' : ' · 참고 환율'}) 이상 잭팟 드롭을 분리해 실제 안정 시간당 수익과 전략 A/B 효율을 비교합니다.
           </p>
         </div>
         <span className="tag tag-gold">

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Copy, ExternalLink, Scale, Search, TrendingUp } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Copy, ExternalLink, Scale, Search, TrendingUp } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateCraftVsBuyVerdict } from './CraftVsBuyCard';
 import type { ValueLadderStage } from '../engine/craftGuideEngine';
@@ -9,6 +9,7 @@ import {
   type Trade2PriceBandSummary,
 } from '../engine/trade2ItemToPob';
 import { openAllowedExternalUrl } from '../services/aiBridge';
+import { localizeCraftCurrencyKo } from '../services/craftPrices';
 import { writeClipboard } from '../services/nativeBridge';
 import {
   buildTrade2BrowserUrl,
@@ -114,6 +115,14 @@ export function CraftValueLadderCard({
     });
   }, [realm]);
 
+  useEffect(() => {
+    if (!rateLimit.inCooldown) return;
+    const timer = window.setInterval(() => {
+      setRateLimit(getTrade2RateLimitStatus(realm));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [rateLimit.inCooldown, realm]);
+
   const divineRate = useMemo(
     () => store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null,
     [store.marketRates.items],
@@ -195,13 +204,21 @@ export function CraftValueLadderCard({
   const finalStage = stages.at(-1);
   const finalResult = finalStage ? results[finalStage.id] : undefined;
   const craftVsBuyVerdict = useMemo(() => {
-    if (!finalResult?.priceBand) return null;
+    if (
+      !finalStage ||
+      !finalStage.id.startsWith('stage-target-') ||
+      !finalResult?.priceBand ||
+      finalResult.priceBand.pricedCount <= 0 ||
+      expectedCostEx === null
+    ) {
+      return null;
+    }
     return evaluateCraftVsBuyVerdict({
       expectedCostEx,
       p90CostEx,
       priceBand: finalResult.priceBand,
     });
-  }, [expectedCostEx, finalResult?.priceBand, p90CostEx]);
+  }, [expectedCostEx, finalResult?.priceBand, finalStage, p90CostEx]);
 
   return (
     <section
@@ -261,9 +278,12 @@ export function CraftValueLadderCard({
           const prevMedian = prevBand?.medianEx ?? prevBand?.minEx ?? null;
           const currMedian = state?.priceBand?.medianEx ?? state?.priceBand?.minEx ?? null;
           const jumpText = formatPriceJumpKo(prevMedian, currMedian);
+          const isNegativeJump = prevMedian !== null && currMedian !== null && currMedian < prevMedian;
           const query = realm === 'kakao' ? stage.queryKakao : stage.queryGlobal;
           const fallbackUrl = state?.browserUrl ?? buildTrade2BrowserUrl(store.selectedLeague, query, realm);
           const isExpanded = expandedStageId === stage.id && (state?.listings.length ?? 0) > 0;
+          const unsearchableStage = stage.mods.length > 0 && stage.mappedFilterCount === 0;
+          const previewCount = Math.min(5, state?.listings.length ?? 0);
 
           return (
             <article key={stage.id} className="craft-ladder-stage">
@@ -277,27 +297,33 @@ export function CraftValueLadderCard({
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    disabled={Boolean(state?.loading) || rateLimit.inCooldown || store.isDesktop === false}
+                    disabled={
+                      Boolean(state?.loading) ||
+                      rateLimit.inCooldown ||
+                      store.isDesktop === false ||
+                      unsearchableStage
+                    }
                     title={
                       store.isDesktop === false
                         ? '데스크톱 앱에서 앱 내 직접 조회를 지원합니다.'
-                        : '클릭하여 이 단계의 실시간 거래소 시세를 앱 안에서 조회합니다.'
+                        : unsearchableStage
+                          ? '이 단계의 옵션에 매핑된 공식 거래소 스탯 ID가 없어 자동 시세 조회를 생략합니다.'
+                          : '클릭하여 이 단계의 실시간 거래소 시세를 앱 안에서 조회합니다.'
                     }
                     onClick={() => void lookupStage(stage)}
                   >
                     <Search size={13} />
                     {state?.loading ? '조회 중...' : state?.priceBand ? '다시 조회' : '앱 내 시세 조회'}
                   </button>
-                  {store.isDesktop === false && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      onClick={() => void openAllowedExternalUrl(fallbackUrl)}
-                    >
-                      <ExternalLink size={13} />
-                      거래소 열기
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    title="공식 거래소 웹에서 이 단계 검색 조건 열기"
+                    onClick={() => void openAllowedExternalUrl(fallbackUrl)}
+                  >
+                    <ExternalLink size={13} />
+                    거래소 열기
+                  </button>
                 </div>
               </div>
 
@@ -329,6 +355,18 @@ export function CraftValueLadderCard({
                 </p>
               )}
 
+              {state &&
+                !state.loading &&
+                !state.error &&
+                !state.desktopNotice &&
+                state.total !== null &&
+                state.total > 0 &&
+                state.listings.length === 0 && (
+                  <p className="panel-hint" role="status">
+                    총 {state.total.toLocaleString('ko-KR')}건이 검색되었지만 상세 매물을 불러오지 못했습니다. 위 [거래소 열기]로 직접 확인해 보세요.
+                  </p>
+                )}
+
               {state?.priceBand && (
                 <div className="craft-ladder-metrics">
                   <div className="craft-mini-metric">
@@ -336,7 +374,7 @@ export function CraftValueLadderCard({
                     <strong>{fmtEx(state.priceBand.minEx, divineRate)}</strong>
                   </div>
                   <div className="craft-mini-metric">
-                    <small>상위 25% (P25)</small>
+                    <small>하위 25% (P25)</small>
                     <strong>{fmtEx(state.priceBand.p25Ex, divineRate)}</strong>
                   </div>
                   <div className="craft-mini-metric">
@@ -351,8 +389,8 @@ export function CraftValueLadderCard({
               )}
 
               {jumpText && (
-                <div className="craft-jump-banner">
-                  <ArrowUpRight size={14} />
+                <div className={`craft-jump-banner ${isNegativeJump ? 'is-down' : ''}`}>
+                  {isNegativeJump ? <ArrowDownRight size={14} /> : <ArrowUpRight size={14} />}
                   <span>{jumpText}</span>
                 </div>
               )}
@@ -362,9 +400,10 @@ export function CraftValueLadderCard({
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
+                    aria-expanded={isExpanded}
                     onClick={() => setExpandedStageId(isExpanded ? null : stage.id)}
                   >
-                    {isExpanded ? '실매물 목록 접기' : `앱 내에서 실매물 ${state.listings.length}건 바로 보기`}
+                    {isExpanded ? '실매물 목록 접기' : `앱 내에서 실매물 상위 ${previewCount}건 바로 보기`}
                   </button>
                   {isExpanded && (
                     <ul className="craft-listing-list">
@@ -373,14 +412,20 @@ export function CraftValueLadderCard({
                           .split('--------')
                           .slice(2)
                           .flatMap((sec) => sec.split('\n').map((l) => l.trim()).filter(Boolean))
-                          .filter((l) => !/^(Item Level|Quality|Sockets|Corrupted|Requirements)/i.test(l));
+                          .filter(
+                            (l) =>
+                              !/^(Item Level|Quality|Sockets|Corrupted|Requirements|Level:|Str:|Dex:|Int:|Implicits:|Rune:)/i.test(
+                                l,
+                              ),
+                          );
+                        const currencyKo = localizeCraftCurrencyKo(item.priceCurrency);
                         return (
                           <li key={item.id} className="craft-listing-row">
                             <div className="craft-listing-head">
                               <strong>{item.name || item.baseType}</strong>
                               <span className="tag tag-gold">
-                                {item.priceAmount} {item.priceCurrency}
-                                {item.priceEx !== null && item.priceCurrency !== 'exalted'
+                                {item.priceAmount} {currencyKo}
+                                {item.priceEx !== null && item.priceCurrency.toLowerCase() !== 'exalted'
                                   ? ` (≈ ${item.priceEx.toLocaleString('ko-KR', { maximumFractionDigits: 1 })} Ex)`
                                   : ''}
                               </span>
@@ -391,7 +436,15 @@ export function CraftValueLadderCard({
                                   className="btn btn-sm btn-ghost"
                                   onClick={async () => {
                                     const ok = await writeClipboard(item.whisper ?? '');
-                                    if (ok) setCopiedId(item.id);
+                                    if (ok) {
+                                      setCopiedId(item.id);
+                                    } else {
+                                      store.pushToast?.(
+                                        'crimson',
+                                        '귓속말 복사 실패',
+                                        '클립보드 접근 권한을 확인해 주세요.',
+                                      );
+                                    }
                                   }}
                                 >
                                   <Copy size={12} />

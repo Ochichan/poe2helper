@@ -60,6 +60,10 @@ html[data-craft-overlay='true'] #root {
   overflow: hidden;
 }
 
+.craft-overlay-drag-zone > * {
+  pointer-events: none;
+}
+
 .craft-overlay-drag-zone:active {
   cursor: grabbing;
 }
@@ -147,6 +151,18 @@ html[data-craft-overlay='true'] #root {
   color: #a9f0d2;
   font-size: 11.5px;
   flex-shrink: 0;
+}
+
+.craft-overlay-notice.is-error {
+  background: rgba(239, 122, 122, 0.16);
+  border-bottom-color: rgba(239, 122, 122, 0.44);
+  color: #ffd0d0;
+}
+
+.craft-overlay-notice.is-gold {
+  background: rgba(212, 168, 83, 0.16);
+  border-bottom-color: rgba(212, 168, 83, 0.42);
+  color: var(--gold-bright);
 }
 
 .craft-overlay-body {

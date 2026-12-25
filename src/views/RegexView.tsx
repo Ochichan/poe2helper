@@ -7,6 +7,7 @@ import { adviseRegexForBuild, type BuildRegexAdvice } from '../engine/buildRegex
 import { currentResults } from '../engine/calculationEvidence';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { NumericInput } from '../components/NumericInput';
 import { OfficialLaunchFilterPanel } from '../components/OfficialLaunchFilterPanel';
 import { hasPendingFilterImport, IMPORTED_FILTER_EVENT } from '../components/UniversalImportModal';
 import {
@@ -213,7 +214,10 @@ export function RegexView({ store }: RegexViewProps) {
       }
       return { matched: true, reason: '인게임 검색창에서 이 아이템이 강조 표시됩니다!' };
     } catch {
-      return null;
+      return {
+        matched: false,
+        reason: '직접 입력한 키워드에 유효하지 않은 정규식 기호가 포함되어 있습니다. 괄호·대괄호 등 특수문자를 확인해 주세요.',
+      };
     }
   }, [activeTokenLabelMap, result.regex, testSample, minPackSize, minRarity, minWaystoneDrop]);
 
@@ -722,6 +726,7 @@ export function RegexView({ store }: RegexViewProps) {
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={active}
                       className={`toggle-chip ${active ? 'active-exclude' : ''}`}
                       style={{ padding: '7px 11px' }}
                       onClick={() => toggleId(opt.id)}
@@ -770,6 +775,7 @@ export function RegexView({ store }: RegexViewProps) {
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={active}
                     className={`toggle-chip ${active ? 'active-include' : ''}`}
                     style={{ padding: '7px 11px' }}
                     onClick={() => toggleId(opt.id)}
@@ -792,35 +798,38 @@ export function RegexView({ store }: RegexViewProps) {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 110px), 1fr))', gap: 10 }}>
                 <label className="calc-field">
                   최소 무리 규모 (%)
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={0}
                     max={200}
+                    emptyFallback={0}
                     className="input num"
                     value={minPackSize}
-                    onChange={(e) => setMinPackSize(Math.max(0, Math.min(200, Math.trunc(Number(e.target.value)) || 0)))}
+                    onChangeValue={setMinPackSize}
                   />
                 </label>
                 <label className="calc-field">
                   최소 희귀도 (%)
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={0}
                     max={400}
+                    emptyFallback={0}
                     className="input num"
                     value={minRarity}
-                    onChange={(e) => setMinRarity(Math.max(0, Math.min(400, Math.trunc(Number(e.target.value)) || 0)))}
+                    onChangeValue={setMinRarity}
                   />
                 </label>
                 <label className="calc-field">
                   경로석 드랍 (%)
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={0}
                     max={500}
+                    emptyFallback={0}
                     className="input num"
                     value={minWaystoneDrop}
-                    onChange={(e) => setMinWaystoneDrop(Math.max(0, Math.min(500, Math.trunc(Number(e.target.value)) || 0)))}
+                    onChangeValue={setMinWaystoneDrop}
                   />
                 </label>
               </div>

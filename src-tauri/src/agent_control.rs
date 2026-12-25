@@ -78,6 +78,9 @@ impl AgentControl {
         };
         if let Some(current) = running.take() {
             current.stop.store(true, Ordering::SeqCst);
+            if let Ok(mut pending) = self.shared.pending.lock() {
+                pending.clear();
+            }
             // The accept loop is blocked waiting for a caller; a connection of our own wakes it.
             let _ = TcpStream::connect(("127.0.0.1", current.port));
             remove_control_file(&current.control_file, &current.token);

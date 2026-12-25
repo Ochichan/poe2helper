@@ -41,6 +41,7 @@ export interface PobNodePowerApi {
 const IDLE: PobNodePowerState = { status: 'idle', done: 0, total: 0, skipped: 0, failed: 0, ms: 0, error: null };
 
 function round2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
   return Math.round(value * 100) / 100;
 }
 
@@ -142,18 +143,20 @@ export function usePobNodePower(
     const gains: number[] = [];
     for (const row of rows.values()) {
       const delta = row.deltas[stat] ?? 0;
-      if (delta > 0) gains.push(delta);
+      if (Number.isFinite(delta) && delta > 0) gains.push(delta);
     }
     gains.sort((x, y) => x - y);
     // The scale tops out at the 99th percentile, so one outlier keystone does not dim every other node.
     const peak = gains.length === 0 ? 0 : gains[Math.min(gains.length - 1, Math.floor(gains.length * 0.99))];
     const intensities = new Float32Array(estimate.intensities.length);
-    if (peak > 0) {
+    if (Number.isFinite(peak) && peak > 0) {
       for (const [id, row] of rows) {
         const index = estimate.idToIdx.get(id);
         const delta = row.deltas[stat] ?? 0;
         // The 0.7 exponent keeps small but real gains visible next to the strongest nodes.
-        if (index !== undefined && delta > 0) intensities[index] = Math.min(1, Math.pow(delta / peak, 0.7));
+        if (index !== undefined && Number.isFinite(delta) && delta > 0) {
+          intensities[index] = Math.min(1, Math.pow(delta / peak, 0.7));
+        }
       }
     }
     return {
@@ -190,7 +193,7 @@ export function usePobNodePower(
     for (const [id, row] of rows) {
       const delta = row.deltas[stat] ?? 0;
       const node = tree.nodes[id];
-      if (delta <= 0 || !node) continue;
+      if (!Number.isFinite(delta) || delta <= 0 || !node) continue;
       const pathLen = Math.max(1, row.pathDist ?? estimate.getNode(id)?.pathLen ?? 1);
       scored.push({
         entry: {

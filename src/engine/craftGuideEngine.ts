@@ -1024,7 +1024,7 @@ export function inspectCraftGuideItem(
   const prefixCount = mods.filter((m) => m.side === 'Prefix').length;
   const suffixCount = mods.filter((m) => m.side === 'Suffix').length;
   const currentMaxPerSide =
-    rarity === 'Normal' ? 0 : rarity === 'Magic' ? Math.min(1, maxPerSide) : maxPerSide;
+    rarity === 'Normal' || rarity === 'Unique' ? 0 : rarity === 'Magic' ? Math.min(1, maxPerSide) : maxPerSide;
 
   return {
     base,
@@ -1829,7 +1829,7 @@ export function computeCraftSpecCeiling(
   let sublineKo = '목표 옵션을 선택하면 최대 스펙 천장이 실시간으로 계산됩니다.';
 
   if (weapon) {
-    headlineKo = `최대 총 DPS ${weapon.targetMaxQ20.totalDps.toLocaleString('ko-KR')} (품질 20% 기준)`;
+    headlineKo = `최대 총 DPS ${weapon.targetMaxQ20.totalDps.toLocaleString('ko-KR')} (품질 ${qualityCeiling}% 기준)`;
     sublineKo = `현재 ${weapon.current.totalDps.toLocaleString('ko-KR')} → 목표 최소 ${weapon.targetMin.totalDps.toLocaleString('ko-KR')} ~ 최대 ${weapon.targetMaxQ20.totalDps.toLocaleString('ko-KR')} (pDPS ${weapon.targetMaxQ20.pDps} · eDPS ${weapon.targetMaxQ20.eDps} · 공속 ${weapon.targetMaxQ20.aps} · 치확 ${weapon.targetMaxQ20.critChancePct}%)`;
   } else if (armour) {
     const parts: string[] = [];
@@ -1837,7 +1837,7 @@ export function computeCraftSpecCeiling(
     if (armour.targetMaxQ20.evasion > 0) parts.push(`회피 ${armour.targetMaxQ20.evasion.toLocaleString('ko-KR')}`);
     if (armour.targetMaxQ20.energyShield > 0) parts.push(`에너지 보호막 ${armour.targetMaxQ20.energyShield.toLocaleString('ko-KR')}`);
     if (armour.targetMaxQ20.blockPct > 0) parts.push(`막기 ${armour.targetMaxQ20.blockPct}%`);
-    headlineKo = `최대 방어 스펙: ${parts.join(' · ') || '일반 방어구'} (품질 20% 기준)`;
+    headlineKo = `최대 방어 스펙: ${parts.join(' · ') || '일반 방어구'} (품질 ${qualityCeiling}% 기준)`;
     sublineKo = `현재 합계 ${armour.current.totalDefence.toLocaleString('ko-KR')} → 목표 최소 ${armour.targetMin.totalDefence.toLocaleString('ko-KR')} ~ 최대 ${armour.targetMaxQ20.totalDefence.toLocaleString('ko-KR')}`;
   } else {
     const bits: string[] = [];
@@ -2483,6 +2483,36 @@ export function buildGuidedCraftPlan(
       materials: [],
       glossaryKeys: ['vaal'],
     });
+  } else if (rarity === 'Unique') {
+    if (inspected.quality < 20 && (Object.keys(base.weapon).length > 0 || Object.keys(base.armour).length > 0)) {
+      const qualNameKo = Object.keys(base.weapon).length > 0 ? '대장장이의 숫돌 (무기 품질 20%)' : '방어구 장인의 고철 (방어구 품질 20%)';
+      const qualNameEn = Object.keys(base.weapon).length > 0 ? "Blacksmith's Whetstone" : "Armourer's Scrap";
+      steps.push({
+        stepNumber: stepNo++,
+        phaseKo: '1단계 · 품질 & 소켓',
+        titleKo: `품질 20% 및 최대 룬 홈 확보 (현재 품질 +${inspected.quality}%)`,
+        actionSummaryKo: '고유 장비도 품질 20%와 장인의 오브(룬 홈)는 안전하게 적용할 수 있습니다.',
+        whyKo: '품질은 무기 물리 피해와 방어구 수치에 곱연산으로 적용되며, 룬·영혼 핵 슬롯을 최대로 열어 두는 것이 기본입니다.',
+        riskLevel: 'safe',
+        materials: [mat(qualNameKo, qualNameEn), mat('장인의 오브 (룬 홈)', "Artificer's Orb")],
+        glossaryKeys: ['affix'],
+      });
+    }
+    steps.push({
+      stepNumber: stepNo++,
+      phaseKo: '2단계 · 고유(유니크) 강화 한계',
+      titleKo: '일반 화폐 제작 불가 — 신성한 오브(수치 리롤) · 바알 오브(타락)만 가능',
+      actionSummaryKo:
+        '고유 아이템에는 카오스·엑잘티드·에센스·징조를 사용할 수 없습니다. 핵심 고유 옵션의 수치가 낮을 때만 신성한 오브로 리롤하고, 바알 오브(타락)는 여분이 있을 때만 최후의 선택으로 시도하세요.',
+      whyKo: '고유 아이템은 정해진 고유 옵션 조합을 가지며, 일반 희귀 제작 시스템을 따르지 않습니다.',
+      riskLevel: 'moderate',
+      materials: [
+        mat('신성한 오브', 'Divine Orb', '고유 옵션 수치 범위 내 리롤'),
+        mat('바알 오브', 'Vaal Orb', '고위험 타락(추가 소켓/인챈트 또는 손상)'),
+      ],
+      stopOrSellTipKo: '신성한 오브 1개 가격보다 더 높은 롤의 매물을 거래소에서 사는 편이 저렴할 때가 많으니 [아이템 감정 · 시세 확인] 탭에서 먼저 비교하세요.',
+      glossaryKeys: ['vaal'],
+    });
   } else {
     // Step 1: Base & quality / iLv prep
     const ilvlReport = analyzeIlvlCutoffs(db, base, ilvl, targetModIds);
@@ -2675,6 +2705,10 @@ export function buildGuidedCraftPlan(
     headlineKo = mirrored
       ? '복제된 아이템이라 추가 제작할 수 없습니다'
       : '타락한 아이템이라 추가 제작할 수 없습니다';
+  } else if (rarity === 'Unique') {
+    readinessBadgeKo = '고유 아이템 · 일반 화폐 제작 불가';
+    readinessTone = 'gold';
+    headlineKo = '고유(유니크) 아이템은 품질·소켓·신성한 오브·타락만 적용할 수 있습니다';
   } else if (targetMods.length > 0 && missingTargets.length === 0) {
     readinessBadgeKo = '목표 옵션 전부 달성!';
     readinessTone = 'jade';

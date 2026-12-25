@@ -255,15 +255,15 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
               {(() => {
                 const precisePlayer = currentResults(store.pobPrecise?.view)?.player;
                 if (precisePlayer) {
-                  const minEle = Math.round(
-                    Math.min(
-                      pobNum(precisePlayer, 'FireResist') ?? 0,
-                      pobNum(precisePlayer, 'ColdResist') ?? 0,
-                      pobNum(precisePlayer, 'LightningResist') ?? 0,
-                    ),
-                  );
-                  const chaos = Math.round(pobNum(precisePlayer, 'ChaosResist') ?? 0);
-                  return `PoB2 정밀 · 원소 저항 ${minEle}% · 카오스 저항 ${chaos}%`;
+                  const eles = [
+                    pobNum(precisePlayer, 'FireResist'),
+                    pobNum(precisePlayer, 'ColdResist'),
+                    pobNum(precisePlayer, 'LightningResist'),
+                  ].filter((v): v is number => v !== null);
+                  const minEle = eles.length > 0 ? `${Math.round(Math.min(...eles))}%` : '—';
+                  const chaosVal = pobNum(precisePlayer, 'ChaosResist');
+                  const chaos = chaosVal !== null ? `${Math.round(chaosVal)}%` : '—';
+                  return `PoB2 정밀 · 원소 저항 ${minEle} · 카오스 저항 ${chaos}`;
                 }
                 if (store.pob2Report?.calculation.completeDpsAvailable) {
                   return `현재 빌드 원소 저항 ${store.pob2Report.eleResPct}% · 카오스 저항 ${store.pob2Report.chaosResPct}%`;

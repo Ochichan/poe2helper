@@ -33,7 +33,7 @@ import {
   runCraftProgramInWorker,
   runCraftSimulationInWorker,
 } from '../engine/craftSimWorker';
-import { getCraftPrices } from '../services/craftPrices';
+import { getCraftPrices, localizeCraftCurrencyKo } from '../services/craftPrices';
 import { writeClipboard } from '../services/nativeBridge';
 import { deleteCraftPlan, readCraftPlans, saveCraftPlan, type SavedCraftPlan } from '../engine/craftPlanPersistence';
 import { useCraftWorkbench } from '../store/craftWorkbench';
@@ -90,7 +90,14 @@ const pct = (p: number) => `${(p * 100).toLocaleString('ko-KR', { maximumFractio
 const exchangeHourLabel = (hour: number) =>
   `${new Date(hour * 1_000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
-function stepLabel(step: CraftStep, db: CraftDb) {
+const RARITY_KO: Record<string, string> = {
+  Normal: '일반',
+  Magic: '마법',
+  Rare: '희귀',
+  Unique: '고유',
+};
+
+function stepLabel(step: CraftStep, db: CraftDb, modLabels?: ReadonlyMap<string, string>) {
   const essence = db.essences.find((e) => e.id === step.essenceId);
   const omenLabel =
     step.omen === 'prefix'
@@ -108,24 +115,24 @@ function stepLabel(step: CraftStep, db: CraftDb) {
     step.vial && step.vial !== 'none'
       ? BLOODVIALS.find((v) => v.id === step.vial)?.nameKo
       : '',
-    step.markedModId,
+    step.markedModId ? (modLabels?.get(step.markedModId) ?? step.markedModId) : '',
   ]
     .filter(Boolean)
     .join(' · ');
 }
 
-function conditionLabel(cond: CraftCondition): string {
+function conditionLabel(cond: CraftCondition, modLabels?: ReadonlyMap<string, string>): string {
   switch (cond.type) {
     case 'has_all_targets':
       return '모든 목표 옵션 달성';
     case 'has_any_target':
       return `목표 중 ${cond.minCount}개 이상 보유`;
     case 'has_mod':
-      return `옵션 보유 (${cond.modId})`;
+      return `옵션 보유 (${modLabels?.get(cond.modId) ?? cond.modId})`;
     case 'has_fractured_target':
       return '분열된 목표 옵션 보유';
     case 'rarity_is':
-      return `희귀도 == ${cond.rarity}`;
+      return `희귀도 == ${RARITY_KO[cond.rarity] ?? cond.rarity}`;
     case 'prefix_count_lt':
       return `접두 개수 < ${cond.count}`;
     case 'suffix_count_lt':
@@ -135,21 +142,26 @@ function conditionLabel(cond: CraftCondition): string {
   }
 }
 
-function programPreviewLines(nodes: readonly CraftProgramNode[], db: CraftDb, depth = 0): string[] {
+function programPreviewLines(
+  nodes: readonly CraftProgramNode[],
+  db: CraftDb,
+  modLabels?: ReadonlyMap<string, string>,
+  depth = 0,
+): string[] {
   const indent = '  '.repeat(depth);
   const lines: string[] = [];
   for (const node of nodes) {
     if (node.kind === 'step') {
-      lines.push(`${indent}• ${stepLabel(node.step, db)}`);
+      lines.push(`${indent}• ${stepLabel(node.step, db, modLabels)}`);
     } else if (node.kind === 'repeat_until') {
-      lines.push(`${indent}↻ 반복 (최대 ${node.maxIterations}회, 종료: ${conditionLabel(node.condition)}):`);
-      lines.push(...programPreviewLines(node.body, db, depth + 1));
+      lines.push(`${indent}↻ 반복 (최대 ${node.maxIterations}회, 종료: ${conditionLabel(node.condition, modLabels)}):`);
+      lines.push(...programPreviewLines(node.body, db, modLabels, depth + 1));
     } else {
-      lines.push(`${indent}? 조건 (${conditionLabel(node.condition)}):`);
-      lines.push(...programPreviewLines(node.thenBody, db, depth + 1));
+      lines.push(`${indent}? 조건 (${conditionLabel(node.condition, modLabels)}):`);
+      lines.push(...programPreviewLines(node.thenBody, db, modLabels, depth + 1));
       if (node.elseBody?.length) {
         lines.push(`${indent}: 아니면:`);
-        lines.push(...programPreviewLines(node.elseBody, db, depth + 1));
+        lines.push(...programPreviewLines(node.elseBody, db, modLabels, depth + 1));
       }
     }
   }
@@ -181,7 +193,7 @@ function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftB
           {base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small>
         </h2>
         <p className="panel-hint">
-          {sourceVersion} mods_by_base가 확인한 후보·접두/접미·티어·요구 레벨만 사용합니다. 결과 가중치가 없어 화폐 시도,
+          {sourceVersion} 공식 베이스별 옵션 데이터가 확인한 후보·접두/접미·티어·요구 레벨만 사용합니다. 결과 가중치가 없어 화폐 시도,
           시드, 반복 확률과 예상 비용은 비활성화됩니다.
         </p>
         {selection.targetModIds.length === 0 ? (
@@ -902,7 +914,7 @@ function CraftSession({
                   checked={matchTierOrBetter}
                   onChange={(e) => setMatchTierOrBetter(e.target.checked)}
                 />
-                동일 시리즈 상위 티어 포함 (T_target 이상)
+                동일 시리즈 상위 티어 포함 (목표 티어 이상)
               </label>
             </div>
 
@@ -969,7 +981,10 @@ function CraftSession({
                 </div>
 
                 {deterministicOdds.result.missingPrices.length > 0 && (
-                  <small>시세 미확인 화폐: {deterministicOdds.result.missingPrices.join(', ')}</small>
+                  <small>
+                    시세 미확인 화폐:{' '}
+                    {deterministicOdds.result.missingPrices.map(localizeCraftCurrencyKo).join(', ')}
+                  </small>
                 )}
 
                 <div className="table-x-scroll">
@@ -1269,7 +1284,7 @@ function CraftSession({
             </div>
 
             <pre className="mono" style={{ fontSize: 12, whiteSpace: 'pre-wrap', margin: 0 }}>
-              {programPreviewLines(dslProgram, db).join('\n')}
+              {programPreviewLines(dslProgram, db, modLabels).join('\n')}
             </pre>
 
             <div className="craft-actions">
@@ -1473,7 +1488,7 @@ function CraftSession({
               <ol className="craft-plan">
                 {steps.map((s, i) => (
                   <li key={i}>
-                    <span>{stepLabel(s, db)}</span>{' '}
+                    <span>{stepLabel(s, db, modLabels)}</span>{' '}
                     <button
                       type="button"
                       className="btn btn-sm"
