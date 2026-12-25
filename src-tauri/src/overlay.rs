@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, State, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -184,11 +184,14 @@ pub struct MonitorRect {
 struct OverlayInner {
     config: CraftOverlayConfig,
     shortcut_error: Option<String>,
-    last_bounds_persist: Option<Instant>,
+    bounds_save_gen: u64,
+    bounds_dirty: bool,
 }
 
 pub struct CraftOverlayState {
     inner: Mutex<OverlayInner>,
+    /// Serializes disk persistence so concurrent bounds/config updates always write the newest snapshot.
+    persist_lock: Mutex<()>,
 }
 
 impl Default for CraftOverlayState {
@@ -197,8 +200,10 @@ impl Default for CraftOverlayState {
             inner: Mutex::new(OverlayInner {
                 config: CraftOverlayConfig::default(),
                 shortcut_error: None,
-                last_bounds_persist: None,
+                bounds_save_gen: 0,
+                bounds_dirty: false,
             }),
+            persist_lock: Mutex::new(()),
         }
     }
 }
@@ -395,9 +400,37 @@ fn save_config_to_path(path: &Path, config: &CraftOverlayConfig) -> Result<(), S
     Ok(())
 }
 
-fn persist_config(app: &AppHandle, config: &CraftOverlayConfig) {
-    if let Some(path) = config_file_path(app) {
-        let _ = save_config_to_path(&path, config);
+fn persist_latest_config(app: &AppHandle) {
+    let Some(path) = config_file_path(app) else {
+        return;
+    };
+    let state = app.state::<CraftOverlayState>();
+    // Acquire `persist_lock` before briefly locking `inner` so every disk write is serialized
+    // and always captures the newest in-memory configuration without blocking state mutations during I/O.
+    let _io_guard = match state.persist_lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let latest = {
+        let mut guard = match state.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.bounds_dirty = false;
+        guard.config.clone()
+    };
+    let _ = save_config_to_path(&path, &latest);
+}
+
+fn flush_dirty_bounds(app: &AppHandle) {
+    let dirty = app
+        .state::<CraftOverlayState>()
+        .inner
+        .lock()
+        .map(|guard| guard.bounds_dirty)
+        .unwrap_or(false);
+    if dirty {
+        persist_latest_config(app);
     }
 }
 
@@ -550,6 +583,7 @@ fn ensure_overlay_window(
         WindowEvent::CloseRequested { api, .. } => {
             // Keep WebView warm and simply hide so global shortcut re-open is instantaneous.
             api.prevent_close();
+            flush_dirty_bounds(&app_handle);
             let _ = win_for_events.hide();
             emit_status(&app_handle);
         }
@@ -561,7 +595,7 @@ fn ensure_overlay_window(
             let pos = win_for_events.outer_position().ok();
             let size = win_for_events.inner_size().ok();
             let state = app_handle.state::<CraftOverlayState>();
-            let to_save = if let Ok(mut guard) = state.inner.lock() {
+            let scheduled_gen = if let Ok(mut guard) = state.inner.lock() {
                 if let Some(p) = pos {
                     let lx = (f64::from(p.x) / scale).round() as i32;
                     let ly = (f64::from(p.y) / scale).round() as i32;
@@ -578,20 +612,27 @@ fn ensure_overlay_window(
                         guard.config.height = lh.clamp(MIN_OVERLAY_HEIGHT, MAX_OVERLAY_HEIGHT);
                     }
                 }
-                let should_persist = guard
-                    .last_bounds_persist
-                    .is_none_or(|t| t.elapsed() >= BOUNDS_SAVE_DEBOUNCE);
-                if should_persist {
-                    guard.last_bounds_persist = Some(Instant::now());
-                    Some(guard.config.clone())
-                } else {
-                    None
-                }
+                guard.bounds_dirty = true;
+                guard.bounds_save_gen = guard.bounds_save_gen.wrapping_add(1);
+                Some(guard.bounds_save_gen)
             } else {
                 None
             };
-            if let Some(cfg) = to_save {
-                persist_config(&app_handle, &cfg);
+            // Trailing-edge debounce: persist once dragging/resizing settles so the final resting bounds are never dropped.
+            if let Some(gen) = scheduled_gen {
+                let app_for_save = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(BOUNDS_SAVE_DEBOUNCE).await;
+                    let should_flush = app_for_save
+                        .state::<CraftOverlayState>()
+                        .inner
+                        .lock()
+                        .map(|guard| guard.bounds_dirty && guard.bounds_save_gen == gen)
+                        .unwrap_or(false);
+                    if should_flush {
+                        persist_latest_config(&app_for_save);
+                    }
+                });
             }
         }
         _ => {}
@@ -615,6 +656,7 @@ fn show_or_hide_overlay(app: &AppHandle, show: bool) -> Result<CraftOverlayStatu
             let _ = win.set_focus();
         }
     } else if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
+        flush_dirty_bounds(app);
         let _ = win.hide();
     }
 
@@ -636,7 +678,7 @@ fn toggle_overlay_click_through(app: &AppHandle) -> Result<CraftOverlayStatus, S
         guard.config.click_through = !guard.config.click_through;
         guard.config.clone()
     };
-    persist_config(app, &next_config);
+    persist_latest_config(app);
     if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         apply_window_overlay_flags(&win, &next_config);
         if !next_config.click_through && win.is_visible().unwrap_or(false) {
@@ -715,6 +757,7 @@ pub fn init_overlay(app: &AppHandle) {
 
 /// Tears down global shortcuts and destroys the overlay window cleanly on main-window close / exit.
 pub fn shutdown_overlay(app: &AppHandle) {
+    flush_dirty_bounds(app);
     let _ = app.global_shortcut().unregister_all();
     if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         let _ = win.destroy();
@@ -801,7 +844,7 @@ pub fn craft_overlay_update_config(
         }
     }
 
-    persist_config(&app, &next_config);
+    persist_latest_config(&app);
 
     if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         apply_window_overlay_flags(&win, &next_config);
@@ -832,9 +875,10 @@ pub fn craft_overlay_reset_bounds(
         guard.config.x = placement.map(|(x, _)| x);
         guard.config.y = placement.map(|(_, y)| y);
         guard.config.click_through = false;
+        guard.bounds_save_gen = guard.bounds_save_gen.wrapping_add(1);
         guard.config.clone()
     };
-    persist_config(&app, &next_config);
+    persist_latest_config(&app);
 
     if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         let _ = win.set_size(Size::Logical(LogicalSize::new(
