@@ -242,7 +242,11 @@ fn ai_http_client(provider: &str) -> Result<&'static reqwest::Client, String> {
                 builder
             };
             builder
-                .user_agent("WraeclastLedger/0.2.0 (PoE2-AI-Bridge)")
+                .user_agent(concat!(
+                    "WraeclastLedger/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (PoE2-AI-Bridge)"
+                ))
                 .connect_timeout(Duration::from_secs(15))
                 .build()
                 .map_err(|e| format!("AI HTTP 클라이언트 초기화 실패: {e}"))

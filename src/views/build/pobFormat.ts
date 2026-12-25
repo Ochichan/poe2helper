@@ -36,6 +36,7 @@ export function fmtPct(v: number | null | undefined, digits = 0): string {
 }
 
 export function fmtSigned(v: number, digits = 1): string {
+  if (!Number.isFinite(v)) return '—';
   const text = Math.abs(v).toLocaleString('ko-KR', { maximumFractionDigits: digits });
   if (v > 0) return `+${text}`;
   if (v < 0) return `−${text}`;

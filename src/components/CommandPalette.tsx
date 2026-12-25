@@ -190,15 +190,28 @@ export function CommandPalette({
         : []),
       ...(store.isDesktop
         ? [
+            ...(craftOverlay.status.visible && craftOverlay.status.clickThrough
+              ? [
+                  {
+                    id: 'act-unlock-craft-overlay',
+                    groupKo: '빠른 동작',
+                    titleKo: '제작 오버레이 클릭 통과 해제',
+                    subtitleKo: '클릭 통과를 즉시 해제해 오버레이 버튼과 붙여넣기를 다시 조작할 수 있게 합니다',
+                    keywords: 'craft overlay unlock clickthrough 클릭 통과 해제 잠금 제작 오버레이',
+                    run: () => void craftOverlay.updateConfig({ clickThrough: false }),
+                  },
+                ]
+              : []),
             {
               id: 'act-toggle-craft-overlay',
               groupKo: '빠른 동작',
               titleKo: craftOverlay.status.visible
-                ? '제작 가이드 오버레이 숨기기'
+                ? '제작 가이드 투명 오버레이 숨기기'
                 : '제작 가이드 투명 오버레이 열기',
-              subtitleKo: craftOverlay.status.globalShortcutsEnabled
-                ? `게임 위에 띄우는 투명·클릭통과 제작 가이드 (${craftOverlay.status.toggleShortcut})`
-                : '게임 위에 띄우는 투명·클릭통과 제작 가이드 창 (Windows·macOS)',
+              subtitleKo:
+                craftOverlay.status.globalShortcutsEnabled && !craftOverlay.status.shortcutError
+                  ? `게임 위에 띄우는 투명·클릭통과 제작 가이드 (${craftOverlay.status.toggleShortcut})`
+                  : '게임 위에 띄우는 투명·클릭통과 제작 가이드 창 (Windows·macOS)',
               keywords: 'craft overlay transparent clickthrough 제작 가이드 오버레이 투명 클릭통과',
               run: () => void craftOverlay.toggle(),
             },
@@ -213,9 +226,9 @@ export function CommandPalette({
             {
               id: 'act-toggle-hud',
               groupKo: '빠른 동작',
-              titleKo: '미니 오버레이 창 전환',
-              subtitleKo: '게임 옆에 띄워두는 한 줄 요약 오버레이로 전환합니다',
-              keywords: 'hud mini overlay 미니 창 오버레이',
+              titleKo: '미니 창 (HUD) 전환',
+              subtitleKo: '게임 옆에 띄워두는 한 줄 요약 미니 창(HUD)으로 전환합니다',
+              keywords: 'hud mini 미니 창 요약',
               run: () => void store.toggleCompactHud(),
             },
           ]
@@ -639,6 +652,8 @@ export function CommandPalette({
 
   if (!open) return null;
 
+  const safeCursor = results.length > 0 ? Math.min(cursor, results.length - 1) : 0;
+
   const execute = (entry: PaletteEntry | undefined) => {
     if (!entry) return;
     entry.run();
@@ -698,8 +713,8 @@ export function CommandPalette({
             }
             const nextIdx =
               e.key === 'ArrowDown'
-                ? Math.min(results.length - 1, cursor + 1)
-                : Math.max(0, cursor - 1);
+                ? Math.min(results.length - 1, safeCursor + 1)
+                : Math.max(0, safeCursor - 1);
             setCursor(nextIdx);
             if (target?.getAttribute('role') === 'option') {
               const options = dialogRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]');
@@ -724,7 +739,7 @@ export function CommandPalette({
             role="combobox"
             aria-expanded={results.length > 0}
             aria-controls="wl-quick-search-listbox"
-            aria-activedescendant={results[cursor] ? `wl-quick-opt-${results[cursor].id}` : undefined}
+            aria-activedescendant={results[safeCursor] ? `wl-quick-opt-${results[safeCursor].id}` : undefined}
             aria-autocomplete="list"
             style={{ border: 'none', background: 'transparent', padding: 0, flex: 1, minWidth: 0, minHeight: 32, fontSize: 14 }}
             placeholder="예: 창고 검색, 사망 분석, 패시브"
@@ -734,7 +749,7 @@ export function CommandPalette({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !isImeComposing(e)) {
                 e.preventDefault();
-                execute(results[cursor]);
+                execute(results[safeCursor]);
               }
             }}
           />
@@ -755,7 +770,7 @@ export function CommandPalette({
           style={{ maxHeight: '420px', overflowY: 'auto', padding: '6px' }}
         >
           {results.map((entry, idx) => {
-            const active = idx === cursor;
+            const active = idx === safeCursor;
             return (
               <button
                 key={entry.id}
@@ -789,10 +804,10 @@ export function CommandPalette({
                 }}
               >
                 <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{entry.titleKo}</div>
+                  <div style={{ fontSize: 'calc(13.5px * var(--font-scale, 1))', fontWeight: 600 }}>{entry.titleKo}</div>
                   <div
                     style={{
-                      fontSize: 12,
+                      fontSize: 'calc(12px * var(--font-scale, 1))',
                       color: 'var(--text-muted)',
                       overflowWrap: 'anywhere',
                     }}

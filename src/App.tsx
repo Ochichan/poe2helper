@@ -94,10 +94,10 @@ function Workspace() {
   const selectCraftRef = useRef(selectCraftWorkbench);
   selectCraftRef.current = selectCraftWorkbench;
 
-  // Share live market rates and selected league with the craft overlay window without mutating STORAGE_KEY from overlay.
+  // Share live market rates, GGG exchange quotes, and selected league with the craft overlay window without mutating STORAGE_KEY from overlay.
   useEffect(() => {
-    saveCraftOverlayMarketSnapshot(store.selectedLeague, store.marketRates);
-  }, [store.selectedLeague, store.marketRates]);
+    saveCraftOverlayMarketSnapshot(store.selectedLeague, store.marketRates, store.craftExchange);
+  }, [store.selectedLeague, store.marketRates, store.craftExchange]);
 
   // Handle handoff actions requested from the secondary Craft Overlay window (simulator / guide / AI coach).
   useEffect(() => {
@@ -109,19 +109,20 @@ function Workspace() {
       const currentStore = storeRef.current;
       const handoff = loadCraftOverlayHandoff();
       if (handoff) {
-        selectCraftRef.current(handoff.selection);
+        selectCraftRef.current(handoff.selection, { syncOverlay: false, preserveRawText: true });
       }
-      if (currentStore.isCompactHud) {
-        void currentStore.toggleCompactHud();
-      }
+      window.dispatchEvent(new CustomEvent('wl:close-shell-modals'));
       if (payload.action === 'open-simulator') {
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud('reforge');
         currentStore.setActiveView('reforge');
         currentStore.setReforgeSubTab('craft');
       } else if (payload.action === 'open-guide') {
-        if (handoff?.rawText.trim()) setPendingMainGuideHandoff(handoff.rawText);
+        if (handoff) setPendingMainGuideHandoff(handoff.rawText);
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud('reforge');
         currentStore.setActiveView('reforge');
         currentStore.setReforgeSubTab('guide');
       } else if (payload.action === 'ask-ai-coach' && payload.prompt?.trim()) {
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud();
         void currentStore.sendAiMessage(payload.prompt, { openDrawer: true });
       }
     }).then((off) => {
@@ -159,16 +160,20 @@ function Workspace() {
       if (action === 'toggle_compact_hud' && !currentStore.isDesktop) return;
       ev.preventDefault();
       if (action === 'focus_appraisal') {
-        if (currentStore.isCompactHud) void currentStore.toggleCompactHud();
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud('reforge');
         currentStore.setActiveView('reforge');
         currentStore.setReforgeSubTab('appraise');
+      } else if (action === 'focus_craft_guide') {
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud('reforge');
+        currentStore.setActiveView('reforge');
+        currentStore.setReforgeSubTab('guide');
       } else if (action === 'toggle_compact_hud') {
         void currentStore.toggleCompactHud();
       } else if (action === 'open_cheatsheet') {
-        if (currentStore.isCompactHud) void currentStore.toggleCompactHud();
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud('cheatsheet');
         currentStore.setActiveView('cheatsheet');
       } else if (action === 'focus_map_ledger') {
-        if (currentStore.isCompactHud) void currentStore.toggleCompactHud();
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud('campaign');
         currentStore.setActiveView('campaign');
         currentStore.setCampaignSubTab('atlas');
       }

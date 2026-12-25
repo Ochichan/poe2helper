@@ -297,6 +297,7 @@ export function useAppStore() {
       prevViewBeforeHudRef.current = activeView;
     }
     const targetView: ViewId = next ? 'hud' : (returnToView ?? prevViewBeforeHudRef.current ?? 'build');
+    if (targetView === 'ai') setAiDrawerOpen(false);
     setActiveViewState(targetView);
     if (typeof window !== 'undefined') {
       try {

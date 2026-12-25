@@ -1,5 +1,5 @@
 import { Copy, ExternalLink, RefreshCw, RotateCcw, ShoppingBag, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fingerprintBuildState } from '../ai/proposalEngine';
 import { NumericInput } from '../components/NumericInput';
 import { ShopCart } from '../components/ShopCart';
@@ -77,7 +77,7 @@ function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare
     <section className="panel shop-editor" aria-label="부위별 검색 조건">
       <div className="panel-header">
         <h2 className="panel-title">{GEAR_SLOT_LABELS_KO[row.slot]} 검색 조건</h2>
-        <button className="btn btn-sm btn-ghost" onClick={() => setEdits({})}><RotateCcw size={13} /> 추천값 복원</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEdits({})}><RotateCcw size={13} /> 추천값 복원</button>
       </div>
       <div className="panel-body shop-stack">
         <div className="shop-summary">
@@ -87,7 +87,7 @@ function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare
         </div>
         <div className="shop-inline">
           <strong>옵션별 최소 수치</strong>
-          <button className="btn btn-sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <button type="button" className="btn btn-sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? '추천 옵션만 보기' : '옵션 추가'}
           </button>
         </div>
@@ -266,14 +266,22 @@ export function ShopView({ store }: { store: AppStore }) {
     return () => window.removeEventListener('paste', paste);
   }, []);
 
+  const collectGenRef = useRef(0);
+  const [detailsOpen, setDetailsOpen] = useState<boolean>(() => store.displayPrefs?.uiMode === 'expert');
+  useEffect(() => () => {
+    collectGenRef.current += 1;
+  }, []);
+
   const handleAutoCollectTopThree = async () => {
     if (!plan.length || !budget || autoCollecting) return;
+    const gen = ++collectGenRef.current;
     setAutoCollecting(true);
     setAutoCollectUrl(null);
     setAutoCollectStatus('공식 옵션 사전 준비 중…');
 
     try {
       const dictionary = await ensureTradeQueryStatDictionary();
+      if (gen !== collectGenRef.current) return;
       const nonUnique = plan.filter((item) => !item.unique);
       const targets = (nonUnique.length >= 3 ? nonUnique : plan).slice(0, 3);
       const realm = korean ? 'kakao' : 'global';
@@ -288,6 +296,7 @@ export function ShopView({ store }: { store: AppStore }) {
       let blockedByDesktop = false;
 
       for (let i = 0; i < targets.length; i += 1) {
+        if (gen !== collectGenRef.current) return;
         const target = targets[i];
         const shareBudget = useShare ? (shares[i] ?? budget) : budget;
         const slotBudgetEx = shareBudget ? convertedBudget(shareBudget, divineRate) : budgetEx;
@@ -303,6 +312,7 @@ export function ShopView({ store }: { store: AppStore }) {
           runItemSwapPower: runSwap,
           buildRevision: buildFingerprint,
         });
+        if (gen !== collectGenRef.current) return;
         const activeTerms = weightsReport.weights
           .filter((w) => w.tradeWeight > 0)
           .slice(0, 6)
@@ -327,6 +337,7 @@ export function ShopView({ store }: { store: AppStore }) {
           waitForCooldown: true,
           maxWaitMs: 12_000,
         });
+        if (gen !== collectGenRef.current) return;
 
         if (!res.ok) {
           setAutoCollectStatus(res.error);
@@ -377,6 +388,7 @@ export function ShopView({ store }: { store: AppStore }) {
         }
       }
 
+      if (gen !== collectGenRef.current) return;
       if (collected.length > 0) {
         try {
           store.addListingCandidates(collected);
@@ -408,8 +420,16 @@ export function ShopView({ store }: { store: AppStore }) {
             : '예산 내 수집 가능한 라이브 매물을 찾지 못했습니다.',
         );
       }
+    } catch (err) {
+      if (gen === collectGenRef.current) {
+        setAutoCollectStatus(
+          err instanceof Error ? `자동 수집 오류: ${err.message}` : '매물 자동 수집 중 오류가 발생했습니다.',
+        );
+      }
     } finally {
-      setAutoCollecting(false);
+      if (gen === collectGenRef.current) {
+        setAutoCollecting(false);
+      }
     }
   };
 
@@ -448,23 +468,23 @@ export function ShopView({ store }: { store: AppStore }) {
               <option value="Ex">엑잘</option>
               <option value="Div">디바인</option>
             </select>
-            {quickBudgets.map(q => <button className="btn btn-sm" key={q.amount}
+            {quickBudgets.map(q => <button type="button" className="btn btn-sm" key={q.amount}
               onClick={() => setPrefs({ ...prefs, amount: String(q.amount), currency: q.currency })}>
               {q.amount} {q.currency === 'Ex' ? '엑잘' : '디바인'}
             </button>)}
-            <div className="act-pills shop-goals" aria-label="교체 목표">
-              {(Object.keys(goals) as TradeWeightObjective[]).map(key => <button key={key}
+            <div className="act-pills shop-goals" role="group" aria-label="교체 목표">
+              {(Object.keys(goals) as TradeWeightObjective[]).map(key => <button type="button" key={key}
                 className={`act-pill ${key === objective ? 'active' : ''}`} aria-pressed={key === objective}
                 onClick={() => { setPrefs({ ...prefs, objective: key }); setSelected(null); }}>{goals[key]}</button>)}
             </div>
           </div>
-          <details open={store.displayPrefs?.uiMode === 'expert'} style={{ width: '100%' }}>
+          <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)} style={{ width: '100%' }}>
             <summary style={{ cursor: 'pointer', fontSize: 12.5, color: 'var(--text-secondary)' }}>
               {liveRate ? `현재 시세: 1 디바인 ≈ ${liveRate} 엑잘` : '현재 리그 환율 미연동'} · 상세 저항/환율 조건
             </summary>
             <div className="shop-inline shop-rates" style={{ marginTop: 8 }}>
               <span>{liveRate ? `1 디바인 ≈ ${liveRate} 엑잘 · ${new Date(marketRates.updatedAt).toLocaleString('ko-KR')} 조회` : '현재 리그 환율 없음'}</span>
-              <button className="btn btn-sm btn-ghost" disabled={refreshing} onClick={async () => {
+              <button type="button" className="btn btn-sm btn-ghost" disabled={refreshing} onClick={async () => {
                 setRefreshing(true);
                 try { await store.refreshMarketRates(); } finally { setRefreshing(false); }
               }}><RefreshCw size={13} /> {refreshing ? '조회 중' : '시세 갱신'}</button>
@@ -482,8 +502,8 @@ export function ShopView({ store }: { store: AppStore }) {
         </div>
       </section>
       <nav className="page-tabbar" aria-label="상점 메뉴">
-        <div className="underline-tabs">
-          {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => <button key={key} aria-pressed={key === tab}
+        <div className="underline-tabs" role="tablist">
+          {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => <button type="button" role="tab" key={key} aria-selected={key === tab}
             className={`underline-tab ${key === tab ? 'active' : ''}`} onClick={() => setTab(key)}>
             {tabs[key]}{key === 'cart' && ` (${store.listingCandidates.filter((c) => c.league === selectedLeague).length})`}
           </button>)}
@@ -518,7 +538,7 @@ export function ShopView({ store }: { store: AppStore }) {
               {korean ? '카카오' : '글로벌'} 공홈 거래소 열기
             </button>
           )}
-          <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>실시간 매물 순위 · 상세 비교</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>실시간 매물 순위 · 상세 비교</button>
         </div>
       </nav>
       {(autoCollectStatus || autoCollectUrl) && (
@@ -547,7 +567,7 @@ export function ShopView({ store }: { store: AppStore }) {
                 </span>
               </div>
               <div className="shop-slots">
-                {plan.map((item, index) => <button key={item.slot} className="shop-slot" aria-pressed={row.slot === item.slot}
+                {plan.map((item, index) => <button type="button" key={item.slot} className="shop-slot" aria-pressed={row.slot === item.slot}
                   onClick={() => setSelected(item.slot)}>
                   <span className="num">{String(index + 1).padStart(2, '0')}</span>
                   <strong>{GEAR_SLOT_LABELS_KO[item.slot]}</strong>

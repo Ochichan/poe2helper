@@ -112,7 +112,9 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
   return (
     <div className="view-container ai-view-wrap" onKeyDown={event => {
       if (event.key === 'Escape' && !isImeComposing(event)) {
-        if (comparing) setShowCompareMatrix(false);
+        if (confirmDeleteThreadId) setConfirmDeleteThreadId(null);
+        else if (threadSearch) setThreadSearch('');
+        else if (comparing) setShowCompareMatrix(false);
         else setSide(null);
       }
     }}>
@@ -222,7 +224,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
               type="button"
               className="btn btn-sm btn-primary"
               aria-label="새 대화 시작"
-              onClick={() => { store.createAiThread(); setSide(null); }}
+              onClick={() => { setConfirmDeleteThreadId(null); store.createAiThread(); setSide(null); }}
             >
               <MessageSquarePlus size={12} />
               새 대화
@@ -259,7 +261,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                     type="button"
                     className="ai-thread-select"
                     aria-current={active ? 'true' : undefined}
-                    onClick={() => { store.selectAiThread(th.id); setSide(null); }}
+                    onClick={() => { setConfirmDeleteThreadId(null); store.selectAiThread(th.id); setSide(null); }}
                   >
                     <div className="ai-thread-title">{th.titleKo}</div>
                     <div className="ai-thread-sub">

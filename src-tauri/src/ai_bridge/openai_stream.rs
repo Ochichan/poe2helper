@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const OPENAI_RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
@@ -231,20 +232,38 @@ fn is_unsupported_web_search_error(err_text: &str) -> bool {
         && (lower.contains("unsupported tool") || lower.contains("not supported"))
 }
 
+const STREAM_CANCEL_POLL: Duration = Duration::from_millis(200);
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+
 async fn send_openai_responses_request(
     client: &reqwest::Client,
     bearer_token: &str,
     body: &Value,
-) -> Result<reqwest::Response, String> {
-    client
-        .post(OPENAI_RESPONSES_URL)
-        .bearer_auth(bearer_token)
-        .header("Accept", "text/event-stream")
-        .header("Content-Type", "application/json")
-        .json(body)
-        .send()
-        .await
-        .map_err(|e| format!("OpenAI 연결 실패: {e}"))
+    cancel: &Arc<AtomicBool>,
+) -> Result<Option<reqwest::Response>, String> {
+    let mut fut = Box::pin(
+        client
+            .post(OPENAI_RESPONSES_URL)
+            .bearer_auth(bearer_token)
+            .header("Accept", "text/event-stream")
+            .header("Content-Type", "application/json")
+            .json(body)
+            .send(),
+    );
+    let started = Instant::now();
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        if started.elapsed() >= STREAM_IDLE_TIMEOUT {
+            return Err("OpenAI 응답 대기 시간이 초과되었습니다(120초).".to_string());
+        }
+        match tokio::time::timeout(STREAM_CANCEL_POLL, &mut fut).await {
+            Ok(Ok(resp)) => return Ok(Some(resp)),
+            Ok(Err(e)) => return Err(format!("OpenAI 연결 실패: {e}")),
+            Err(_) => continue,
+        }
+    }
 }
 
 pub async fn stream_openai_responses(
@@ -255,7 +274,12 @@ pub async fn stream_openai_responses(
     cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let body = build_openai_responses_body(req);
-    let mut resp = send_openai_responses_request(client, bearer_token, &body).await?;
+    let Some(mut resp) =
+        send_openai_responses_request(client, bearer_token, &body, &cancel).await?
+    else {
+        let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
+        return Ok(());
+    };
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -271,7 +295,14 @@ pub async fn stream_openai_responses(
             let mut fallback_req = req.clone();
             fallback_req.web_search_enabled = false;
             let fallback_body = build_openai_responses_body(&fallback_req);
-            resp = send_openai_responses_request(client, bearer_token, &fallback_body).await?;
+            let Some(retry_resp) =
+                send_openai_responses_request(client, bearer_token, &fallback_body, &cancel)
+                    .await?
+            else {
+                let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
+                return Ok(());
+            };
+            resp = retry_resp;
             if !resp.status().is_success() {
                 let retry_status = resp.status().as_u16();
                 let retry_err = resp.text().await.unwrap_or_default();
@@ -292,12 +323,26 @@ pub async fn stream_openai_responses(
     let mut stream = resp.bytes_stream();
     let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
     let mut saw_terminal = false;
+    let mut last_activity = Instant::now();
 
-    while let Some(chunk) = stream.next().await {
+    loop {
         if cancel.load(Ordering::SeqCst) {
             let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
             return Ok(());
         }
+        let chunk = match tokio::time::timeout(STREAM_CANCEL_POLL, stream.next()).await {
+            Ok(Some(item)) => {
+                last_activity = Instant::now();
+                item
+            }
+            Ok(None) => break,
+            Err(_) => {
+                if last_activity.elapsed() >= STREAM_IDLE_TIMEOUT {
+                    return Err("OpenAI 스트림 응답이 120초 동안 중단되었습니다.".to_string());
+                }
+                continue;
+            }
+        };
         let bytes = chunk.map_err(|e| format!("스트림 수신 오류: {e}"))?;
         byte_buf.extend_from_slice(&bytes);
 

@@ -73,13 +73,16 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
   const [db, setDb] = useState<CraftDb | null>(initialDb ?? null);
   const [dbError, setDbError] = useState<string>('');
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'jade' | 'gold' | 'crimson'; text: string } | null>(null);
 
   const initialHandoff = useMemo(() => loadCraftOverlayHandoff(), []);
   const [selection, setSelection] = useState<CraftSelection>(
     () => initialHandoff?.selection ?? DEFAULT_SELECTION,
   );
-  const [handoffRawText, setHandoffRawText] = useState<string>(() => initialHandoff?.rawText ?? '');
+  const [handoffSignal, setHandoffSignal] = useState<{ rawText: string; version: number } | null>(() =>
+    initialHandoff?.rawText ? { rawText: initialHandoff.rawText, version: 1 } : null,
+  );
+  const handoffVersionRef = useRef(1);
   const latestRawTextRef = useRef<string>(initialHandoff?.rawText ?? '');
   const lastHandoffTsRef = useRef<number>(initialHandoff?.updatedAt ?? 0);
 
@@ -163,7 +166,8 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
         lastHandoffTsRef.current = handoff.updatedAt;
         setSelection(handoff.selection);
         latestRawTextRef.current = handoff.rawText;
-        setHandoffRawText(handoff.rawText);
+        handoffVersionRef.current += 1;
+        setHandoffSignal({ rawText: handoff.rawText, version: handoffVersionRef.current });
       }
     };
     window.addEventListener('storage', onStorage);
@@ -177,7 +181,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
           const next = await updateCraftOverlayConfig(patch);
           setStatus(next);
         } catch (err) {
-          setNotice(String(err));
+          setNotice({ tone: 'crimson', text: err instanceof Error ? err.message : String(err) });
         }
         return;
       }
@@ -216,34 +220,60 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
     async (action: 'open-guide' | 'open-simulator' | 'ask-ai-coach', prompt?: string) => {
       saveCraftOverlayHandoff({ selection, rawText: latestRawTextRef.current });
       if (isDesktop) {
-        await focusMainFromOverlay(action, prompt);
+        try {
+          await focusMainFromOverlay(action, prompt);
+        } catch (err) {
+          setNotice({
+            tone: 'crimson',
+            text: `메인 창 전환에 실패했습니다: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
         return;
       }
-      setNotice(
-        action === 'ask-ai-coach'
-          ? '데스크톱 앱에서는 메인 창 AI 빌드 코치로 질문이 즉시 전달됩니다.'
-          : action === 'open-simulator'
-            ? '데스크톱 앱에서는 메인 창 제작 시뮬레이터로 현재 베이스·목표 옵션이 전달됩니다.'
-            : '데스크톱 앱에서는 메인 창 제작 가이드로 전환됩니다.',
-      );
+      setNotice({
+        tone: 'jade',
+        text:
+          action === 'ask-ai-coach'
+            ? '데스크톱 앱에서는 메인 창 AI 빌드 코치로 질문이 즉시 전달됩니다.'
+            : action === 'open-simulator'
+              ? '데스크톱 앱에서는 메인 창 제작 시뮬레이터로 현재 베이스·목표 옵션이 전달됩니다.'
+              : '데스크톱 앱에서는 메인 창 제작 가이드로 전환됩니다.',
+      });
     },
     [isDesktop, selection],
   );
 
   const handleHide = useCallback(async () => {
     if (isDesktop) {
-      await setCraftOverlayOpen(false);
+      try {
+        await setCraftOverlayOpen(false);
+      } catch (err) {
+        setNotice({
+          tone: 'crimson',
+          text: `오버레이를 숨기지 못했습니다: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
     } else {
-      setNotice('웹 미리보기 모드입니다. 데스크톱 앱에서 창을 숨기거나 단축키로 다시 열 수 있습니다.');
+      setNotice({
+        tone: 'gold',
+        text: '웹 미리보기 모드입니다. 데스크톱 앱에서 창을 숨기거나 단축키로 다시 열 수 있습니다.',
+      });
     }
   }, [isDesktop]);
 
   const handleResetBounds = useCallback(async () => {
     if (isDesktop) {
-      const next = await resetCraftOverlayBounds();
-      setStatus(next);
+      try {
+        const next = await resetCraftOverlayBounds();
+        setStatus(next);
+      } catch (err) {
+        setNotice({
+          tone: 'crimson',
+          text: `오버레이 위치 초기화에 실패했습니다: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
     } else {
-      setNotice('오버레이 기본 크기(480×820)로 초기화되었습니다.');
+      setNotice({ tone: 'jade', text: '오버레이 기본 크기(480×820)로 초기화되었습니다.' });
     }
   }, [isDesktop]);
 
@@ -254,7 +284,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
         isDesktop,
         selectedLeague: ctx.selectedLeague,
         marketRates: ctx.marketRates,
-        craftExchange: null,
+        craftExchange: ctx.craftExchange,
         pob2State: effectivePob2State,
         pob2Bundle,
         pobPrecise: undefined,
@@ -262,14 +292,24 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
         sendAiMessage: async (prompt: string) => {
           await handleFocusMain('ask-ai-coach', prompt);
         },
-        pushToast: (_tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
-          setNotice(`${title} · ${detail}`);
+        pushToast: (tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
+          setNotice({ tone, text: `${title} · ${detail}` });
         },
       }) as unknown as AppStore,
-    [ctx.displayPrefs, ctx.marketRates, ctx.selectedLeague, effectivePob2State, handleFocusMain, isDesktop, pob2Bundle],
+    [
+      ctx.craftExchange,
+      ctx.displayPrefs,
+      ctx.marketRates,
+      ctx.selectedLeague,
+      effectivePob2State,
+      handleFocusMain,
+      isDesktop,
+      pob2Bundle,
+    ],
   );
 
   const opacityPct = Math.round(clampOverlayOpacity(status.opacity) * 100);
+  const shortcutsActive = status.globalShortcutsEnabled && !status.shortcutError;
   const shellStyle = {
     '--overlay-alpha': clampOverlayOpacity(status.opacity).toFixed(2),
     '--overlay-ct-alpha': Math.min(clampOverlayOpacity(status.opacity), 0.78).toFixed(2),
@@ -319,7 +359,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
             title={
               status.clickThrough
                 ? '클릭 통과 해제'
-                : `클릭 통과 켜기 (해제: ${status.globalShortcutsEnabled ? status.clickThroughShortcut : '메인 창 버튼'})`
+                : `클릭 통과 켜기 (해제: ${shortcutsActive ? `${status.clickThroughShortcut} 또는 메인 창 [클릭 통과 해제]` : '메인 창 우상단 [클릭 통과 해제]'})`
             }
             onClick={() => void applyUpdate({ clickThrough: !status.clickThrough })}
           >
@@ -378,9 +418,9 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
           <span>
             <strong>클릭 통과 활성</strong> · 게임 클릭이 그대로 통과됩니다. 해제:{' '}
             <strong>
-              {status.globalShortcutsEnabled
-                ? status.clickThroughShortcut
-                : '메인 창 [클릭 통과 해제] 버튼'}
+              {shortcutsActive
+                ? `${status.clickThroughShortcut} 또는 메인 창 우상단 [클릭 통과 해제]`
+                : '메인 창 우상단 [클릭 통과 해제] 버튼'}
             </strong>
           </span>
           {!isDesktop && (
@@ -395,9 +435,18 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
         </div>
       )}
 
+      {status.shortcutError && (
+        <div className="craft-overlay-notice is-error" role="alert">
+          <span>글로벌 단축키 등록 오류: {status.shortcutError} (메인 창 설정에서 변경하세요)</span>
+        </div>
+      )}
+
       {notice && (
-        <div className="craft-overlay-notice" role="status">
-          <span>{notice}</span>
+        <div
+          className={`craft-overlay-notice ${notice.tone === 'crimson' ? 'is-error' : notice.tone === 'gold' ? 'is-gold' : ''}`}
+          role={notice.tone === 'crimson' ? 'alert' : 'status'}
+        >
+          <span>{notice.text}</span>
           <button
             type="button"
             className="btn btn-sm btn-ghost"
@@ -417,8 +466,9 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
             selection={selection}
             onChange={handleSelectionChange}
             onOpenSimulator={() => void handleFocusMain('open-simulator')}
-            initialRawText={handoffRawText}
-            onConsumeInitialRawText={() => setHandoffRawText('')}
+            initialRawText={handoffSignal?.rawText ?? ''}
+            initialRawTextVersion={handoffSignal?.version}
+            onConsumeInitialRawText={() => setHandoffSignal(null)}
             onRawTextChange={handleRawTextChange}
             compact
           />
@@ -441,7 +491,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
               ? 'macOS 모든 스페이스/전체 화면 위 지원 · 수동 붙여넣기 전용 (GGG 3.30.0)'
               : '오버레이 미리보기 · 투명/클릭통과/글로벌 단축키는 Windows·macOS 앱에서 작동'}
         </span>
-        {status.globalShortcutsEnabled && (
+        {shortcutsActive && (
           <span className="craft-overlay-shortcuts mono">
             표시 {status.toggleShortcut} · 통과 {status.clickThroughShortcut}
           </span>

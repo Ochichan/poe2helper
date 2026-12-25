@@ -608,6 +608,11 @@
   font-weight: 600;
 }
 
+.craft-jump-banner.is-down {
+  background: rgba(212, 168, 83, 0.1);
+  color: var(--text-secondary);
+}
+
 .craft-listing-list {
   list-style: none;
   margin: 8px 0 0;

@@ -37,9 +37,12 @@ fn validated_name(name: &str) -> Result<&str, String> {
         device.as_str(),
         "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
     ) || ["COM", "LPT"].iter().any(|prefix| {
-        device
-            .strip_prefix(prefix)
-            .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
+        device.strip_prefix(prefix).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
     });
     if stem.is_empty()
         || stem.starts_with('.')
@@ -159,7 +162,16 @@ mod tests {
     #[test]
     fn rejects_cancelled_unsafe_oversized_and_unvalidated_requests() {
         let dir = std::env::temp_dir();
-        for name in ["", "../bad.filter", "CON.filter", ".filter", "wrong.txt"] {
+        for name in [
+            "",
+            "../bad.filter",
+            "CON.filter",
+            "COM¹.filter",
+            "LPT².filter",
+            "LPT³.filter",
+            ".filter",
+            "wrong.txt",
+        ] {
             assert!(write_download(&dir, &request(name)).is_err(), "{name}");
         }
         let mut oversized = request("large.filter");

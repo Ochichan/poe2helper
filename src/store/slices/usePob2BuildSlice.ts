@@ -169,7 +169,7 @@ export function usePob2BuildSlice({
     aiDrawerOpen ||
       logWatchActive ||
       isCompactHud ||
-      ['build', 'ai', 'shop', 'reforge', 'squad', 'campaign', 'cheatsheet', 'hud'].includes(activeView),
+      ['build', 'ai', 'shop', 'reforge', 'regex', 'squad', 'campaign', 'cheatsheet', 'hud'].includes(activeView),
   );
 
   useEffect(() => {
@@ -387,6 +387,7 @@ export function usePob2BuildSlice({
         ascendancyId: nextAscId,
         allocatedNodeIds: init.allocatedNodeIds,
         socketedJewels: jewels,
+        jewelItems: undefined,
         weaponSetNodes: { ...normalizeWeaponSetNodes(prev.weaponSetNodes), set1: [], set2: [], set3: [] },
         attributeNodeChoices: {},
         variantOverrides: {},
@@ -400,13 +401,14 @@ export function usePob2BuildSlice({
     (nodeIds: string[]) => {
       if (!pob2Bundle || nodeIds.length === 0) return;
       const targetNodeId = nodeIds[nodeIds.length - 1];
+      const preview = planPassiveAllocation(pob2Bundle.tree, pob2StateRef.current, { scope: 'shared', targetNodeId });
+      if (!preview.ok) {
+        pushToast('crimson', '패시브 배정 불가', preview.errorKo ?? '합법적인 경로를 찾을 수 없습니다.');
+        return;
+      }
       setPob2State((prev) => {
         const plan = planPassiveAllocation(pob2Bundle.tree, prev, { scope: 'shared', targetNodeId });
-        if (!plan.ok) {
-          pushToast('crimson', '패시브 배정 불가', plan.errorKo ?? '합법적인 경로를 찾을 수 없습니다.');
-          return prev;
-        }
-        return plan.nextState;
+        return plan.ok ? plan.nextState : prev;
       });
     },
     [pob2Bundle, pushToast, setPob2State],
@@ -415,13 +417,14 @@ export function usePob2BuildSlice({
   const unallocatePob2PassiveNode = useCallback(
     (nodeId: string) => {
       if (!pob2Bundle) return;
+      const preview = planPassiveUnallocation(pob2Bundle.tree, pob2StateRef.current, { scope: 'shared', targetNodeId: nodeId });
+      if (!preview.ok) {
+        pushToast('crimson', '패시브 해제 불가', preview.errorKo ?? '노드를 해제할 수 없습니다.');
+        return;
+      }
       setPob2State((prev) => {
         const plan = planPassiveUnallocation(pob2Bundle.tree, prev, { scope: 'shared', targetNodeId: nodeId });
-        if (!plan.ok) {
-          pushToast('crimson', '패시브 해제 불가', plan.errorKo ?? '노드를 해제할 수 없습니다.');
-          return prev;
-        }
-        return plan.nextState;
+        return plan.ok ? plan.nextState : prev;
       });
     },
     [pob2Bundle, pushToast, setPob2State],
@@ -437,6 +440,7 @@ export function usePob2BuildSlice({
         ...prev,
         allocatedNodeIds: startIds,
         socketedJewels: {},
+        jewelItems: undefined,
         weaponSetNodes: { ...normalizeWeaponSetNodes(prev.weaponSetNodes), set1: [], set2: [], set3: [] },
         attributeNodeChoices: {},
         variantOverrides: {},
@@ -725,6 +729,7 @@ export function usePob2BuildSlice({
   const savePob2GearSet = useCallback(
     (nameKo: string) => {
       const id = `gset-${Date.now()}`;
+      const resolvedName = nameKo.trim() || `장비 세트 ${(pob2StateRef.current.gearSets?.length ?? 0) + 1}`;
       setPob2State((prev) => {
         const newSet: Pob2GearSet = {
           id,
@@ -742,7 +747,7 @@ export function usePob2BuildSlice({
           activeGearSetId: id,
         };
       });
-      pushToast('jade', `장비 세트 저장 · ${nameKo}`, '언제든 상단 선택 메뉴에서 이 장비 세트로 전환할 수 있습니다.');
+      pushToast('jade', `장비 세트 저장 · ${resolvedName}`, '언제든 상단 선택 메뉴에서 이 장비 세트로 전환할 수 있습니다.');
     },
     [pushToast, setPob2State],
   );
@@ -892,6 +897,7 @@ export function usePob2BuildSlice({
   const savePob2TreeSpec = useCallback(
     (nameKo: string) => {
       const id = `tspec-${Date.now()}`;
+      const resolvedName = nameKo.trim() || `트리 스펙 ${(pob2StateRef.current.treeSpecs?.length ?? 0) + 1}`;
       setPob2State((prev) => {
         const spec: Pob2TreeSpec = {
           id,
@@ -914,7 +920,7 @@ export function usePob2BuildSlice({
           activeTreeSpecId: id,
         };
       });
-      pushToast('jade', `트리 스펙 저장 · ${nameKo}`, '트리 전환 메뉴에서 언제든 불러올 수 있습니다.');
+      pushToast('jade', `트리 스펙 저장 · ${resolvedName}`, '트리 전환 메뉴에서 언제든 불러올 수 있습니다.');
     },
     [pushToast, pob2Bundle, setPob2State],
   );
@@ -1328,6 +1334,7 @@ export function usePob2BuildSlice({
         const preserved = preserveOutgoingBuildEdits('프리셋 적용 전 백업');
         if (preserved.skippedAtCap) return false;
         setActiveSavedBuildId('');
+        baselineNextRef.current = true;
         pob2StateRef.current = resolved.state;
         setPob2State(resolved.state);
         setOfficialBuildGuide(structuredClone(preset.guide));

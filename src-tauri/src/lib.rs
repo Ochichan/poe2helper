@@ -300,11 +300,11 @@ fn pick_existing_dir(candidates: impl IntoIterator<Item = PathBuf>) -> Option<Pa
 
 fn poe2_user_data_dir(app: &AppHandle) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(doc_dir) = app.path().document_dir() {
-        candidates.push(doc_dir.join("My Games").join("Path of Exile 2"));
-    }
     #[cfg(target_os = "windows")]
     {
+        if let Ok(doc_dir) = app.path().document_dir() {
+            candidates.push(doc_dir.join("My Games").join("Path of Exile 2"));
+        }
         for env_key in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
             if let Ok(od) = std::env::var(env_key) {
                 candidates.push(
@@ -326,6 +326,7 @@ fn poe2_user_data_dir(app: &AppHandle) -> Option<PathBuf> {
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = app;
         if let Ok(home) = std::env::var("HOME") {
             candidates.push(PathBuf::from(format!(
                 "{home}/Library/Application Support/Path of Exile 2"
@@ -544,14 +545,21 @@ fn set_compact_hud(
 const MAX_TRADE_API_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_GUIDE_PAGE_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
+const APP_HTTP_USER_AGENT: &str = concat!(
+    "WraeclastLedger/",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/Ochichan/poe2helper)"
+);
+
 fn trade_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client);
     }
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(12))
-        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
+        .user_agent(APP_HTTP_USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(CLIENT.get_or_init(|| client))
@@ -563,9 +571,10 @@ fn no_redirect_client() -> Result<&'static reqwest::Client, String> {
         return Ok(client);
     }
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(12))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
+        .user_agent(APP_HTTP_USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(CLIENT.get_or_init(|| client))
@@ -590,9 +599,10 @@ fn pobb_redirect_client() -> Result<&'static reqwest::Client, String> {
         }
     });
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(12))
         .redirect(policy)
-        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
+        .user_agent(APP_HTTP_USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(CLIENT.get_or_init(|| client))
@@ -1375,7 +1385,11 @@ fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
     None
 }
 
-fn guide_client() -> Result<reqwest::Client, String> {
+fn guide_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
     let policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() > 3 {
             attempt.stop()
@@ -1385,12 +1399,14 @@ fn guide_client() -> Result<reqwest::Client, String> {
             attempt.stop()
         }
     });
-    reqwest::Client::builder()
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
         .redirect(policy)
         .timeout(Duration::from_secs(18))
-        .user_agent("WraeclastLedger/1.0 (+https://github.com/Ochichan/poe2helper)")
+        .user_agent(APP_HTTP_USER_AGENT)
         .build()
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 #[tauri::command]

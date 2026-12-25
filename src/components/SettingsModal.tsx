@@ -77,10 +77,20 @@ const WINDOWS_LOG_PRESETS = [
 
 const CTRL_ALT_SHORTCUT_BINDINGS: Record<AppShortcutAction, string> = {
   focus_appraisal: 'Ctrl+Alt+A',
+  focus_craft_guide: 'Ctrl+Alt+R',
   toggle_compact_hud: 'Ctrl+Alt+H',
   open_cheatsheet: 'Ctrl+Alt+C',
   focus_map_ledger: 'Ctrl+Alt+M',
 };
+
+function bindingsMatch(
+  a: Record<AppShortcutAction, string>,
+  b: Record<AppShortcutAction, string>,
+): boolean {
+  return (Object.keys(b) as AppShortcutAction[]).every(
+    (k) => (a[k] ?? '').toLowerCase() === b[k].toLowerCase(),
+  );
+}
 
 let lastDemoLogMs = 0;
 
@@ -109,6 +119,7 @@ export function SettingsModal({
   const craftOverlay = useCraftOverlay();
   const [overlayToggleDraft, setOverlayToggleDraft] = useState(craftOverlay.status.toggleShortcut);
   const [overlayClickDraft, setOverlayClickDraft] = useState(craftOverlay.status.clickThroughShortcut);
+  const [overlayOpacityDraft, setOverlayOpacityDraft] = useState(Math.round(craftOverlay.status.opacity * 100));
   const [overlayShortcutLocalError, setOverlayShortcutLocalError] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const prevOpenRef = useRef(open);
@@ -132,6 +143,11 @@ export function SettingsModal({
     prevOpenRef.current = open;
     if (justOpened) {
       setShortcutCfg(loadAppShortcutConfig());
+      setOverlayToggleDraft(craftOverlay.status.toggleShortcut);
+      setOverlayClickDraft(craftOverlay.status.clickThroughShortcut);
+      setOverlayOpacityDraft(Math.round(craftOverlay.status.opacity * 100));
+      setOverlayShortcutLocalError(null);
+      craftOverlay.clearError();
       const plannerPath = store.buildPlannerDir.trim();
       if (isDesktop && plannerPath) {
         setPlannerCheck({ path: plannerPath, status: 'checking' });
@@ -140,12 +156,24 @@ export function SettingsModal({
         });
       }
     }
-  }, [open, store.buildPlannerDir, isDesktop]);
+  }, [
+    open,
+    store.buildPlannerDir,
+    isDesktop,
+    craftOverlay.status.toggleShortcut,
+    craftOverlay.status.clickThroughShortcut,
+    craftOverlay.status.opacity,
+    craftOverlay.clearError,
+  ]);
 
   useEffect(() => {
     setOverlayToggleDraft(craftOverlay.status.toggleShortcut);
     setOverlayClickDraft(craftOverlay.status.clickThroughShortcut);
   }, [craftOverlay.status.toggleShortcut, craftOverlay.status.clickThroughShortcut]);
+
+  useEffect(() => {
+    setOverlayOpacityDraft(Math.round(craftOverlay.status.opacity * 100));
+  }, [craftOverlay.status.opacity]);
 
   useEffect(() => {
     const sync = () => setShortcutCfg(loadAppShortcutConfig());
@@ -584,7 +612,7 @@ export function SettingsModal({
             </summary>
             <div style={{ display: 'grid', gap: 8, marginTop: 10, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
               <div>
-                <strong>1. 인게임 아이템 복사 (Ctrl+C):</strong> 게임에서 아이템 위에 마우스를 올린 채 <code>Ctrl+C</code>를 누르면 텍스트가 복사됩니다. 이 앱의 <strong>감정 · 제작 · 시세</strong> 또는 <strong>장비</strong> 탭에 그대로 <code>Ctrl+V</code>하세요.
+                <strong>1. 인게임 아이템 복사 (Ctrl+C):</strong> 게임에서 아이템 위에 마우스를 올린 채 <code>Ctrl+C</code>를 누르면 텍스트가 복사됩니다. 이 앱의 <strong>감정 · 제작 · 시세</strong>(아이템 감정·<strong>제작 가이드</strong>·<strong>제작 오버레이</strong>) 또는 <strong>장비</strong> 탭에 그대로 <code>Ctrl+V</code>하세요.
               </div>
               <div>
                 <strong>2. .build / .filter 파일 폴더:</strong> Windows 기준 <code>내 문서\My Games\Path of Exile 2\</code> 폴더에 <code>.filter</code> 파일을, 그 안의 <code>BuildPlanner\</code> 폴더에 <code>.build</code> 파일을 넣으면 게임에서 바로 열립니다.
@@ -609,24 +637,26 @@ export function SettingsModal({
               />
             </label>
             <p style={{ margin: 0, fontSize: 'calc(12px * var(--font-scale, 1))', color: 'var(--text-muted)' }}>
-              앱 창을 보고 있을 때만 동작하며 게임에는 어떠한 입력도 보내지 않습니다. (빠른 검색: Ctrl/⌘+K · AI 코치: {isDesktop ? 'Ctrl/⌘+L' : 'Alt+L'} · 빠른 치트시트: ?)
+              앱 창을 보고 있을 때만 동작하며 게임에는 어떠한 입력도 보내지 않습니다. (빠른 검색: Ctrl/⌘+K · AI 코치: {isDesktop ? 'Ctrl/⌘+L' : 'Alt+L'} · 퀵 치트시트: ?)
             </p>
             {shortcutCfg.enabled && (
               <>
-                <p style={{ margin: 0, fontSize: 'calc(11.5px * var(--font-scale, 1))', color: 'var(--gold-bright)', lineHeight: 1.45 }}>
-                  Windows 한글 입력기(IME) 사용 시 <code>Alt+Shift</code>가 입력 언어 전환과 겹칠 수 있습니다. 불편하면 아래 <code>Ctrl+Alt</code> 프리셋으로 전환하세요.
-                </p>
+                {!isMac && (
+                  <p style={{ margin: 0, fontSize: 'calc(11.5px * var(--font-scale, 1))', color: 'var(--gold-bright)', lineHeight: 1.45 }}>
+                    Windows 한글 입력기(IME) 사용 시 <code>Alt+Shift</code>가 입력 언어 전환과 겹칠 수 있습니다. 불편하면 아래 <code>Ctrl+Alt</code> 프리셋으로 전환하세요.
+                  </p>
+                )}
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className={`btn btn-sm ${shortcutCfg.bindings.focus_appraisal === CTRL_ALT_SHORTCUT_BINDINGS.focus_appraisal ? 'btn-primary' : 'btn-ghost'}`}
+                    className={`btn btn-sm ${bindingsMatch(shortcutCfg.bindings, CTRL_ALT_SHORTCUT_BINDINGS) ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() => updateShortcuts({ ...shortcutCfg, bindings: { ...CTRL_ALT_SHORTCUT_BINDINGS } })}
                   >
                     Windows 한글 IME 안전 프리셋 (Ctrl+Alt)
                   </button>
                   <button
                     type="button"
-                    className={`btn btn-sm ${shortcutCfg.bindings.focus_appraisal === DEFAULT_APP_SHORTCUT_CONFIG.bindings.focus_appraisal ? 'btn-primary' : 'btn-ghost'}`}
+                    className={`btn btn-sm ${bindingsMatch(shortcutCfg.bindings, DEFAULT_APP_SHORTCUT_CONFIG.bindings) ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() =>
                       updateShortcuts({ ...shortcutCfg, bindings: { ...DEFAULT_APP_SHORTCUT_CONFIG.bindings } })
                     }
@@ -713,15 +743,27 @@ export function SettingsModal({
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
                   <label className="calc-field">
-                    배경 불투명도 ({Math.round(craftOverlay.status.opacity * 100)}%)
+                    배경 불투명도 ({overlayOpacityDraft}%)
                     <input
                       type="range"
                       min={35}
                       max={100}
                       step={5}
                       aria-label="제작 오버레이 배경 불투명도"
-                      value={Math.round(craftOverlay.status.opacity * 100)}
-                      onChange={(e) => void craftOverlay.updateConfig({ opacity: Number(e.target.value) / 100 })}
+                      value={overlayOpacityDraft}
+                      onChange={(e) => setOverlayOpacityDraft(Number(e.target.value))}
+                      onPointerUp={(e) =>
+                        void craftOverlay.updateConfig({ opacity: Number(e.currentTarget.value) / 100 })
+                      }
+                      onKeyUp={(e) =>
+                        void craftOverlay.updateConfig({ opacity: Number(e.currentTarget.value) / 100 })
+                      }
+                      onBlur={(e) => {
+                        const pct = Number(e.currentTarget.value);
+                        if (pct !== Math.round(craftOverlay.status.opacity * 100)) {
+                          void craftOverlay.updateConfig({ opacity: pct / 100 });
+                        }
+                      }}
                     />
                   </label>
                   <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -764,7 +806,14 @@ export function SettingsModal({
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button
                           type="button"
-                          className={`btn btn-sm ${craftOverlay.status.toggleShortcut === OVERLAY_SHORTCUT_PRESETS.default.toggleShortcut ? 'btn-primary' : 'btn-ghost'}`}
+                          className={`btn btn-sm ${
+                            craftOverlay.status.toggleShortcut.toLowerCase() ===
+                              OVERLAY_SHORTCUT_PRESETS.default.toggleShortcut.toLowerCase() &&
+                            craftOverlay.status.clickThroughShortcut.toLowerCase() ===
+                              OVERLAY_SHORTCUT_PRESETS.default.clickThroughShortcut.toLowerCase()
+                              ? 'btn-primary'
+                              : 'btn-ghost'
+                          }`}
                           onClick={() => {
                             setOverlayShortcutLocalError(null);
                             void craftOverlay.updateConfig({
@@ -777,7 +826,14 @@ export function SettingsModal({
                         </button>
                         <button
                           type="button"
-                          className={`btn btn-sm ${craftOverlay.status.toggleShortcut === OVERLAY_SHORTCUT_PRESETS.imeSafe.toggleShortcut ? 'btn-primary' : 'btn-ghost'}`}
+                          className={`btn btn-sm ${
+                            craftOverlay.status.toggleShortcut.toLowerCase() ===
+                              OVERLAY_SHORTCUT_PRESETS.imeSafe.toggleShortcut.toLowerCase() &&
+                            craftOverlay.status.clickThroughShortcut.toLowerCase() ===
+                              OVERLAY_SHORTCUT_PRESETS.imeSafe.clickThroughShortcut.toLowerCase()
+                              ? 'btn-primary'
+                              : 'btn-ghost'
+                          }`}
                           onClick={() => {
                             setOverlayShortcutLocalError(null);
                             void craftOverlay.updateConfig({
@@ -790,68 +846,99 @@ export function SettingsModal({
                         </button>
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 8 }}>
-                        <label className="calc-field">
-                          오버레이 표시 / 숨김
-                          <input
-                            className="input mono"
-                            style={{ fontSize: 12 }}
-                            aria-label="오버레이 표시 단축키"
-                            value={overlayToggleDraft}
-                            onChange={(e) => {
-                              setOverlayToggleDraft(e.target.value);
-                              setOverlayShortcutLocalError(null);
-                            }}
-                          />
-                        </label>
-                        <label className="calc-field">
-                          클릭 통과 켜기 / 해제
-                          <input
-                            className="input mono"
-                            style={{ fontSize: 12 }}
-                            aria-label="오버레이 클릭 통과 단축키"
-                            value={overlayClickDraft}
-                            onChange={(e) => {
-                              setOverlayClickDraft(e.target.value);
-                              setOverlayShortcutLocalError(null);
-                            }}
-                          />
-                        </label>
-                      </div>
+                      {(() => {
+                        const applyOverlayShortcuts = () => {
+                          const v1 = validateOverlayShortcutInput(overlayToggleDraft, craftOverlay.status.platform);
+                          if (!v1.ok) {
+                            setOverlayShortcutLocalError(v1.errorKo);
+                            return;
+                          }
+                          const v2 = validateOverlayShortcutInput(overlayClickDraft, craftOverlay.status.platform);
+                          if (!v2.ok) {
+                            setOverlayShortcutLocalError(v2.errorKo);
+                            return;
+                          }
+                          if (v1.normalized.toLowerCase() === v2.normalized.toLowerCase()) {
+                            setOverlayShortcutLocalError('표시 단축키와 클릭 통과 단축키는 서로 달라야 합니다.');
+                            return;
+                          }
+                          if (shortcutCfg.enabled) {
+                            const activeFocusCombos = Object.values(shortcutCfg.bindings).map((b) => b.toLowerCase());
+                            if (
+                              activeFocusCombos.includes(v1.normalized.toLowerCase()) ||
+                              activeFocusCombos.includes(v2.normalized.toLowerCase())
+                            ) {
+                              setOverlayShortcutLocalError(
+                                '위 "앱 내 빠른 화면 전환 단축키"와 동일한 조합입니다. 겹치지 않는 키를 지정하세요.',
+                              );
+                              return;
+                            }
+                          }
+                          setOverlayShortcutLocalError(null);
+                          void craftOverlay.updateConfig({
+                            toggleShortcut: v1.normalized,
+                            clickThroughShortcut: v2.normalized,
+                          });
+                        };
+                        return (
+                          <>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 8 }}>
+                              <label className="calc-field">
+                                오버레이 표시 / 숨김
+                                <input
+                                  className="input mono"
+                                  style={{ fontSize: 12 }}
+                                  aria-label="오버레이 표시 단축키"
+                                  value={overlayToggleDraft}
+                                  onChange={(e) => {
+                                    setOverlayToggleDraft(e.target.value);
+                                    setOverlayShortcutLocalError(null);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      applyOverlayShortcuts();
+                                    }
+                                  }}
+                                />
+                              </label>
+                              <label className="calc-field">
+                                클릭 통과 켜기 / 해제
+                                <input
+                                  className="input mono"
+                                  style={{ fontSize: 12 }}
+                                  aria-label="오버레이 클릭 통과 단축키"
+                                  value={overlayClickDraft}
+                                  onChange={(e) => {
+                                    setOverlayClickDraft(e.target.value);
+                                    setOverlayShortcutLocalError(null);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      applyOverlayShortcuts();
+                                    }
+                                  }}
+                                />
+                              </label>
+                            </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={craftOverlay.busy}
-                          onClick={() => {
-                            const v1 = validateOverlayShortcutInput(overlayToggleDraft, craftOverlay.status.platform);
-                            if (!v1.ok) {
-                              setOverlayShortcutLocalError(v1.errorKo);
-                              return;
-                            }
-                            const v2 = validateOverlayShortcutInput(overlayClickDraft, craftOverlay.status.platform);
-                            if (!v2.ok) {
-                              setOverlayShortcutLocalError(v2.errorKo);
-                              return;
-                            }
-                            if (v1.normalized.toLowerCase() === v2.normalized.toLowerCase()) {
-                              setOverlayShortcutLocalError('표시 단축키와 클릭 통과 단축키는 서로 달라야 합니다.');
-                              return;
-                            }
-                            setOverlayShortcutLocalError(null);
-                            void craftOverlay.updateConfig({
-                              toggleShortcut: v1.normalized,
-                              clickThroughShortcut: v2.normalized,
-                            });
-                          }}
-                        >
-                          글로벌 단축키 적용
-                        </button>
-                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                          보조키 2개 이상 필수 (예: <code>Alt+Shift+G</code>, <code>Ctrl+Alt+X</code>)
-                        </span>
-                      </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={craftOverlay.busy}
+                                onClick={applyOverlayShortcuts}
+                              >
+                                글로벌 단축키 적용
+                              </button>
+                              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                보조키 2개 이상 필수 (예: <code>Alt+Shift+G</code>, <code>Ctrl+Alt+X</code>)
+                              </span>
+                            </div>
+                          </>
+                        );
+                      })()}
                     </>
                   )}
 

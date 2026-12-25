@@ -105,7 +105,9 @@ export function usePlayLedgerSlice({
   );
 
   const [tradePresets, setTradePresets] = useState<TradePreset[]>(
-    Array.isArray(saved.tradePresets) ? saved.tradePresets : INITIAL_TRADE_PRESETS,
+    Array.isArray(saved.tradePresets) && saved.tradePresets.length > 0
+      ? saved.tradePresets
+      : INITIAL_TRADE_PRESETS,
   );
   const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>('all');
   const [watchlist, setWatchlist] = useState<TradeWatchItem[]>([]);
@@ -332,7 +334,7 @@ export function usePlayLedgerSlice({
   const claimCommander = useCallback(
     (commanderId: string, goldReturned: number, exaltEquivalent: number, notableDrop: string) => {
       const target = commandersRef.current.find((c) => c.id === commanderId);
-      if (!target) return;
+      if (!target || target.status !== 'ready_to_claim') return;
       setLedger((prev) =>
         [
           {

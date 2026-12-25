@@ -72,6 +72,10 @@ export function useMarketSlice({
         setMarketRates({ ...FALLBACK_MARKET, league: targetLeague });
       }
       const requestSeq = ++marketRequestSeqRef.current;
+      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
+      const autoKey = `${isDesktop ? 'desktop' : cleanUrl}|${targetLeague}`;
+      // Claim auto-fetch key before awaiting so changing league doesn't immediately trigger a duplicate auto-fetch race.
+      lastAutoFetchedKeyRef.current = autoKey;
       if (expanded) expandedMarketLeague.current = targetLeague;
       else if (targetLeague !== selectedLeague) expandedMarketLeague.current = null;
       const includeExtras = expandedMarketLeague.current === targetLeague;
@@ -88,7 +92,6 @@ export function useMarketSlice({
       }
 
       let data: MarketRatesPayload;
-      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
       const unconfiguredWebServer =
         !isDesktop && (!cleanUrl || (typeof window !== 'undefined' && isUnconfiguredDefaultLocalServer(cleanUrl, false)));
       if (unconfiguredWebServer || (silent && isAutoServerFetchBlocked(serverUrl))) {
@@ -198,7 +201,7 @@ export function useMarketSlice({
     if (lastAutoFetchedKeyRef.current === autoKey) return;
     lastAutoFetchedKeyRef.current = autoKey;
     let cancelled = false;
-    const requestSeq = marketRequestSeqRef.current;
+    const requestSeq = ++marketRequestSeqRef.current;
     const initialRates = isDesktop
       ? fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET)
       : squadApi.marketRates(serverUrl, selectedLeague);
@@ -222,9 +225,9 @@ export function useMarketSlice({
 
   const addPriceAlert = useCallback(
     (itemId: string, itemNameKo: string, direction: 'below' | 'above', targetEx: number) => {
-      if (targetEx <= 0) return;
+      if (!Number.isFinite(targetEx) || targetEx <= 0) return;
       setPriceAlerts((prev) => [
-        { id: `al-${Date.now()}`, itemId, itemNameKo, direction, targetEx },
+        { id: `al-${crypto.randomUUID()}`, itemId, itemNameKo, direction, targetEx },
         ...prev,
       ]);
       pushToast(

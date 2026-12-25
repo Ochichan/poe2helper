@@ -692,9 +692,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       {universalImporter.reviewDialog}
       {reviewDialog}
       {previousGuide && store.buildSubTab === 'guide' && <div>
-        <button className="btn btn-sm" onClick={()=>{
+        <button type="button" className="btn btn-sm" onClick={()=>{
           store.setOfficialBuildGuide(previousGuide);
-          setBuildFileName(previousGuide.name + '.build');
+          setBuildFileName(safeKoreanFileName(previousGuide.name, '.build'));
           setSelectedIntervalIdx(0);
           setPreviousGuide(null);
         }}>이전 가이드 복원 · {previousGuide.name}</button>
@@ -2144,7 +2144,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         <span className="kpi-label">원소 / 카오스 저항</span>
                         <span className="num" style={{ fontSize: 14.5, fontWeight: 700, color: '#e6dcc8' }}>
                           {precisePlayer
-                            ? `${fmtPct(Math.min(pobNum(precisePlayer, 'FireResist') ?? 0, pobNum(precisePlayer, 'ColdResist') ?? 0, pobNum(precisePlayer, 'LightningResist') ?? 0))} / ${fmtPct(pobNum(precisePlayer, 'ChaosResist'))}`
+                            ? (() => {
+                                const eles = [
+                                  pobNum(precisePlayer, 'FireResist'),
+                                  pobNum(precisePlayer, 'ColdResist'),
+                                  pobNum(precisePlayer, 'LightningResist'),
+                                ].filter((v): v is number => v !== null);
+                                return `${fmtPct(eles.length > 0 ? Math.min(...eles) : null)} / ${fmtPct(pobNum(precisePlayer, 'ChaosResist'))}`;
+                              })()
                             : completeDpsAvailable ? `${report.eleResPct}% / ${report.chaosResPct}%` : '검증 범위 외'}
                         </span>
                       </div>
@@ -2518,6 +2525,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                     const plan = planPassiveAllocation(bundle.tree, pob, {
                                       scope: setNum === 1 ? 'set1' : setNum === 2 ? 'set2' : 'set3',
                                       targetNodeId: np.nodeId,
+                                      allowSharedPromotion: true,
                                     });
                                     if (plan.ok) store.allocatePob2WeaponSetNode(setNum, np.nodeId);
                                     else if (plan.errorKo) store.pushToast('crimson', '패시브 배정 불가', plan.errorKo);

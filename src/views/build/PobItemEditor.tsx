@@ -381,7 +381,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const [baseName, setBaseName] = useState<string>('');
   const [affixes, setAffixes] = useState<PobItemAffixes | null>(null);
   const [itemLevel, setItemLevel] = useState(82);
-  const patchMode = store.pob2State.patchMode ?? '0.5';
+  const patchMode = store.pob2State.patchMode ?? (store.pob2State.treeVersion === '1_0' ? '1.0' : '0.5');
   const maxQuality = patchMode === '1.0' ? 50 : 40;
   const [requestedQuality, setQuality] = useState(20);
   const quality = Math.min(requestedQuality, maxQuality);
@@ -510,6 +510,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      setBusy(false);
     };
   }, [tab, withBuild, baseName, itemLevel, quality, patchMode, prefixes, suffixes, eligibleBloodmarked, customLines, craftName]);
 
@@ -609,8 +610,9 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   };
 
   const rankUniques = () => {
-    const run = ++rankRun.current;
     const list = uniques;
+    if (list.length === 0) return;
+    const run = ++rankRun.current;
     setRanking({});
     setRankProgress({ done: 0, total: list.length });
     void (async () => {
@@ -623,11 +625,14 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
             const item = await call<PobCraftResult>('uniqueItem', { name: entry.key });
             return call<PobItemSwapPower>('itemSwapPower', { slot: pobSlot, raw: item.raw });
           });
+          if (rankRun.current !== run) return;
           scores[entry.key] = result.deltas[rankMetric] ?? 0;
         } catch {
+          if (rankRun.current !== run) return;
           // An item PoB2 cannot build for this slot gets no score.
         }
         if ((i + 1) % 8 === 0 || i === list.length - 1) {
+          if (rankRun.current !== run) return;
           setRanking({ ...scores });
           setRankProgress({ done: i + 1, total: list.length });
         }
@@ -720,6 +725,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                     setListQuery('');
                     setDraftError(null);
                     setSwapError(null);
+                    setBusy(false);
                   }}
                 >
                   {t.labelKo}
@@ -867,7 +873,12 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                         ))}
                       </select>
                     </label>
-                    <button type="button" className="btn btn-sm" disabled={rankProgress !== null} onClick={rankUniques}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={rankProgress !== null || uniques.length === 0}
+                      onClick={rankUniques}
+                    >
                       {rankProgress ? (
                         <>
                           <Loader2 size={12} className="spin" /> {rankProgress.done} / {rankProgress.total}
@@ -1103,7 +1114,10 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!draft || !parsed?.validSlots.includes(pobSlot)}
+              disabled={
+                !draft ||
+                (!parsed?.validSlots.includes(pobSlot) && !parsed?.validSlots.includes(baseSlot))
+              }
               onClick={() => {
                 if (!draft) return;
                 store.equipPobItemText(slotId, draft.raw);

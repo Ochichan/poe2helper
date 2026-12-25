@@ -40,16 +40,18 @@ interface PanelProps {
 const STAT_GROUPS: BuildStatRow['group'][] = ['공격', '방어', '자원'];
 
 function formatStat(value: number, unit: BuildStatRow['unit']): string {
+  if (!Number.isFinite(value)) return '—';
   const abs = Math.abs(value);
   const digits = unit === '/s' ? 2 : unit === '%' ? 1 : abs >= 100 || Number.isInteger(value) ? 0 : 2;
   return `${value.toLocaleString('ko-KR', { maximumFractionDigits: digits })}${unit}`;
 }
 
 function formatDelta(row: BuildStatRow): string {
+  if (!Number.isFinite(row.delta)) return '—';
   if (row.delta === 0) return '같음';
   const sign = row.delta > 0 ? '+' : '';
   const pct =
-    row.deltaPct === null || row.unit === '%'
+    row.deltaPct === null || !Number.isFinite(row.deltaPct) || row.unit === '%'
       ? ''
       : ` (${row.deltaPct > 0 ? '+' : ''}${row.deltaPct.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%)`;
   return `${sign}${formatStat(row.delta, row.unit === '%' ? '' : row.unit)}${row.unit === '%' ? '%p' : ''}${pct}`;

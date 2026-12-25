@@ -56,6 +56,7 @@ const SOURCE_KO: Record<string, string> = {
   Tattoo: '문신',
   Pantheon: '판테온',
   Mastery: '마스터리',
+  Other: '기타',
 };
 
 const TYPE_KO: Record<string, string> = {

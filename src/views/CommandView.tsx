@@ -20,6 +20,7 @@ import { EconomySnapshotPanel } from '../components/EconomySnapshotPanel';
 import { NumericInput } from '../components/NumericInput';
 import { StashDiffPanel } from '../components/StashDiffPanel';
 import { CONQUEST_RELEASE_FACTS, DISPATCH_PRESETS } from '../data/conquestData';
+import { liveDivineRate } from '../engine/shopPlan';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
 import {
   exportTradeLedgerCsv,
@@ -106,6 +107,8 @@ export function CommandView({ store }: CommandViewProps) {
   const [manualPriceCurrency, setManualPriceCurrency] = useState<TradeWhisperCurrency>('exalted');
   const [confirmClearLedger, setConfirmClearLedger] = useState<boolean>(false);
   const [showAllDispatchLedger, setShowAllDispatchLedger] = useState<boolean>(false);
+  const [showAllTradeLedger, setShowAllTradeLedger] = useState<boolean>(false);
+  const [econToolsOpen, setEconToolsOpen] = useState<boolean>(() => store.displayPrefs?.uiMode === 'expert');
 
   const hasConfirmedTradeLedger = useMemo(
     () => store.tradeLedger.some((entry) => entry.status === 'confirmed'),
@@ -121,7 +124,7 @@ export function CommandView({ store }: CommandViewProps) {
     return () => window.clearInterval(timer);
   }, [hasConfirmedTradeLedger]);
 
-  const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null;
+  const divineRate = liveDivineRate(store.marketRates, store.selectedLeague);
   const tradeLedgerSummary = useMemo(
     () =>
       summarizeTradeLedger(store.tradeLedger, {
@@ -134,7 +137,7 @@ export function CommandView({ store }: CommandViewProps) {
 
   const activeTradePreset = useMemo(
     () =>
-      store.tradePresets.find((p) => p.id === store.selectedTradePresetId) ?? store.tradePresets[0],
+      store.tradePresets.find((p) => p.id === store.selectedTradePresetId) ?? store.tradePresets[0] ?? null,
     [store.tradePresets, store.selectedTradePresetId],
   );
 
@@ -143,7 +146,13 @@ export function CommandView({ store }: CommandViewProps) {
     return store.watchlist.filter((w) => w.presetId === store.selectedTradePresetId);
   }, [store.watchlist, store.selectedTradePresetId]);
 
-  const tradeUrl = useMemo(() => buildOfficialTradeUrl({ ...activeTradePreset, league: store.selectedLeague }, true), [activeTradePreset, store.selectedLeague]);
+  const tradeUrl = useMemo(
+    () =>
+      activeTradePreset
+        ? buildOfficialTradeUrl({ ...activeTradePreset, league: store.selectedLeague }, true)
+        : `https://poe2.kakaogames.com/trade/search/poe2/${encodeURIComponent(store.selectedLeague)}`,
+    [activeTradePreset, store.selectedLeague],
+  );
 
   const openClaimForm = (id: string, defaultEx: number, defaultCost: number) => {
     setClaimingId(id);
@@ -177,6 +186,7 @@ export function CommandView({ store }: CommandViewProps) {
   };
 
   const handleCopyTradeUrl = async () => {
+    if (!activeTradePreset) return;
     const ok = await writeClipboard(tradeUrl);
     store.pushToast(
       ok ? 'jade' : 'crimson',
@@ -186,6 +196,7 @@ export function CommandView({ store }: CommandViewProps) {
   };
 
   const updateTermWeight = (termId: string, weight: number) => {
+    if (!activeTradePreset) return;
     store.updateTradePreset({
       ...activeTradePreset,
       terms: activeTradePreset.terms.map((t) => (t.id === termId ? { ...t, weight } : t)),
@@ -253,6 +264,7 @@ export function CommandView({ store }: CommandViewProps) {
                   ready.forEach((c) =>
                     store.claimCommander(c.id, Math.round(c.goldCost * 1.45), c.estimatedReturnEx, '일괄 수령 전리품'),
                   );
+                  setClaimingId(null);
                 }}
               >
                 <Coins size={14} />
@@ -360,7 +372,7 @@ export function CommandView({ store }: CommandViewProps) {
                     </button>
                   )}
 
-                  {claimingId === cmd.id && (
+                  {cmd.status === 'ready_to_claim' && claimingId === cmd.id && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <div className="calc-grid">
                         <input
@@ -628,34 +640,39 @@ export function CommandView({ store }: CommandViewProps) {
                 <ShoppingBag size={13} />
                 장비 쇼핑
               </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                title={
-                  store.selectedTradePresetId === 'all'
-                    ? `현재 기본 프리셋(${activeTradePreset.nameKo}) 검색 링크를 복사합니다`
-                    : `${activeTradePreset.nameKo} 검색 링크를 복사합니다`
-                }
-                onClick={() => void handleCopyTradeUrl()}
-              >
-                <Copy size={13} />
-                {store.selectedTradePresetId === 'all'
-                  ? `${activeTradePreset.nameKo.split('(')[0].trim()} 링크 복사`
-                  : '검색 링크 복사'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setTradeEditorOpen((v) => !v)}
-              >
-                <SlidersHorizontal size={13} />
-                가중치 편집
-                {tradeEditorOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-              </button>
+              {activeTradePreset && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    title={
+                      store.selectedTradePresetId === 'all'
+                        ? `현재 기본 프리셋(${activeTradePreset.nameKo}) 검색 링크를 복사합니다`
+                        : `${activeTradePreset.nameKo} 검색 링크를 복사합니다`
+                    }
+                    onClick={() => void handleCopyTradeUrl()}
+                  >
+                    <Copy size={13} />
+                    {store.selectedTradePresetId === 'all'
+                      ? `${activeTradePreset.nameKo.split('(')[0].trim()} 링크 복사`
+                      : '검색 링크 복사'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-expanded={tradeEditorOpen}
+                    onClick={() => setTradeEditorOpen((v) => !v)}
+                  >
+                    <SlidersHorizontal size={13} />
+                    가중치 편집
+                    {tradeEditorOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
-          {tradeEditorOpen && (
+          {tradeEditorOpen && activeTradePreset && (
             <section className="panel panel-body trade-drawer-grid" aria-label="스탯 가중치 편집기">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -1035,7 +1052,7 @@ export function CommandView({ store }: CommandViewProps) {
                         </td>
                       </tr>
                     ) : (
-                      store.tradeLedger.map((entry) => (
+                      (showAllTradeLedger ? store.tradeLedger : store.tradeLedger.slice(0, 25)).map((entry) => (
                         <tr key={entry.id} style={{ opacity: entry.status === 'excluded' ? 0.52 : 1 }}>
                           <td className="num nowrap">{entry.timestamp}</td>
                           <td className="nowrap">
@@ -1059,6 +1076,7 @@ export function CommandView({ store }: CommandViewProps) {
                             <div style={{ display: 'inline-flex', gap: 4 }}>
                               <button
                                 type="button"
+                                aria-pressed={entry.status === 'confirmed'}
                                 className={`btn btn-sm ${entry.status === 'confirmed' ? 'btn-jade-outline' : ''}`}
                                 onClick={() => store.toggleTradeLedgerEntry(entry.id)}
                               >
@@ -1079,11 +1097,35 @@ export function CommandView({ store }: CommandViewProps) {
                     )}
                   </tbody>
                 </table>
+                {store.tradeLedger.length > 25 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'center',
+                      padding: '8px 12px',
+                      borderTop: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setShowAllTradeLedger((v) => !v)}
+                    >
+                      {showAllTradeLedger
+                        ? '최근 25건만 보기'
+                        : `전체 보기 (${store.tradeLedger.length}건)`}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </section>
 
-          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
+          <details
+            className="sub-card"
+            open={econToolsOpen}
+            onToggle={(e) => setEconToolsOpen(e.currentTarget.open)}
+          >
             <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
               고급 경제 도구 · 창고 자산 스냅샷 차익 분석 & 최저가 환전 경로
             </summary>

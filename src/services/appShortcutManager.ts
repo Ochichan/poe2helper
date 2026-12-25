@@ -7,7 +7,12 @@
  *  - NEVER reads the clipboard, NEVER captures the screen, and NEVER sends any input to PoE 2.
  */
 
-export type AppShortcutAction = 'focus_appraisal' | 'toggle_compact_hud' | 'open_cheatsheet' | 'focus_map_ledger';
+export type AppShortcutAction =
+  | 'focus_appraisal'
+  | 'focus_craft_guide'
+  | 'toggle_compact_hud'
+  | 'open_cheatsheet'
+  | 'focus_map_ledger';
 
 export interface AppShortcutConfig {
   enabled: boolean;
@@ -21,6 +26,7 @@ export const DEFAULT_APP_SHORTCUT_CONFIG: AppShortcutConfig = {
   enabled: false,
   bindings: {
     focus_appraisal: 'Alt+Shift+A',
+    focus_craft_guide: 'Alt+Shift+R',
     toggle_compact_hud: 'Alt+Shift+H',
     open_cheatsheet: 'Alt+Shift+C',
     focus_map_ledger: 'Alt+Shift+M',
@@ -32,9 +38,13 @@ export const SHORTCUT_ACTION_LABELS_KO: Record<AppShortcutAction, { labelKo: str
     labelKo: '거래소·아이템 감정 화면 전환',
     descKo: '앱 내 감정 입력창으로 즉시 이동합니다 (클립보드 자동 읽기 없음, Ctrl+V 직접 붙여넣기).',
   },
+  focus_craft_guide: {
+    labelKo: '친절한 제작 가이드 화면 전환',
+    descKo: '베이스 스펙 천장·가치 사다리·단계별 제작 가이드 화면으로 즉시 이동합니다.',
+  },
   toggle_compact_hud: {
-    labelKo: '미니 창(오버레이) 전환',
-    descKo: '세컨드 모니터·최소 폭 미니 오버레이 창으로 전환합니다.',
+    labelKo: '미니 창 (HUD) 전환',
+    descKo: '세컨드 모니터·최소 폭 한 줄 미니 창(HUD)으로 전환합니다.',
   },
   open_cheatsheet: {
     labelKo: '공략 치트시트 화면 열기',

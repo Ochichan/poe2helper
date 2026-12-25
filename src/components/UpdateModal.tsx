@@ -115,7 +115,7 @@ export function UpdateModal({ updater, hasUnsentDrafts }: UpdateModalProps) {
             <div className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
               <strong style={{ color: 'var(--text-primary)' }}>웹 버전은 새로고침만으로 항상 최신 버전을 사용합니다</strong>
               <div>
-                게임 로그(<code>Client.txt</code>) 자동 구역 추적, PoE 2 폴더 원클릭 필터·<code>.build</code> 설치, 미니 오버레이 창, ChatGPT 구독 연결은 Windows/macOS 데스크톱 앱에서 사용할 수 있습니다.
+                게임 로그(<code>Client.txt</code>) 자동 구역 추적, PoE 2 폴더 원클릭 필터·<code>.build</code> 설치, 게임 위 투명·클릭통과 <strong>제작 가이드 오버레이</strong>, 미니 창(HUD), ChatGPT 구독 연결은 Windows/macOS 데스크톱 앱에서 사용할 수 있습니다.
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -251,9 +251,10 @@ export function UpdateModal({ updater, hasUnsentDrafts }: UpdateModalProps) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span className="update-meta-val">{installModeLabelKo(result.installMode)}</span>
                     {isWindows && !updater.installing && (
-                      <div className="segmented" style={{ padding: 2 }}>
+                      <div className="segmented" role="group" aria-label="Windows 설치 방식 선택" style={{ padding: 2 }}>
                         <button
                           type="button"
+                          aria-pressed={result.installMode === 'windows_nsis'}
                           className={`segmented-btn ${result.installMode === 'windows_nsis' ? 'active' : ''}`}
                           style={{ padding: '2px 7px', fontSize: 11 }}
                           disabled={updater.checking}
@@ -263,6 +264,7 @@ export function UpdateModal({ updater, hasUnsentDrafts }: UpdateModalProps) {
                         </button>
                         <button
                           type="button"
+                          aria-pressed={result.installMode === 'windows_portable'}
                           className={`segmented-btn ${result.installMode === 'windows_portable' ? 'active' : ''}`}
                           style={{ padding: '2px 7px', fontSize: 11 }}
                           disabled={updater.checking}
@@ -360,10 +362,10 @@ export function UpdateModal({ updater, hasUnsentDrafts }: UpdateModalProps) {
           )}
 
           {hasUnsentDrafts && result?.updateAvailable && result.canAutoInstall && !updater.modeSwitchRequired && !updater.installResult && (
-            <label className="sub-card">
-              <input type="checkbox" checked={discardDrafts} disabled={updater.installing}
+            <label className="sub-card" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: 12.5 }}>
+              <input type="checkbox" checked={discardDrafts} disabled={updater.installing} style={{ marginTop: 2 }}
                 onChange={event => setDiscardDrafts(event.target.checked)} />
-              다시 시작하면 보내지 않은 AI 질문이 사라집니다. 초안을 버리고 업데이트하겠습니다.
+              <span>다시 시작하면 보내지 않은 AI 질문이 사라집니다. 초안을 버리고 업데이트하겠습니다.</span>
             </label>
           )}
           <div className="update-actions-row">

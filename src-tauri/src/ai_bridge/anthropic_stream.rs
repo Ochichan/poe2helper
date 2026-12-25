@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const ANTHROPIC_MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
@@ -233,6 +234,9 @@ impl AnthropicSseParser {
     }
 }
 
+const STREAM_CANCEL_POLL: Duration = Duration::from_millis(200);
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+
 pub async fn stream_anthropic_messages(
     app: &AppHandle,
     client: &reqwest::Client,
@@ -241,16 +245,31 @@ pub async fn stream_anthropic_messages(
     cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let body = build_anthropic_messages_body(req);
-    let resp = client
-        .post(ANTHROPIC_MESSAGES_URL)
-        .header("x-api-key", api_key)
-        .header("anthropic-version", ANTHROPIC_VERSION)
-        .header("Accept", "text/event-stream")
-        .header("Content-Type", "application/json")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("Anthropic 연결 실패: {e}"))?;
+    let mut send_fut = Box::pin(
+        client
+            .post(ANTHROPIC_MESSAGES_URL)
+            .header("x-api-key", api_key)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .header("Accept", "text/event-stream")
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send(),
+    );
+    let started = Instant::now();
+    let resp = loop {
+        if cancel.load(Ordering::SeqCst) {
+            let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
+            return Ok(());
+        }
+        if started.elapsed() >= STREAM_IDLE_TIMEOUT {
+            return Err("Anthropic 응답 대기 시간이 초과되었습니다(120초).".to_string());
+        }
+        match tokio::time::timeout(STREAM_CANCEL_POLL, &mut send_fut).await {
+            Ok(Ok(r)) => break r,
+            Ok(Err(e)) => return Err(format!("Anthropic 연결 실패: {e}")),
+            Err(_) => continue,
+        }
+    };
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -265,12 +284,26 @@ pub async fn stream_anthropic_messages(
     let mut stream = resp.bytes_stream();
     let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
     let mut saw_terminal = false;
+    let mut last_activity = Instant::now();
 
-    while let Some(chunk) = stream.next().await {
+    loop {
         if cancel.load(Ordering::SeqCst) {
             let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
             return Ok(());
         }
+        let chunk = match tokio::time::timeout(STREAM_CANCEL_POLL, stream.next()).await {
+            Ok(Some(item)) => {
+                last_activity = Instant::now();
+                item
+            }
+            Ok(None) => break,
+            Err(_) => {
+                if last_activity.elapsed() >= STREAM_IDLE_TIMEOUT {
+                    return Err("Anthropic 스트림 응답이 120초 동안 중단되었습니다.".to_string());
+                }
+                continue;
+            }
+        };
         let bytes = chunk.map_err(|e| format!("스트림 수신 오류: {e}"))?;
         byte_buf.extend_from_slice(&bytes);
 

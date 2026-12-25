@@ -367,6 +367,9 @@ export function BuildCalcsPanel({ store }: PanelProps) {
   const scopedOffenseAvailable = !completeDpsAvailable && (scopedDps?.value != null || spell !== null);
 
   const [section, setSection] = useState<CalcsSectionFilter>('all');
+  const isSectionAvailable = (id: CalcsSectionFilter) =>
+    completeDpsAvailable || id === 'all' || id === 'defense' || (scopedOffenseAvailable && id === 'offense');
+  const effectiveSection: CalcsSectionFilter = isSectionAvailable(section) ? section : 'all';
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const breakdown = useMemo(
@@ -407,11 +410,11 @@ export function BuildCalcsPanel({ store }: PanelProps) {
     breakdown.attributes.int,
   ];
 
-  const showMaxHit = completeDpsAvailable && (section === 'all' || section === 'maxhit');
-  const showDefense = completeDpsAvailable && (section === 'all' || section === 'defense');
-  const showDisplayedDefense = !completeDpsAvailable && (section === 'all' || section === 'defense');
-  const showResists = completeDpsAvailable && (section === 'all' || section === 'resists');
-  const showOffense = completeDpsAvailable && (section === 'all' || section === 'offense');
+  const showMaxHit = completeDpsAvailable && (effectiveSection === 'all' || effectiveSection === 'maxhit');
+  const showDefense = completeDpsAvailable && (effectiveSection === 'all' || effectiveSection === 'defense');
+  const showDisplayedDefense = !completeDpsAvailable && (effectiveSection === 'all' || effectiveSection === 'defense');
+  const showResists = completeDpsAvailable && (effectiveSection === 'all' || effectiveSection === 'resists');
+  const showOffense = completeDpsAvailable && (effectiveSection === 'all' || effectiveSection === 'offense');
 
   const { assumptions, ehp, maxHits, deflect, block, resistances, spirit, offense } = breakdown;
   const gradeTag = ehp.survivalGrade === '안정' ? 'tag-jade' : ehp.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson';
@@ -422,13 +425,13 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div className="segmented" role="group" aria-label="계산 섹션 필터" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
             {SECTION_FILTERS.map((f) => {
-              const available = completeDpsAvailable || f.id === 'all' || f.id === 'defense' ||
-                (scopedOffenseAvailable && f.id === 'offense');
+              const available = isSectionAvailable(f.id);
               return (
                 <button
                   key={f.id}
                   type="button"
-                  className={`segmented-btn ${section === f.id ? 'active' : ''}`}
+                  className={`segmented-btn ${effectiveSection === f.id ? 'active' : ''}`}
+                  aria-pressed={effectiveSection === f.id}
                   style={{ padding: '4px 10px', fontSize: 12.5 }}
                   onClick={() => setSection(f.id)}
                   disabled={!available}
@@ -487,7 +490,7 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         </div>
       </section>
 
-      {spell && (section === 'all' || section === 'offense') && (
+      {spell && (effectiveSection === 'all' || effectiveSection === 'offense') && (
         <section className="panel" aria-label="주문 기본 적중">
           <div className="panel-header">
             <h2 className="panel-title">{spell.name} · 젬 Lv.{spell.level}</h2>
@@ -496,7 +499,7 @@ export function BuildCalcsPanel({ store }: PanelProps) {
           <p className="panel-body">{spell.scopeKo}</p>
         </section>
       )}
-      {!completeDpsAvailable && scopedDps && scopedDps.value !== null && (section === 'all' || section === 'offense') && (
+      {!completeDpsAvailable && scopedDps && scopedDps.value !== null && (effectiveSection === 'all' || effectiveSection === 'offense') && (
         <section className="panel" aria-label="1.0 범위 제한 DPS">
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
             <h2 className="panel-title">{scopedDpsLabel(scopedDps.scope, report?.calculation.weaponPhysicalRateModel)}</h2>

@@ -113,12 +113,12 @@ export const ONBOARDING_GUIDES: Record<OnboardingTopic, OnboardingGuide> = {
   },
   item: {
     topic: 'item',
-    title: '게임 아이템 감정 · 시세 확인',
-    summary: '사용자가 한 번 복사한 아이템 글만 확인합니다.',
+    title: '게임 아이템 감정 · 제작 가이드 · 시세 확인',
+    summary: '사용자가 한 번 복사한 아이템 글로 시세 감정, 최대 스펙 천장, 단계별 제작 레시피를 확인합니다.',
     steps: [
-      '게임에서 아이템에 마우스를 올리고 Ctrl+C를 누릅니다.',
-      '수첩의 감정 · 제작 · 시세 입력칸에 Ctrl+V로 붙여넣습니다.',
-      '아이템 이름과 리그를 확인하고 실시간 시세 검색을 누릅니다. 조회 전 표시는 “시세 확인 필요”가 정상입니다.',
+      '게임에서 아이템이나 베이스에 마우스를 올리고 Ctrl+C를 누릅니다.',
+      '수첩의 감정 · 제작 · 시세 탭(아이템 감정 또는 제작 가이드, 데스크톱 앱에서는 게임 위 투명 제작 오버레이)에 Ctrl+V로 붙여넣습니다.',
+      '아이템 이름과 리그를 확인하고 실시간 시세 검색·가치 사다리를 누릅니다. 조회 전 표시는 “시세 확인 필요”가 정상입니다.',
     ],
     caution: '수첩은 화면이나 클립보드를 몰래 감시하지 않습니다. 예시 빌드와 비교 중이라면 내 캐릭터 기준 결과가 아닙니다.',
   },
@@ -194,7 +194,9 @@ export function saveOnboardingOutcome(outcome: OnboardingOutcome, topic?: Onboar
 }
 
 export function getSavedOnboardingTopic(): OnboardingTopic | null {
-  const topic = readState()?.topic;
+  const state = readState();
+  if (!state || state.status === 'completed') return null;
+  const topic = state.topic;
   return topic && Object.hasOwn(ONBOARDING_GUIDES, topic) ? topic : null;
 }
 

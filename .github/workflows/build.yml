@@ -33,6 +33,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify release manifest version parity
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8").match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+            const cli = fs.readFileSync("src-tauri/cli/Cargo.toml", "utf8").match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+            const versions = { packageJson: pkg, tauriConf: tauri, cargoToml: cargo, cliCargoToml: cli };
+            console.log("Manifest versions:", versions);
+            if (!pkg || pkg !== tauri || pkg !== cargo || pkg !== cli) {
+              console.error("Version mismatch across release manifests!", versions);
+              process.exit(1);
+            }
+            const ref = process.env.GITHUB_REF || "";
+            if (ref.startsWith("refs/tags/v") && ref.slice("refs/tags/v".length) !== pkg) {
+              console.error(`Tag ${ref} does not match manifest version ${pkg}`);
+              process.exit(1);
+            }
+          '
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -80,22 +101,11 @@ jobs:
       - name: Build Tauri v2 app and NSIS installer
         run: npx tauri build --bundles nsis
 
-      - name: Exercise Windows updater recovery
-        if: github.event_name == 'pull_request'
+      - name: Exercise Windows updater, planner, overlay, and library unit tests
         working-directory: src-tauri
         env:
           WL_PR_PORTABLE: ${{ github.workspace }}/src-tauri/target/release/poe2helper.exe
-        run: cargo test -p poe2helper --lib updater::tests -- --nocapture
-
-      - name: Exercise Windows planner safeguards
-        if: github.event_name == 'pull_request'
-        working-directory: src-tauri
-        run: cargo test -p poe2helper --lib planner::tests
-
-      # The shipped Windows binary embeds a LuaJIT VM. Boot it and compare its numbers with the golden fixtures.
-      - name: Test the embedded PoB2 engine
-        working-directory: src-tauri
-        run: cargo test -p poe2helper --lib pob2_bridge
+        run: cargo test -p poe2helper --lib -- --nocapture
 
       # cargo test uses the dev profile. This runs the same engine under the release profile (opt-level = "s", lto = true, panic = "unwind").
       - name: Self-test the embedded PoB2 engine in the release profile
@@ -595,7 +605,8 @@ jobs:
           - **포터블 (\`Wraeclast-Ledger-windows-x64-portable.exe\`)**: 받아서 바로 실행합니다. 설치와 관리자 권한이 필요 없습니다.
           - **설치형 (\`Wraeclast-Ledger-windows-x64-setup.exe\`)**: 현재 사용자 계정에 설치하고 시작 메뉴에 등록합니다. WebView2 런타임이 없으면 함께 설치합니다.
           - **macOS (\`Wraeclast-Ledger-macos-arm64.dmg\`)**: Apple silicon Mac용입니다. 열어서 앱을 응용 프로그램 폴더로 옮깁니다.
-          - **AI 에이전트용 CLI (\`wl.exe\`, \`wl-macos-arm64\`)**: 개발자/파워유저용(앱 내 **연동 → AI 에이전트 CLI 제어**에서 옵트인으로 활성화).
+          - **AI 에이전트용 CLI (\`wl.exe\`, \`wl-macos-arm64\`)**: 개발자/파워유저용(앱 내 **설정 → 체험 데이터 · 개발자 고급 설정 → 외부 AI 에이전트 CLI 제어**에서 옵트인으로 활성화).
+          - **친절한 원스톱 제작 가이드 & 투명 클릭통과 오버레이**: 상단 **[제작 오버레이]**로 게임 위에 반투명 제작 가이드 창을 띄울 수 있습니다(Windows 전체 창 모드 권장 · macOS 모든 스페이스/전체 화면 지원 · 글로벌 단축키 기본 꺼짐).
 
           ### 보안 · 무결성 검증 (SHA-256)
           ${windows_note}
@@ -604,8 +615,8 @@ jobs:
           | 파일 | SHA-256 | 검사 |
           |---|---|---|${checksum_rows}
 
-          - GGG 약관 3.30.0 준수: 백그라운드 클립보드 감시, 화면 캡처/OCR, 메모리 읽기, 매크로 입력 전송 없음.
-          - 인게임 가격 오버레이(Exiled Exchange 2 / Sidekick) 대체 앱이 아니며, 한글 PoB2 빌드 계산 · 한글 정규식 · 구역별 치트시트 · AI 빌드 코치에 특화되어 있습니다.
+          - GGG 약관 3.30.0 준수: 백그라운드 클립보드 감시, 화면 캡처/OCR, 메모리 읽기, 매크로 입력 전송 없음. 옵트인 글로벌 단축키는 오버레이 표시/숨김 및 클릭 통과 전환 전용입니다.
+          - 인게임 원키 가격 팝업 오버레이(Exiled Exchange 2 / Sidekick) 대체 앱이 아니며, 한글 PoB2 빌드 계산 · 원스톱 제작 가이드/투명 오버레이 · 한글 정규식 · 구역별 치트시트 · AI 빌드 코치에 특화되어 있습니다.
 
           > This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
           NOTES

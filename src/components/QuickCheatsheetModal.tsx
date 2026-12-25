@@ -1,6 +1,13 @@
-import { useRef, useState } from 'react';
-import { BookOpen, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Hammer, X } from 'lucide-react';
+import {
+  APP_SHORTCUTS_CHANGED_EVENT,
+  loadAppShortcutConfig,
+  type AppShortcutConfig,
+} from '../services/appShortcutManager';
+import { useCraftOverlay } from '../store/craftOverlayContext';
 import type { AppStore } from '../store/useAppStore';
+import { isImeComposing } from '../utils/ime';
 import { BossSurvivalCheatsheetPanel } from './BossSurvivalCheatsheetPanel';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
@@ -22,14 +29,35 @@ const TABS: Array<{ id: QuickTab; labelKo: string }> = [
 
 export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetModalProps) {
   const [tab, setTab] = useState<QuickTab>('shortcuts');
+  const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
+  const craftOverlay = useCraftOverlay();
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const panelBodyRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Partial<Record<QuickTab, HTMLButtonElement | null>>>({});
   useDismiss(open, onClose, null);
   useModalFocus(open, modalRef);
 
+  useEffect(() => {
+    if (!open) return;
+    setShortcutCfg(loadAppShortcutConfig());
+    const sync = () => setShortcutCfg(loadAppShortcutConfig());
+    window.addEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
+  }, [open]);
+
+  useEffect(() => {
+    if (open && panelBodyRef.current) {
+      panelBodyRef.current.scrollTop = 0;
+    }
+  }, [open, tab]);
+
   if (!open) return null;
 
   const isDesktop = store.isDesktop;
+  const overlayShortcutsActive =
+    craftOverlay.supported &&
+    craftOverlay.status.globalShortcutsEnabled &&
+    !craftOverlay.status.shortcutError;
   const rawSheetForTab =
     tab === 'shortcuts'
       ? store.cheatSheets.find((s) => s.id === 'app-workflow-shortcuts')
@@ -39,7 +67,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
           ? store.cheatSheets.find((s) => s.id === 'endgame-waystone-tablet-10')
           : null;
 
-  // Tailor the shortcuts sheet to the active runtime (Web uses Alt+L and marks HUD Desktop-only).
+  // Tailor the shortcuts sheet to the active runtime and live user bindings.
   const sheetForTab =
     tab === 'shortcuts' && rawSheetForTab
       ? {
@@ -49,7 +77,20 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
             { label: 'AI 코치 옆창', value: isDesktop ? 'Ctrl / ⌘ + L' : 'Alt + L (웹)' },
             { label: '실행 취소', value: 'Ctrl / ⌘ + Z' },
             { label: '퀵 치트시트', value: '? 키 (입력창 밖)' },
-            { label: '화면 전환 단축키', value: '기본 꺼짐 (설정에서 켜기)' },
+            {
+              label: '화면 전환 단축키',
+              value: shortcutCfg.enabled ? '켜짐 (앱 포커스 시)' : '기본 꺼짐 (설정에서 켜기)',
+            },
+            ...(isDesktop
+              ? [
+                  {
+                    label: '제작 오버레이 글로벌 키',
+                    value: overlayShortcutsActive
+                      ? `${craftOverlay.status.toggleShortcut} / ${craftOverlay.status.clickThroughShortcut}`
+                      : '기본 꺼짐 (설정에서 켜기)',
+                  },
+                ]
+              : []),
           ],
           sections: rawSheetForTab.sections.map((sec) =>
             sec.id === 'shortcut-table'
@@ -67,15 +108,56 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
                       ],
                       ['Ctrl / ⌘ + Z / Y', '빌드 변경 실행 취소 / 다시 실행', '빌드 화면 포커스 시 (입력창 외부)', '패시브·장비·스킬 변경 즉시 복원'],
                       ['?', '퀵 치트시트 열기/닫기', '입력창 외부 포커스 시', '보스 생존 · 단축키 · 제작 즉시 확인'],
-                      ['Alt + Shift + A', '아이템 감정 · 시세 화면 이동', '상단 [설정]에서 단축키 켠 경우', '자동 복사 없음 · Ctrl+V 수동 붙여넣기'],
                       [
-                        'Alt + Shift + H',
-                        '미니 오버레이 창 전환',
-                        isDesktop ? '데스크톱 전용 · [설정]에서 켠 경우' : '데스크톱 앱 전용 (웹 미지원)',
-                        '세컨드 모니터 최소 폭 오버레이',
+                        shortcutCfg.bindings.focus_appraisal,
+                        '아이템 감정 · 시세 화면 이동',
+                        shortcutCfg.enabled ? '활성 (앱 포커스 시)' : '상단 [설정]에서 단축키 켠 경우',
+                        '자동 복사 없음 · Ctrl+V 수동 붙여넣기',
                       ],
-                      ['Alt + Shift + C', '공략 치트시트 화면 이동', '상단 [설정]에서 단축키 켠 경우', '화면 이동 전용'],
-                      ['Alt + Shift + M', '맵 파밍 수익 기록 화면 이동', '상단 [설정]에서 단축키 켠 경우', '경로석·석판·덤프 정산 즉시 접근'],
+                      [
+                        shortcutCfg.bindings.focus_craft_guide,
+                        '친절한 제작 가이드 화면 이동',
+                        shortcutCfg.enabled ? '활성 (앱 포커스 시)' : '상단 [설정]에서 단축키 켠 경우',
+                        '스펙 천장·가치 사다리·단계별 레시피',
+                      ],
+                      [
+                        shortcutCfg.bindings.toggle_compact_hud,
+                        '미니 창 (HUD) 전환',
+                        isDesktop
+                          ? shortcutCfg.enabled
+                            ? '활성 (데스크톱 앱)'
+                            : '데스크톱 전용 · [설정]에서 켠 경우'
+                          : '데스크톱 앱 전용 (웹 미지원)',
+                        '세컨드 모니터 한 줄 요약 HUD',
+                      ],
+                      [
+                        shortcutCfg.bindings.open_cheatsheet,
+                        '공략 치트시트 화면 이동',
+                        shortcutCfg.enabled ? '활성 (앱 포커스 시)' : '상단 [설정]에서 단축키 켠 경우',
+                        '화면 이동 전용',
+                      ],
+                      [
+                        shortcutCfg.bindings.focus_map_ledger,
+                        '맵 파밍 수익 기록 화면 이동',
+                        shortcutCfg.enabled ? '활성 (앱 포커스 시)' : '상단 [설정]에서 단축키 켠 경우',
+                        '경로석·석판·덤프 정산 즉시 접근',
+                      ],
+                      ...(isDesktop
+                        ? [
+                            [
+                              craftOverlay.status.toggleShortcut,
+                              '제작 가이드 투명 오버레이 표시/숨김',
+                              overlayShortcutsActive ? '글로벌 단축키 활성' : '기본 꺼짐 · [설정]에서 켠 경우',
+                              '창 표시 전환 전용 (게임 입력/클립보드 없음)',
+                            ],
+                            [
+                              craftOverlay.status.clickThroughShortcut,
+                              '제작 오버레이 클릭 통과 켜기/해제',
+                              overlayShortcutsActive ? '글로벌 단축키 활성' : '기본 꺼짐 · [설정]에서 켠 경우',
+                              '메인 창 우상단 [클릭 통과 해제]로도 항상 해제 가능',
+                            ],
+                          ]
+                        : []),
                     ],
                   },
                 }
@@ -86,18 +168,10 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
 
   return (
     <div
+      className="modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="1.0 퀵 치트시트"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 92,
-        background: 'rgba(6, 8, 12, 0.72)',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 16,
-      }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -105,11 +179,13 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
       <div
         ref={modalRef}
         tabIndex={-1}
-        className="panel"
+        className="modal-card panel"
         style={{
           width: 'min(920px, 96vw)',
+          maxWidth: 920,
           maxHeight: '86dvh',
           display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr)',
           gridTemplateRows: 'auto auto 1fr',
           overflow: 'hidden',
         }}
@@ -121,6 +197,20 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
             <span className="panel-hint">? 키로 언제든 열기 · Esc 닫기</span>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {tab === 'craft' && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  onClose();
+                  store.setReforgeSubTab('guide');
+                  store.setActiveView('reforge');
+                }}
+              >
+                <Hammer size={13} />
+                친절한 제작 가이드 열기
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm"
@@ -142,6 +232,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
           aria-label="퀵 치트시트 항목"
           style={{ display: 'flex', gap: 6, padding: '8px 14px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}
           onKeyDown={(e) => {
+            if (isImeComposing(e) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
             if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
             e.preventDefault();
             const idx = TABS.findIndex((t) => t.id === tab);
@@ -179,10 +270,19 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
         </div>
 
         <div
+          ref={panelBodyRef}
           id="quick-cheat-tabpanel"
           role="tabpanel"
           aria-labelledby={`quick-cheat-tab-${tab}`}
-          style={{ padding: 14, overflowY: 'auto', display: 'grid', gap: 12 }}
+          style={{
+            padding: 14,
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr)',
+            gap: 12,
+            alignContent: 'start',
+          }}
         >
           {tab === 'bosses' ? (
             <BossSurvivalCheatsheetPanel store={store} compact />
@@ -196,7 +296,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
                 ))}
               </div>
               {sheetForTab.sections.map((sec) => (
-                <div key={sec.id} className="sub-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
+                <div key={sec.id} className="sub-card" style={{ padding: 12, display: 'grid', gap: 8, minWidth: 0 }}>
                   <strong style={{ fontSize: 'calc(13px * var(--font-scale, 1))' }}>{sec.titleKo}</strong>
                   {sec.table && (
                     <div style={{ overflowX: 'auto' }}>

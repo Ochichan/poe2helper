@@ -268,7 +268,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
         </div>
         <p className="panel-hint">접두·접미 각 {affixesPerSide(base)}개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.
           {base.probabilityModel === 'unavailable'
-            ? ` 후보·접두/접미·요구 아이템 레벨은 ${sourceVersion} mods_by_base 기준이며 결과 확률은 제공하지 않습니다.`
+            ? ` 후보·접두/접미·요구 아이템 레벨은 ${sourceVersion} 공식 베이스별 옵션 데이터 기준이며 결과 확률은 제공하지 않습니다.`
             : base.probabilityModel === 'pob2-level-model'
               ? ` ${CRAFT_PROVENANCE_BADGE_KO}`
               : ''}</p>

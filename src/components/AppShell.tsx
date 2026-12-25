@@ -162,11 +162,13 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   useEffect(() => {
     window.addEventListener(OPEN_ONBOARDING_EVENT, openOnboarding);
     window.addEventListener(ONBOARDING_COMPLETED_EVENT, dismissQuickStart);
+    window.addEventListener('wl:close-shell-modals', closeShellModals);
     return () => {
       window.removeEventListener(OPEN_ONBOARDING_EVENT, openOnboarding);
       window.removeEventListener(ONBOARDING_COMPLETED_EVENT, dismissQuickStart);
+      window.removeEventListener('wl:close-shell-modals', closeShellModals);
     };
-  }, [openOnboarding, dismissQuickStart]);
+  }, [openOnboarding, dismissQuickStart, closeShellModals]);
 
   const closeOnboarding = useCallback((outcome: OnboardingOutcome) => {
     setOnboardingOpen(false);
@@ -728,10 +730,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               <button
                 type="button"
                 className={`topbar-btn-quiet ${craftOverlay.status.visible ? 'active' : ''}`}
+                disabled={craftOverlay.busy}
                 aria-label={craftOverlay.status.visible ? '제작 오버레이 숨기기' : '제작 오버레이 열기'}
                 aria-pressed={craftOverlay.status.visible}
                 title={
-                  craftOverlay.status.globalShortcutsEnabled
+                  craftOverlay.status.globalShortcutsEnabled && !craftOverlay.status.shortcutError
                     ? `투명 제작 가이드 오버레이 (${craftOverlay.status.toggleShortcut})`
                     : '게임 위에 띄우는 투명 제작 가이드 오버레이 (Windows·macOS)'
                 }
@@ -744,7 +747,8 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               {craftOverlay.status.visible && craftOverlay.status.clickThrough && (
                 <button
                   type="button"
-                  className="topbar-btn update-pill-btn"
+                  className="topbar-btn update-pill-btn topbar-unlock-btn"
+                  disabled={craftOverlay.busy}
                   aria-label="제작 오버레이 클릭 통과 해제"
                   title="클릭 통과를 해제해 오버레이 버튼과 붙여넣기를 다시 조작할 수 있게 합니다"
                   onClick={() => void craftOverlay.updateConfig({ clickThrough: false })}
@@ -756,8 +760,8 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               <button
                 type="button"
                 className="topbar-btn-quiet"
-                aria-label="미니 오버레이"
-                title="항상 위에 표시되는 미니 오버레이로 전환"
+                aria-label="미니 창 (HUD) 전환"
+                title="항상 위에 표시되는 미니 창(HUD)으로 전환"
                 onClick={() => void store.toggleCompactHud()}
               >
                 <Minimize2 size={13} />

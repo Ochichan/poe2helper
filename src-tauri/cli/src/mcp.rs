@@ -89,6 +89,16 @@ fn call_agent_command(command: &str, args: Value) -> Result<Value, String> {
     )
     .map_err(|e| format!("failed to contact Wraeclast Ledger: {e}"))?;
     if status != 200 {
+        if let Ok(parsed_err) = serde_json::from_str::<Value>(&reply) {
+            if let Some(msg) = parsed_err
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                return Err(format!("Wraeclast Ledger HTTP {status}: {msg}"));
+            }
+        }
         return Err(format!("Wraeclast Ledger returned HTTP {status}"));
     }
     let parsed: Value =
@@ -203,12 +213,21 @@ where
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             if !allowed(tool_name) {
+                let reason = if !edit_build && BUILD_AUTHORING_TOOLS.contains(&tool_name) {
+                    format!(
+                        "Tool '{tool_name}' requires build-authoring mode; start the bridge with `wl mcp-bridge --edit-build`"
+                    )
+                } else if edit_build {
+                    format!("Tool not allowed in Wraeclast MCP bridge: {tool_name}")
+                } else {
+                    format!("Tool not allowed in Wraeclast read/simulate MCP bridge: {tool_name}")
+                };
                 json!({
                     "jsonrpc": "2.0",
                     "id": id_val,
                     "error": {
                         "code": -32601,
-                        "message": format!("Tool not allowed in Wraeclast read/simulate MCP bridge: {tool_name}")
+                        "message": reason
                     }
                 })
             } else {

@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { findCampaignZone } from '../data/campaignZoneGuide';
 import { followedStage } from '../engine/guideRank';
 import { getNextGuideGem } from '../services/guideProgress';
-import { Flame, Maximize2, MapPin, NotebookText, Sparkles, Swords, Volume2, VolumeX } from 'lucide-react';
+import { Flame, Lock, Maximize2, MapPin, NotebookText, PictureInPicture2, Sparkles, Swords, Volume2, VolumeX } from 'lucide-react';
 import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
 import { parsePoe2RichText } from '../engine/buildCalcEngine';
 import { topDangers } from '../engine/cheatsheetEngine';
+import { useCraftOverlay } from '../store/craftOverlayContext';
 import type { AppStore } from '../store/useAppStore';
 
 interface CompactHudViewProps {
@@ -13,6 +14,7 @@ interface CompactHudViewProps {
 }
 
 export function CompactHudView({ store }: CompactHudViewProps) {
+  const craftOverlay = useCraftOverlay();
   const [guideMode, setGuideMode] = useState(() => {
     try { return localStorage.getItem('wl.hud.guide') === 'true'; } catch { return false; }
   });
@@ -209,10 +211,37 @@ export function CompactHudView({ store }: CompactHudViewProps) {
         )}
 
         <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+          {craftOverlay.supported && craftOverlay.status.visible && craftOverlay.status.clickThrough && (
+            <button
+              type="button"
+              className="btn btn-sm btn-gold-outline"
+              disabled={craftOverlay.busy}
+              aria-label="제작 오버레이 클릭 통과 해제"
+              title="제작 오버레이 클릭 통과를 해제해 버튼과 붙여넣기를 다시 조작합니다"
+              onClick={() => void craftOverlay.updateConfig({ clickThrough: false })}
+            >
+              <Lock size={13} />
+              클릭 통과 해제
+            </button>
+          )}
+          {craftOverlay.supported && (
+            <button
+              type="button"
+              className={`btn btn-sm ${craftOverlay.status.visible ? 'btn-jade-outline' : 'btn-ghost'}`}
+              disabled={craftOverlay.busy}
+              aria-pressed={craftOverlay.status.visible}
+              aria-label={craftOverlay.status.visible ? '제작 오버레이 숨기기' : '제작 오버레이 열기'}
+              title={craftOverlay.status.visible ? '제작 가이드 오버레이 숨기기' : '제작 가이드 투명 오버레이 열기'}
+              onClick={() => void craftOverlay.toggle()}
+            >
+              <PictureInPicture2 size={13} />
+            </button>
+          )}
           {store.isDesktop && (
             <button
               type="button"
               className="btn btn-sm btn-ghost"
+              aria-pressed={store.hideoutSoundEnabled}
               title={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
               aria-label={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
               onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}

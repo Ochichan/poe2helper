@@ -262,7 +262,7 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
 
         <div className="cheat-detail">
           {craftingHits.map(hit => (
-            <div id={`craft-${hit.mode}`} key={`${hit.mode}:${query}`}>
+            <div id={`craft-${hit.mode}`} key={hit.mode}>
               <CraftingReference initialMode={hit.mode} initialQuery={query} />
             </div>
           ))}

@@ -4,7 +4,13 @@ import './styles/tokens.css';
 import './styles/app.css';
 import './styles/roadmap.css';
 import { App } from './App';
-import { isTauriRuntime } from './services/nativeBridge';
+import { isCraftOverlayWindow, isTauriRuntime } from './services/nativeBridge';
+
+// Mark the transparent secondary craft overlay synchronously before first paint so the
+// opaque dark ground color never flashes while the lazy overlay chunk hydrates.
+if (isCraftOverlayWindow()) {
+  document.documentElement.dataset.craftOverlay = 'true';
+}
 
 // Promote the non-blocking Korean font stylesheet from external JS instead of an inline `onload`
 // attribute so the desktop CSP can enforce `script-src-attr 'none'`.

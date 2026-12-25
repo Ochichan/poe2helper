@@ -178,6 +178,9 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
   );
 
   useEffect(() => { setTarget(null); }, [mode, selection, precise.view.epoch]);
+  useEffect(() => {
+    setSelection(null);
+  }, [store.activeSavedBuildId, store.pob2State.classId, store.pob2State.ascendancyId]);
   const needle = search.trim().toLowerCase();
   const sections = useMemo(
     () =>
@@ -283,6 +286,7 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
             <button
               key={m.id}
               type="button"
+              aria-pressed={mode === m.id}
               title={m.hintKo}
               className={`segmented-btn ${mode === m.id ? 'active' : ''}`}
               onClick={() => setMode(m.id)}
@@ -299,6 +303,7 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
             <button
               key={g.id}
               type="button"
+              aria-pressed={group === g.id}
               className={`segmented-btn ${group === g.id ? 'active' : ''}`}
               onClick={() => setGroup(g.id)}
             >
@@ -352,11 +357,13 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
                     const report = notCounted
                       .map((line) => `[${line.source}${line.slot ? `/${line.slot}` : ''}] ${line.line}`)
                       .join('\n');
-                    void writeClipboard(report).then(() => {
+                    void writeClipboard(report).then((ok) => {
                       store.pushToast(
-                        'jade',
-                        '제외 옵션 복사 완료',
-                        'GitHub 이슈나 커뮤니티에 붙여넣어 번역 누락을 제보할 수 있습니다.',
+                        ok ? 'jade' : 'crimson',
+                        ok ? '제외 옵션 복사 완료' : '제외 옵션 복사 실패',
+                        ok
+                          ? 'GitHub 이슈나 커뮤니티에 붙여넣어 번역 누락을 제보할 수 있습니다.'
+                          : '클립보드 접근 권한을 확인해 주세요.',
                       );
                     });
                   }}
@@ -382,8 +389,16 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
         </section>
       )}
 
-      {query.error && <p className="pobx-error">{query.error}</p>}
-      {!query.data && !query.error && (
+      {query.error && <p className="pobx-error" role="alert">{query.error}</p>}
+      {!query.data && !query.error && precise.view.state === 'error' && (
+        <div className="pobx-error" role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span>PoB2 계산 엔진 오류: {precise.view.error ?? '계산 표를 불러오지 못했습니다.'}</span>
+          <button type="button" className="btn btn-sm" onClick={() => precise.refresh()}>
+            다시 시도
+          </button>
+        </div>
+      )}
+      {!query.data && !query.error && precise.view.state !== 'error' && (
         <p className="pobx-muted" style={{ padding: '24px 4px' }}>
           PoB2 계산표를 불러오는 중입니다.
         </p>

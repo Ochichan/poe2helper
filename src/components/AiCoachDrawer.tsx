@@ -20,6 +20,12 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
   useDismiss(open, () => store.setAiDrawerOpen(false), null, { respectModal: true });
 
   useEffect(() => {
+    if (open && store.aiStreaming) {
+      setDrawerTab('chat');
+    }
+  }, [open, store.aiStreaming]);
+
+  useEffect(() => {
     if (open && !wasOpenRef.current) {
       wasOpenRef.current = true;
       focusInsideRef.current = true;
@@ -135,9 +141,12 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
         <div className="ai-drawer-tabs">
           <div className="segmented" role="tablist" aria-label="AI 드로어 보기 전환" style={{ flex: 1 }}>
             <button
+              id="ai-drawer-tab-chat"
               type="button"
               role="tab"
+              tabIndex={drawerTab === 'chat' ? 0 : -1}
               aria-selected={drawerTab === 'chat'}
+              aria-controls="ai-drawer-tabpanel"
               className={`segmented-btn ${drawerTab === 'chat' ? 'active' : ''}`}
               style={{ flex: 1, padding: '4px 8px', fontSize: 12 }}
               onClick={() => setDrawerTab('chat')}
@@ -145,9 +154,12 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
               대화
             </button>
             <button
+              id="ai-drawer-tab-proposals"
               type="button"
               role="tab"
+              tabIndex={drawerTab === 'proposals' ? 0 : -1}
               aria-selected={drawerTab === 'proposals'}
+              aria-controls="ai-drawer-tabpanel"
               className={`segmented-btn ${drawerTab === 'proposals' ? 'active' : ''}`}
               style={{ flex: 1, padding: '4px 8px', fontSize: 12 }}
               onClick={() => setDrawerTab('proposals')}
@@ -174,7 +186,12 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
           )}
         </div>
 
-        <div className="ai-drawer-body">
+        <div
+          id="ai-drawer-tabpanel"
+          role="tabpanel"
+          aria-labelledby={drawerTab === 'chat' ? 'ai-drawer-tab-chat' : 'ai-drawer-tab-proposals'}
+          className="ai-drawer-body"
+        >
           {drawerTab === 'chat' ? (
             <AiChatPane store={store} compact onJumpToTreeNode={onJumpToTreeNode} />
           ) : (
@@ -184,15 +201,34 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
                   아직 생성된 빌드 변경 제안이 없습니다. 대화 탭에서 AI 코치에게 패시브·스킬·장비 개선안을 요청해 보세요.
                 </div>
               ) : (
-                store.aiProposals.slice(0, 12).map((prop) => (
-                  <AiProposalCard
-                    key={prop.id}
-                    proposal={prop}
-                    store={store}
-                    compact
-                    onJumpToTreeNode={onJumpToTreeNode}
-                  />
-                ))
+                <>
+                  {store.aiProposals.slice(0, 12).map((prop) => (
+                    <AiProposalCard
+                      key={prop.id}
+                      proposal={prop}
+                      store={store}
+                      compact
+                      onJumpToTreeNode={onJumpToTreeNode}
+                    />
+                  ))}
+                  {store.aiProposals.length > 12 && (
+                    <div className="panel-hint" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4 }}>
+                      <span>외 {store.aiProposals.length - 12}건 더 있음</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          focusInsideRef.current = false;
+                          store.setBuildSubTab('compare');
+                          store.setActiveView('build');
+                          store.setAiDrawerOpen(false);
+                        }}
+                      >
+                        전체 비교 보기
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}

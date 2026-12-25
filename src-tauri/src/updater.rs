@@ -1308,6 +1308,7 @@ fn read_windows_update_diagnostic(path: &Path) -> Result<WindowsUpdateDiagnostic
 
 #[cfg(target_os = "windows")]
 fn wait_for_windows_helper_ready(
+    child: &mut std::process::Child,
     path: &Path,
     attempt_id: &str,
     timeout: Duration,
@@ -1319,9 +1320,15 @@ fn wait_for_windows_helper_ready(
                 return Ok(());
             }
         }
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!(
+                "업데이트 도우미가 준비 전 종료되었습니다(코드: {:?}). 기존 앱을 유지하고 검증된 파일 위치를 열었습니다.",
+                status.code()
+            ));
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
-    Err("업데이트 도우미가 준비 상태를 확인하지 못해 기존 앱을 유지합니다.".to_string())
+    Err("업데이트 도우미가 제한 시간(15초) 내에 준비 상태를 확인하지 못해 기존 앱을 유지하고 검증된 파일 위치를 열었습니다.".to_string())
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -1488,11 +1495,23 @@ try {
     throw 'A previous update backup still exists.'
   }
 
+  function Invoke-WithRetry([scriptblock]$Action, [int]$Attempts = 10, [int]$DelayMs = 250) {
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+      try {
+        & $Action
+        return
+      } catch {
+        if ($attempt -ge $Attempts) { throw }
+        Start-Sleep -Milliseconds $DelayMs
+      }
+    }
+  }
+
   $failureCode = 'portable_backup_failed'
-  Move-Item -LiteralPath $env:WL_TARGET_EXE -Destination $env:WL_BAK_EXE
+  Invoke-WithRetry { Move-Item -LiteralPath $env:WL_TARGET_EXE -Destination $env:WL_BAK_EXE }
   $backedUp = $true
   $failureCode = 'portable_replace_failed'
-  Move-Item -LiteralPath $env:WL_NEW_EXE -Destination $env:WL_TARGET_EXE
+  Invoke-WithRetry { Move-Item -LiteralPath $env:WL_NEW_EXE -Destination $env:WL_TARGET_EXE }
   $failureCode = 'relaunch_failed'
   # Hand off the state file before starting the app. Only the app writes success.
   Write-State 'awaiting_startup_confirmation' $null
@@ -1504,9 +1523,9 @@ try {
   try {
     if ($backedUp -and (Test-Path -LiteralPath $env:WL_BAK_EXE)) {
       if (Test-Path -LiteralPath $env:WL_TARGET_EXE) {
-        Remove-Item -LiteralPath $env:WL_TARGET_EXE -Force
+        Invoke-WithRetry { Remove-Item -LiteralPath $env:WL_TARGET_EXE -Force }
       }
-      Move-Item -LiteralPath $env:WL_BAK_EXE -Destination $env:WL_TARGET_EXE
+      Invoke-WithRetry { Move-Item -LiteralPath $env:WL_BAK_EXE -Destination $env:WL_TARGET_EXE }
       Start-Process -FilePath $env:WL_TARGET_EXE
     }
   } catch { $failureCode = 'rollback_failed' }
@@ -1639,14 +1658,21 @@ fn apply_verified_update(
                 ));
             }
         };
-        if let Err(err) =
-            wait_for_windows_helper_ready(&state_path, &attempt_id, Duration::from_secs(3))
-        {
+        if let Err(err) = wait_for_windows_helper_ready(
+            &mut child,
+            &state_path,
+            &attempt_id,
+            Duration::from_secs(15),
+        ) {
             let _ = child.kill();
             let mut failed = diagnostic;
             failed.last_stage = "failed".to_string();
             failed.error_code = Some("helper_not_ready".to_string());
             let _ = write_windows_update_diagnostic(&state_path, &failed);
+            let _ = Command::new("explorer.exe")
+                .arg("/select,")
+                .arg(verified_file)
+                .spawn();
             return Err(err);
         }
 
@@ -1731,15 +1757,22 @@ fn apply_verified_update(
             ));
         }
     };
-    if let Err(err) =
-        wait_for_windows_helper_ready(&state_path, &attempt_id, Duration::from_secs(3))
-    {
+    if let Err(err) = wait_for_windows_helper_ready(
+        &mut child,
+        &state_path,
+        &attempt_id,
+        Duration::from_secs(15),
+    ) {
         let _ = child.kill();
         let _ = fs::remove_file(&staged_new);
         let mut failed = diagnostic;
         failed.last_stage = "failed".to_string();
         failed.error_code = Some("helper_not_ready".to_string());
         let _ = write_windows_update_diagnostic(&state_path, &failed);
+        let _ = Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(verified_file)
+            .spawn();
         return Err(err);
     }
 
@@ -1792,13 +1825,24 @@ fn apply_verified_update(
 
     let script_path = update_dir.join("apply-macos-update.sh");
     let mount_dir = update_dir.join("mnt");
-    let backup_app = update_dir.join("Wraeclast-Ledger-backup.app");
+    // Place backup alongside target_app on the same volume so `mv` uses atomic rename(2).
+    let backup_app = target_app
+        .parent()
+        .map(|parent| {
+            parent.join(format!(
+                ".Wraeclast-Ledger-backup-{}.app",
+                std::process::id()
+            ))
+        })
+        .unwrap_or_else(|| update_dir.join("Wraeclast-Ledger-backup.app"));
     let log_path = update_dir.join("apply-macos-update.log");
     let pid = std::process::id().to_string();
 
     let sh_script = r#"#!/bin/sh
 set -eu
 exec > "$WL_LOG_PATH" 2>&1
+UPDATED=0
+SWAPPED=0
 i=0
 while kill -0 "$WL_PID" 2>/dev/null; do
   i=$((i + 1))
@@ -1809,6 +1853,15 @@ while kill -0 "$WL_PID" 2>/dev/null; do
 done
 cleanup() {
   hdiutil detach "$WL_MOUNT_DIR" -quiet 2>/dev/null || hdiutil detach "$WL_MOUNT_DIR" -force -quiet 2>/dev/null || true
+  if [ "$UPDATED" -ne 1 ]; then
+    if [ "$SWAPPED" -eq 1 ] && [ -d "$WL_BACKUP_APP" ] && [ ! -d "$WL_TARGET_APP" ]; then
+      mv "$WL_BACKUP_APP" "$WL_TARGET_APP" || true
+    fi
+    if [ -d "$WL_TARGET_APP" ] && ! kill -0 "$WL_PID" 2>/dev/null; then
+      open -n "$WL_TARGET_APP" || true
+    fi
+    open "$WL_DMG_PATH" || true
+  fi
 }
 trap cleanup EXIT
 rm -rf "$WL_MOUNT_DIR"
@@ -1827,14 +1880,16 @@ fi
 codesign --verify --deep --strict "$SRC_APP"
 rm -rf "$WL_BACKUP_APP"
 mv "$WL_TARGET_APP" "$WL_BACKUP_APP"
+SWAPPED=1
 if ditto "$SRC_APP" "$WL_TARGET_APP"; then
-  rm -rf "$WL_BACKUP_APP"
+  UPDATED=1
+  rm -rf "$WL_BACKUP_APP" || true
 else
-  rm -rf "$WL_TARGET_APP"
-  mv "$WL_BACKUP_APP" "$WL_TARGET_APP"
+  rm -rf "$WL_TARGET_APP" || true
+  mv "$WL_BACKUP_APP" "$WL_TARGET_APP" || true
   exit 1
 fi
-cleanup
+hdiutil detach "$WL_MOUNT_DIR" -quiet 2>/dev/null || hdiutil detach "$WL_MOUNT_DIR" -force -quiet 2>/dev/null || true
 trap - EXIT
 open -n "$WL_TARGET_APP"
 "#;

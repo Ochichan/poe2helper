@@ -1,5 +1,5 @@
 import { openAllowedExternalUrl } from '../services/aiBridge';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -101,19 +101,35 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const setSubTab = store.setReforgeSubTab;
 
   const craftOpen = subTab === 'guide' || subTab === 'db' || subTab === 'craft';
-  const [guideInitialText, setGuideInitialText] = useState('');
   const [loadedDb, setDb] = useState<{ version: string; data: CraftDb } | null>(null);
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
   const [simOpened, setSimOpened] = useState(subTab === 'craft');
+  const [programBuilderOpen, setProgramBuilderOpen] = useState(isExpert);
+  const [bloodvialDetailsOpen, setBloodvialDetailsOpen] = useState(isExpert);
+  const [historyDetailsOpen, setHistoryDetailsOpen] = useState(isExpert);
   const craftOverlay = useCraftOverlay();
-  const { session: { selection }, select, version, switchVersion } = useCraftWorkbench();
+  const {
+    session: { selection, guideRawText },
+    select,
+    setGuideRawText,
+    version,
+    switchVersion,
+  } = useCraftWorkbench();
+  const [guideSignal, setGuideSignal] = useState<{ rawText: string; version: number } | null>(null);
+  const guideSignalVersionRef = useRef(0);
   const db = loadedDb?.version === version ? loadedDb.data : null;
+  const activeCraftBase = db?.bases.find((b) => b.id === selection.baseId) ?? null;
   const craftSourceVersion = db?.releaseSource?.gameVersion ?? db?.gameVersion ?? '1.0';
   useEffect(() => {
+    const pushGuideSignal = (rawText: string) => {
+      guideSignalVersionRef.current += 1;
+      setGuideRawText(rawText, { syncOverlay: false });
+      setGuideSignal({ rawText, version: guideSignalVersionRef.current });
+    };
     const consumePending = () => {
       const pending = takePendingMainGuideHandoff();
-      if (pending && pending.trim()) setGuideInitialText(pending);
+      if (pending !== null) pushGuideSignal(pending);
     };
     consumePending();
     if (typeof window === 'undefined') return;
@@ -121,8 +137,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       if (ev.key !== CRAFT_OVERLAY_HANDOFF_KEY) return;
       const handoff = loadCraftOverlayHandoff();
       if (!handoff) return;
-      select(handoff.selection);
-      if (handoff.rawText.trim()) setGuideInitialText(handoff.rawText);
+      select(handoff.selection, { syncOverlay: false, preserveRawText: true });
+      pushGuideSignal(handoff.rawText);
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener(CRAFT_OVERLAY_HANDOFF_EVENT, consumePending);
@@ -130,7 +146,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener(CRAFT_OVERLAY_HANDOFF_EVENT, consumePending);
     };
-  }, [select]);
+  }, [select, setGuideRawText]);
   useEffect(() => {
     if (!craftOpen || db) return;
     let active = true;
@@ -211,6 +227,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const safePage = Math.min(marketPage, totalPages);
   const pageStartIdx = (safePage - 1) * PAGE_SIZE;
   const pagedMarket = filteredMarket.slice(pageStartIdx, pageStartIdx + PAGE_SIZE);
+
+  const effectiveAlertItemId = store.marketRates.items.some((i) => i.id === alertItemId)
+    ? alertItemId
+    : (store.marketRates.items[0]?.id ?? '');
 
   const convSourceItem = store.marketRates.items.find((i) => i.id === convItemId);
   const convTotalEx =
@@ -311,7 +331,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 type="button"
                 className="btn"
                 onClick={() => {
-                  setGuideInitialText(store.activeItemText ?? '');
+                  const raw = store.activeItemText ?? '';
+                  guideSignalVersionRef.current += 1;
+                  setGuideRawText(raw);
+                  setGuideSignal({ rawText: raw, version: guideSignalVersionRef.current });
                   setSubTab('guide');
                 }}
               >
@@ -413,10 +436,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             store={store}
             db={db}
             selection={selection}
-            onChange={select}
+            onChange={(next) => select(next, { preserveRawText: true })}
             onOpenSimulator={() => setSubTab('craft')}
-            initialRawText={guideInitialText}
-            onConsumeInitialRawText={() => setGuideInitialText('')}
+            initialRawText={guideSignal ? guideSignal.rawText : guideRawText}
+            initialRawTextVersion={guideSignal?.version}
+            onConsumeInitialRawText={() => setGuideSignal(null)}
+            onRawTextChange={(nextRaw) => setGuideRawText(nextRaw)}
             onOpenOverlay={(rawText) => {
               saveCraftOverlayHandoff({ selection, rawText });
               if (craftOverlay.supported) {
@@ -438,8 +463,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           onChange={select} onSimulate={() => setSubTab('craft')} />}
         {(subTab === 'craft' || simOpened) && <div hidden={subTab !== 'craft'} style={{ display: subTab === 'craft' ? 'grid' : undefined, gap: 14 }}>
           <CraftSimPanel store={store} db={db} selection={selection} onChangeSelection={select} />
-          {db.bases.find((b) => b.id === selection.baseId)?.probabilityModel !== 'unavailable' && (
-            <details className="sub-card" open={isExpert}>
+          {activeCraftBase && activeCraftBase.probabilityModel !== 'unavailable' && (
+            <details
+              className="sub-card"
+              open={programBuilderOpen}
+              onToggle={(e) => setProgramBuilderOpen(e.currentTarget.open)}
+            >
               <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
                 고급 제작 도구 · 조건부 자동 반복 시뮬레이터 & 시행 횟수 보정
               </summary>
@@ -463,7 +492,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       )}
 
       {subTab === 'appraise' && item && evaluation && (
-        <details className="sub-card" open={isExpert}>
+        <details
+          className="sub-card"
+          open={bloodvialDetailsOpen}
+          onToggle={(e) => setBloodvialDetailsOpen(e.currentTarget.open)}
+        >
           <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
             1.0 정복자 피 약병 재련 후보 검토 ({item.name})
           </summary>
@@ -799,11 +832,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 />
               </div>
 
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="이코노미 분류 필터">
                 {MARKET_CATEGORIES.map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
+                    aria-pressed={marketCategory === cat.id}
                     className={`filter-chip ${marketCategory === cat.id ? 'active' : ''}`}
                     onClick={() => {
                       setMarketCategory(cat.id);
@@ -927,7 +961,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                         </td>
                         <td className="right num cell-strong nowrap">{row.priceEx.toLocaleString()} 엑잘</td>
                         <td className="right num nowrap" style={{ color: '#e6dcc8', fontWeight: 600 }}>
-                          {divineRate ? (row.priceEx / divineRate).toFixed(2) : '—'} 디바
+                          {divineRate ? (row.priceEx / divineRate).toFixed(2) : '—'} 디바인
                         </td>
                         <td
                           className="right num nowrap"
@@ -1010,7 +1044,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <section className="panel" aria-label="다중 화폐 환산기">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">다중 화폐 환산기</h2>
-                  <span className="panel-hint num">1 디바 = {divineRate ?? '—'} 엑잘</span>
+                  <span className="panel-hint num">1 디바인 = {divineRate ?? '—'} 엑잘</span>
                 </div>
                 <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: 8 }}>
@@ -1052,7 +1086,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     <div className="metric-cell">
                       <span className="kpi-label">신성한 오브</span>
                       <span className="kpi-value" style={{ fontSize: 19, color: '#e6dcc8' }}>
-                        {convTotalEx !== null && divineRate ? (convTotalEx / divineRate).toFixed(2) : '—'} 디바
+                        {convTotalEx !== null && divineRate ? (convTotalEx / divineRate).toFixed(2) : '—'} 디바인
                       </span>
                     </div>
                   </div>
@@ -1079,7 +1113,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                       className="select"
                       style={{ width: '100%', paddingRight: 24 }}
                       aria-label="알림 품목"
-                      value={alertItemId}
+                      value={effectiveAlertItemId}
                       onChange={(e) => setAlertItemId(e.target.value)}
                     >
                       {store.marketRates.items.map((m) => (
@@ -1113,10 +1147,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      disabled={alertTargetEx <= 0}
+                      disabled={alertTargetEx <= 0 || !effectiveAlertItemId}
                       title={alertTargetEx <= 0 ? '목표 가격은 1 엑잘 이상 입력해 주세요.' : undefined}
                       onClick={() => {
-                        const target = store.marketRates.items.find((i) => i.id === alertItemId);
+                        const target = store.marketRates.items.find((i) => i.id === effectiveAlertItemId);
                         if (target && alertTargetEx > 0) store.addPriceAlert(target.id, target.nameKo, alertDirection, alertTargetEx);
                       }}
                     >
@@ -1164,7 +1198,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             </div>
           </div>
 
-          <details className="sub-card" open={isExpert}>
+          <details
+            className="sub-card"
+            open={historyDetailsOpen}
+            onToggle={(e) => setHistoryDetailsOpen(e.currentTarget.open)}
+          >
             <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
               시간별 화폐 시세 추이 · 이력 차트
             </summary>

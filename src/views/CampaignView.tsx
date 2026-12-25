@@ -123,7 +123,7 @@ export function CampaignView({ store }: CampaignViewProps) {
     setManualAct(currentGuide.act);
     setManualId(currentGuide.id);
   }, [autoFollow, currentGuide]);
-  const selectedAct = manualId || (currentGuide && manualAct !== currentGuide.act) ? manualAct : autoFollow && currentGuide ? currentGuide.act : manualAct;
+  const selectedAct = manualAct;
   const isPreviewingOtherAct = Boolean(autoFollow && currentGuide && (selectedAct !== currentGuide.act || (manualId && manualId !== currentGuide.id)));
   const zones = useMemo(() => campaignZonesForAct(selectedAct, store.campaignSteps), [selectedAct, store.campaignSteps]);
   const browseGuide =
