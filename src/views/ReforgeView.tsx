@@ -34,9 +34,11 @@ import { TradeAppraisalWorkbench } from '../components/TradeAppraisalWorkbench';
 import { CraftProgramBuilder } from '../components/CraftProgramBuilder';
 import { NumericInput } from '../components/NumericInput';
 
+const CraftGuidePanel = lazy(() => import('./CraftGuidePanel').then(m => ({ default: m.CraftGuidePanel })));
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
 const TITLES = {
+  guide: '친절한 제작 가이드 · 옵션·스펙·시세 천장',
   appraise: '아이템 감정 · 시세 확인', market: '실시간 시세 · 환산 · 목표가 알림',
   bridge: '한-영 용어 사전 · 제작 도감', db: '제작 옵션 도감', craft: '제작 시뮬레이터',
 };
@@ -90,7 +92,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const subTab = store.reforgeSubTab;
   const setSubTab = store.setReforgeSubTab;
 
-  const craftOpen = subTab === 'db' || subTab === 'craft';
+  const craftOpen = subTab === 'guide' || subTab === 'db' || subTab === 'craft';
+  const [guideInitialText, setGuideInitialText] = useState('');
   const [loadedDb, setDb] = useState<{ version: string; data: CraftDb } | null>(null);
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -273,23 +276,36 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
         <div className="page-actions">
           {!craftOpen && subTab !== 'market' && store.parsedItem && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                store.updateAiSettings({
-                  contextSlices: { ...store.aiSettings.contextSlices, appraisedItem: true },
-                });
-                const rawClip = store.activeItemText?.trim();
-                const promptText = rawClip
-                  ? `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.\n\n${rawClip}`
-                  : `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.`;
-                void store.sendAiMessage(promptText, { openDrawer: true });
-              }}
-            >
-              <Sparkles size={13} style={{ color: 'var(--gold)' }} />
-              AI에게 이 아이템 질문
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setGuideInitialText(store.activeItemText ?? '');
+                  setSubTab('guide');
+                }}
+              >
+                <Sparkles size={13} style={{ color: 'var(--jade)' }} />
+                제작 가이드로 분석
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  store.updateAiSettings({
+                    contextSlices: { ...store.aiSettings.contextSlices, appraisedItem: true },
+                  });
+                  const rawClip = store.activeItemText?.trim();
+                  const promptText = rawClip
+                    ? `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.\n\n${rawClip}`
+                    : `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.`;
+                  void store.sendAiMessage(promptText, { openDrawer: true });
+                }}
+              >
+                <Sparkles size={13} style={{ color: 'var(--gold)' }} />
+                AI에게 이 아이템 질문
+              </button>
+            </>
           )}
           {subTab === 'market' || craftOpen ? (
             <button type="button" className="btn btn-primary" onClick={() => void store.refreshMarketRates()}>
@@ -315,6 +331,15 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             onClick={() => setSubTab('appraise')}
           >
             아이템 감정 · 재련
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'guide'}
+            className={`underline-tab ${subTab === 'guide' ? 'active' : ''}`}
+            onClick={() => setSubTab('guide')}
+          >
+            제작 가이드
           </button>
           <button
             type="button"
@@ -353,6 +378,17 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         ? <div role="alert">제작 DB를 불러오지 못했습니다. <button type="button" className="btn btn-sm" onClick={() => setRetry(n => n + 1)}>다시 시도</button></div>
         : <p role="status">제작 DB를 읽는 중입니다.</p>)}
       {db && <Suspense fallback={<p role="status">작업대를 여는 중입니다.</p>}>
+        {subTab === 'guide' && (
+          <CraftGuidePanel
+            store={store}
+            db={db}
+            selection={selection}
+            onChange={select}
+            onOpenSimulator={() => setSubTab('craft')}
+            initialRawText={guideInitialText}
+            onConsumeInitialRawText={() => setGuideInitialText('')}
+          />
+        )}
         {subTab === 'db' && <CraftDbPanel store={store} db={db} selection={selection}
           onChange={select} onSimulate={() => setSubTab('craft')} />}
         {(subTab === 'craft' || simOpened) && <div hidden={subTab !== 'craft'} style={{ display: subTab === 'craft' ? 'grid' : undefined, gap: 14 }}>

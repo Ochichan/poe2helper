@@ -112,6 +112,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
           ['list_build_actions', { prefix: 'build.skill' }],
           ['run_build_action', { action: 'build.class.list' }],
           ['export_build_guides', { guides: [{ guide: { name: '테스트 레인저', ascendancy: 'Ranger1' } }] }],
+          ['analyze_craft_guide', { baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82 }],
         ];
         batch.forEach(([name, args], idx) => {
           emit({
