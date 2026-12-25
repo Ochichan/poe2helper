@@ -5,6 +5,7 @@ import { BUILD_PRESETS } from '../data/buildPresets';
 import { POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { useCraftOverlay } from '../store/craftOverlayContext';
 import type { Pob2TreeNode } from '../types/pob2';
 import { isImeComposing } from '../utils/ime';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
@@ -136,6 +137,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
+  const craftOverlay = useCraftOverlay();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeOptionRef = useRef<HTMLButtonElement | null>(null);
@@ -188,6 +190,26 @@ export function CommandPalette({
         : []),
       ...(store.isDesktop
         ? [
+            {
+              id: 'act-toggle-craft-overlay',
+              groupKo: '빠른 동작',
+              titleKo: craftOverlay.status.visible
+                ? '제작 가이드 오버레이 숨기기'
+                : '제작 가이드 투명 오버레이 열기',
+              subtitleKo: craftOverlay.status.globalShortcutsEnabled
+                ? `게임 위에 띄우는 투명·클릭통과 제작 가이드 (${craftOverlay.status.toggleShortcut})`
+                : '게임 위에 띄우는 투명·클릭통과 제작 가이드 창 (Windows·macOS)',
+              keywords: 'craft overlay transparent clickthrough 제작 가이드 오버레이 투명 클릭통과',
+              run: () => void craftOverlay.toggle(),
+            },
+            {
+              id: 'act-reset-craft-overlay',
+              groupKo: '빠른 동작',
+              titleKo: '제작 오버레이 위치·크기 초기화',
+              subtitleKo: '오버레이 창을 주 모니터 오른쪽 기본 위치(480×820)로 되돌리고 클릭 통과를 해제합니다',
+              keywords: 'craft overlay reset bounds 제작 오버레이 위치 초기화 복구',
+              run: () => void craftOverlay.resetBounds(),
+            },
             {
               id: 'act-toggle-hud',
               groupKo: '빠른 동작',
@@ -580,7 +602,7 @@ export function CommandPalette({
     }
 
     return entries;
-  }, [open, store, onOpenImport, onOpenSettings]);
+  }, [open, store, onOpenImport, onOpenSettings, craftOverlay]);
 
   const indexedTreeNodes = useMemo(
     () => (open && store.pob2Bundle ? indexPassiveNodesForPalette(store.pob2Bundle.tree.nodes) : []),

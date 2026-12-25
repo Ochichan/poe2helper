@@ -2,6 +2,7 @@ mod agent_control;
 mod ai_bridge;
 mod build_downloads;
 mod filter_downloads;
+mod overlay;
 mod planner;
 pub mod pob2_bridge;
 pub mod updater;
@@ -1446,10 +1447,24 @@ async fn fetch_guide_page(url: String) -> Result<String, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::default())
         .manage(agent_control::AgentControl::default())
         .manage(ai_bridge::AiBridgeState::default())
+        .manage(overlay::CraftOverlayState::default())
         .manage(pob2_bridge::Pob2State::default())
+        .setup(|app| {
+            overlay::init_overlay(app.handle());
+            if let Some(main_win) = app.get_webview_window("main") {
+                let handle = app.handle().clone();
+                main_win.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { .. } = event {
+                        overlay::shutdown_overlay(&handle);
+                    }
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             detect_client_log,
             detect_build_planner_dir,
@@ -1480,6 +1495,12 @@ pub fn run() {
             ai_bridge::ai_chat_start,
             ai_bridge::ai_chat_cancel,
             ai_bridge::ai_mcp_tool_reply,
+            overlay::craft_overlay_get_state,
+            overlay::craft_overlay_toggle,
+            overlay::craft_overlay_set_open,
+            overlay::craft_overlay_update_config,
+            overlay::craft_overlay_reset_bounds,
+            overlay::craft_overlay_focus_main,
             pob2_bridge::pob2_status,
             pob2_bridge::pob2_call,
             updater::confirm_windows_update_started,
@@ -1490,6 +1511,7 @@ pub fn run() {
         .expect("error while running Wraeclast Ledger")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                overlay::shutdown_overlay(app);
                 app.state::<agent_control::AgentControl>().shutdown();
                 app.state::<ai_bridge::AiBridgeState>().shutdown();
                 app.state::<pob2_bridge::Pob2State>().shutdown();

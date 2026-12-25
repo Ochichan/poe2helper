@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useAgentControl } from './agent/useAgentControl';
-import { CraftWorkbenchProvider } from './store/craftWorkbench';
+import { CraftOverlayProvider } from './store/craftOverlayContext';
+import { CraftWorkbenchProvider, useCraftWorkbench } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
 import { createDrafts, DraftContext } from './store/aiDrafts';
 import { useAppStore } from './store/useAppStore';
@@ -10,6 +11,15 @@ import {
   matchFocusShortcutAction,
   type AppShortcutConfig,
 } from './services/appShortcutManager';
+import {
+  loadCraftOverlayHandoff,
+  saveCraftOverlayMarketSnapshot,
+  setPendingMainGuideHandoff,
+} from './services/craftOverlaySync';
+import {
+  isCraftOverlayWindow,
+  subscribeCraftOverlayMainAction,
+} from './services/nativeBridge';
 import { isImeComposing } from './utils/ime';
 
 const AiCoachView = lazy(() => import('./views/AiCoachView').then((m) => ({ default: m.AiCoachView })));
@@ -18,6 +28,7 @@ const CampaignView = lazy(() => import('./views/CampaignView').then((m) => ({ de
 const CheatsheetView = lazy(() => import('./views/CheatsheetView').then((m) => ({ default: m.CheatsheetView })));
 const CommandView = lazy(() => import('./views/CommandView').then((m) => ({ default: m.CommandView })));
 const CompactHudView = lazy(() => import('./views/CompactHudView').then((m) => ({ default: m.CompactHudView })));
+const CraftOverlayView = lazy(() => import('./views/CraftOverlayView').then((m) => ({ default: m.CraftOverlayView })));
 const ReforgeView = lazy(() => import('./views/ReforgeView').then((m) => ({ default: m.ReforgeView })));
 const RegexView = lazy(() => import('./views/RegexView').then((m) => ({ default: m.RegexView })));
 const ShopView = lazy(() => import('./views/ShopView').then((m) => ({ default: m.ShopView })));
@@ -37,11 +48,25 @@ function ViewLoadingFallback() {
 }
 
 export function App() {
-  return <CraftWorkbenchProvider><Workspace /></CraftWorkbenchProvider>;
+  if (isCraftOverlayWindow()) {
+    return (
+      <Suspense fallback={null}>
+        <CraftOverlayView />
+      </Suspense>
+    );
+  }
+  return (
+    <CraftOverlayProvider>
+      <CraftWorkbenchProvider>
+        <Workspace />
+      </CraftWorkbenchProvider>
+    </CraftOverlayProvider>
+  );
 }
 
 function Workspace() {
   const store = useAppStore();
+  const { select: selectCraftWorkbench } = useCraftWorkbench();
   const account = store.squadUser ? JSON.stringify([store.serverUrl, store.squadUser.id]) : '';
   const drafts = useMemo(createDrafts, [account]);
   useEffect(() => {
@@ -66,6 +91,48 @@ function Workspace() {
 
   const storeRef = useRef(store);
   storeRef.current = store;
+  const selectCraftRef = useRef(selectCraftWorkbench);
+  selectCraftRef.current = selectCraftWorkbench;
+
+  // Share live market rates and selected league with the craft overlay window without mutating STORAGE_KEY from overlay.
+  useEffect(() => {
+    saveCraftOverlayMarketSnapshot(store.selectedLeague, store.marketRates);
+  }, [store.selectedLeague, store.marketRates]);
+
+  // Handle handoff actions requested from the secondary Craft Overlay window (simulator / guide / AI coach).
+  useEffect(() => {
+    if (!store.isDesktop) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+    void subscribeCraftOverlayMainAction((payload) => {
+      if (!active) return;
+      const currentStore = storeRef.current;
+      const handoff = loadCraftOverlayHandoff();
+      if (handoff) {
+        selectCraftRef.current(handoff.selection);
+      }
+      if (currentStore.isCompactHud) {
+        void currentStore.toggleCompactHud();
+      }
+      if (payload.action === 'open-simulator') {
+        currentStore.setActiveView('reforge');
+        currentStore.setReforgeSubTab('craft');
+      } else if (payload.action === 'open-guide') {
+        if (handoff?.rawText.trim()) setPendingMainGuideHandoff(handoff.rawText);
+        currentStore.setActiveView('reforge');
+        currentStore.setReforgeSubTab('guide');
+      } else if (payload.action === 'ask-ai-coach' && payload.prompt?.trim()) {
+        void currentStore.sendAiMessage(payload.prompt, { openDrawer: true });
+      }
+    }).then((off) => {
+      if (!active) off();
+      else unsub = off;
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [store.isDesktop]);
 
   // Opt-in focus-only shortcuts (default OFF, zero clipboard read, zero game input — GGG ToS 3.30.0).
   useEffect(() => {

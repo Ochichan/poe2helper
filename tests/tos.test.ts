@@ -100,4 +100,27 @@ describe('game folder and update confirmation boundaries', () => {
     const planner = readFileSync(new URL('../src-tauri/src/planner.rs', import.meta.url), 'utf8');
     expect(planner).not.toMatch(/clipboard|mouse_event|SendInput|GetAsyncKeyState|ReadProcessMemory|screenshot/i);
   });
+
+  it('keeps craft overlay and global shortcuts strictly focus/visibility-only with zero clipboard, trade, or input APIs', () => {
+    const overlayCommands = [
+      'craft_overlay_get_state',
+      'craft_overlay_toggle',
+      'craft_overlay_set_open',
+      'craft_overlay_update_config',
+      'craft_overlay_reset_bounds',
+      'craft_overlay_focus_main',
+    ];
+    const root = new URL('../src/', import.meta.url);
+    for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.tsx?$/.test(file) || file.replaceAll('\\', '/') === 'services/nativeBridge.ts') continue;
+      const source = readFileSync(new URL(file.replaceAll('\\', '/'), root), 'utf8');
+      for (const command of overlayCommands) expect(source, file).not.toContain(command);
+    }
+
+    const overlayRs = readFileSync(new URL('../src-tauri/src/overlay.rs', import.meta.url), 'utf8');
+    expect(overlayRs).not.toMatch(
+      /arboard|get_text|read_clipboard|fetch_trade_api|reqwest|SendInput|mouse_event|keybd_event|CGEventPost|CGWindowListCreateImage|BitBlt|ReadProcessMemory|OpenProcess|SetWindowsHookEx|SCStream/i,
+    );
+    expect(overlayRs).toContain('global_shortcuts_enabled: false');
+  });
 });

@@ -1,0 +1,47 @@
+{
+  "checkedAt": "2026-12-25T13:47:39.664Z",
+  "checks": [
+    {
+      "name": "overlay_window_boot_480x820",
+      "pass": true,
+      "overlayAttr": "true",
+      "bodyBg": "rgba(0, 0, 0, 0)",
+      "scrollWidth": 480,
+      "clientWidth": 480
+    },
+    {
+      "name": "overlay_full_craft_guide_parity",
+      "pass": true,
+      "hasBow": true,
+      "hasT1Lock": true,
+      "hasFractured": true,
+      "hasMaxDps": true
+    },
+    {
+      "name": "overlay_opacity_and_clickthrough_toggle",
+      "pass": true,
+      "opacityVal": "0.75",
+      "clickThroughActive": 1,
+      "bannerAfterUnlock": 0
+    },
+    {
+      "name": "overlay_min_width_380px_no_overflow",
+      "pass": true,
+      "scrollWidth": 380,
+      "clientWidth": 380
+    },
+    {
+      "name": "main_window_launch_and_settings_overlay_section",
+      "pass": true,
+      "hasLaunchBtn": true,
+      "hasSettingsSection": true
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "screenshots": [
+    "docs/evidence/craft-overlay/01-overlay-480x820-interactive.png",
+    "docs/evidence/craft-overlay/02-overlay-clickthrough-banner.png",
+    "docs/evidence/craft-overlay/03-settings-overlay-controls.png"
+  ]
+}
