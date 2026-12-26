@@ -29,16 +29,16 @@ pub const DEFAULT_TOGGLE_SHORTCUT: &str = "Alt+Shift+G";
 pub const DEFAULT_CLICK_THROUGH_SHORTCUT: &str = "Alt+Shift+X";
 
 pub const MIN_OVERLAY_WIDTH: f64 = 380.0;
-pub const MAX_OVERLAY_WIDTH: f64 = 960.0;
-pub const DEFAULT_OVERLAY_WIDTH: f64 = 480.0;
+pub const MAX_OVERLAY_WIDTH: f64 = 1280.0;
+pub const DEFAULT_OVERLAY_WIDTH: f64 = 1040.0;
 
 pub const MIN_OVERLAY_HEIGHT: f64 = 460.0;
 pub const MAX_OVERLAY_HEIGHT: f64 = 1200.0;
-pub const DEFAULT_OVERLAY_HEIGHT: f64 = 820.0;
+pub const DEFAULT_OVERLAY_HEIGHT: f64 = 680.0;
 
 pub const MIN_OVERLAY_OPACITY: f64 = 0.35;
 pub const MAX_OVERLAY_OPACITY: f64 = 1.0;
-pub const DEFAULT_OVERLAY_OPACITY: f64 = 0.92;
+pub const DEFAULT_OVERLAY_OPACITY: f64 = 0.94;
 
 const CONFIG_FILE_NAME: &str = "craft-overlay.json";
 const BOUNDS_SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
@@ -160,6 +160,8 @@ pub struct CraftOverlayUpdate {
     pub click_through: Option<bool>,
     pub opacity: Option<f64>,
     pub pinned_all_spaces: Option<bool>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
     pub global_shortcuts_enabled: Option<bool>,
     pub toggle_shortcut: Option<String>,
     pub click_through_shortcut: Option<String>,
@@ -1094,13 +1096,14 @@ pub async fn craft_overlay_update_config(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<CraftOverlayState>();
         let _op_guard = lock_window_ops(&state);
-        let (next_config, shortcuts_changed, unlocked_click_through) = {
+        let (next_config, shortcuts_changed, unlocked_click_through, resized) = {
             let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
             let prev_click_through = guard.config.click_through;
             let had_shortcut_error = guard.shortcut_error.is_some();
             let mut candidate = guard.config.clone();
             let mut sc_changed = false;
             let mut touched_shortcut_field = false;
+            let mut size_changed = false;
 
             if let Some(click_through) = update.click_through {
                 candidate.click_through = click_through;
@@ -1112,6 +1115,18 @@ pub async fn craft_overlay_update_config(
             }
             if let Some(pinned) = update.pinned_all_spaces {
                 candidate.pinned_all_spaces = pinned;
+            }
+            if let Some(width) = update.width {
+                if width.is_finite() {
+                    candidate.width = width.clamp(MIN_OVERLAY_WIDTH, MAX_OVERLAY_WIDTH);
+                    size_changed = true;
+                }
+            }
+            if let Some(height) = update.height {
+                if height.is_finite() {
+                    candidate.height = height.clamp(MIN_OVERLAY_HEIGHT, MAX_OVERLAY_HEIGHT);
+                    size_changed = true;
+                }
             }
             if let Some(enabled) = update.global_shortcuts_enabled {
                 touched_shortcut_field = true;
@@ -1151,7 +1166,7 @@ pub async fn craft_overlay_update_config(
 
             guard.config = candidate.clone();
             let unlocked = prev_click_through && !candidate.click_through;
-            (candidate, sc_changed, unlocked)
+            (candidate, sc_changed, unlocked, size_changed)
         };
 
         if shortcuts_changed {
@@ -1164,6 +1179,12 @@ pub async fn craft_overlay_update_config(
         persist_latest_config(&app);
 
         if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
+            if resized {
+                let _ = win.set_size(Size::Logical(LogicalSize::new(
+                    next_config.width,
+                    next_config.height,
+                )));
+            }
             #[cfg(target_os = "macos")]
             {
                 let visible = win.is_visible().unwrap_or(false);

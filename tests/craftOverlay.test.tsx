@@ -2,6 +2,18 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
+  OVERLAY_SAMPLE_SCENARIOS,
+  alignComparisonItems,
+  evaluateComparisonItem,
+  extractListingMetrics,
+  filterAndSortComparisonListings,
+  formatCompactNumberKo,
+  formatRelativeAgeKo,
+  parseComparisonItem,
+  resolveListingPrimaryDisplay,
+} from '../src/engine/itemComparisonEngine';
+import { parseItemForTradeQuery } from '../src/engine/tradeQueryBuilder';
+import {
   clampOverlayOpacity,
   OVERLAY_SHORTCUT_PRESETS,
   setPendingMainGuideHandoff,
@@ -37,6 +49,7 @@ function makeStubStore(): AppStore {
       isLive: true,
       items: [
         { id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 112, change24h: 0, volumeLevel: '높음', trend: [112], category: 'currency' },
+        { id: 'chaos', nameKo: '카오스 오브', nameEn: 'Chaos Orb', priceEx: 14.5, change24h: 0, volumeLevel: '높음', trend: [14.5], category: 'currency' },
       ],
     },
     craftExchange: null,
@@ -59,7 +72,7 @@ function makeStubStore(): AppStore {
   } as unknown as AppStore;
 }
 
-describe('Phase 2 Craft Overlay — shortcuts, sync, and translucent UI', () => {
+describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and reworked translucent UI', () => {
   it('validates safe 2-modifier global shortcuts and rejects gameplay/OS conflicts', () => {
     expect(validateOverlayShortcutInput('Alt+Shift+G', 'windows')).toEqual({
       ok: true,
@@ -102,7 +115,101 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, and translucent UI', () => 
     expect(takePendingMainGuideHandoff()).toBeNull();
   });
 
-  it('renders CraftOverlayView cleanly on Windows interactive mode and macOS click-through mode', () => {
+  it('parses and horizontally aligns Korean items with P/S tier badges, desecrated/rune tags, and evaluation', () => {
+    const scenario = OVERLAY_SAMPLE_SCENARIOS[0];
+    const draft = parseItemForTradeQuery(scenario.itemRawText);
+    const mine = parseComparisonItem(scenario.itemRawText, { db: DB, draft });
+    const listing = parseComparisonItem(scenario.sampleListings[1].pobRawText, { db: DB });
+
+    expect(mine).not.toBeNull();
+    expect(listing).not.toBeNull();
+    expect(mine!.name).toBe('역병 가죽');
+    expect(mine!.baseType).toBe('해적 외투');
+    expect(mine!.properties.evasion).toBe(2347);
+    expect(mine!.properties.quality).toBe(20);
+    expect(mine!.properties.sockets).toBe(2);
+    expect(mine!.properties.reqLevel).toBe(80);
+    expect(mine!.properties.ilvl).toBe(81);
+    expect(mine!.implicits).toContain('이동 속도 5% 증가');
+
+    const aligned = alignComparisonItems(mine!, listing!, draft);
+    const chaosRow = aligned.mods.find(
+      (r) => r.left?.text.includes('카오스 저항') && r.right?.text.includes('카오스 저항'),
+    );
+    expect(chaosRow).toBeDefined();
+    expect(chaosRow!.left!.tierBadge).toBe('S1');
+    expect(chaosRow!.right!.tierBadge).toBe('S1');
+
+    const regenRow = aligned.mods.find((r) => r.left?.text.includes('생명력 13.8 재생'));
+    expect(regenRow).toBeDefined();
+    expect(regenRow!.left!.tierBadge).toBe('S5');
+    expect(regenRow!.right).toBeNull();
+
+    const evalSummary = evaluateComparisonItem(mine!);
+    expect(evalSummary.score).toBeGreaterThanOrEqual(50);
+    expect(evalSummary.t1Count).toBeGreaterThanOrEqual(2);
+    expect(evalSummary.keyMods.length).toBeGreaterThan(0);
+
+    const metrics = extractListingMetrics(scenario.sampleListings[1], makeStubStore().marketRates);
+    expect(metrics.ilvl).toBe(81);
+    expect(metrics.quality).toBe(20);
+    expect(metrics.primaryStatLabel).toBe('EV');
+    expect(metrics.primaryStatValue).toBe(2560);
+    expect(metrics.tags.some((t) => t.key === 'desecrated')).toBe(true);
+    expect(formatCompactNumberKo(19000)).toBe('1.9만');
+    expect(formatRelativeAgeKo(540)).toBe('9시간 전');
+
+    const filteredUncorrupted = filterAndSortComparisonListings(scenario.sampleListings, {
+      ageFilter: 'all',
+      specialFilter: 'uncorrupted',
+      securableOnly: true,
+      sortAsc: true,
+    });
+    expect(filteredUncorrupted.every((l) => !l.corrupted)).toBe(true);
+    expect(filteredUncorrupted.length).toBe(4);
+
+    // Unpriced listings always remain last even on descending price sort
+    const withUnpriced = [
+      ...scenario.sampleListings.slice(0, 2),
+      { ...scenario.sampleListings[0], id: 'unpriced-1', priceEx: null, priceDiv: null, priceAmount: 0 },
+    ];
+    const sortedDesc = filterAndSortComparisonListings(withUnpriced, {
+      ageFilter: 'all',
+      specialFilter: 'all',
+      securableOnly: true,
+      sortAsc: false,
+    });
+    expect(sortedDesc.at(-1)?.id).toBe('unpriced-1');
+
+    // Currency amount and orb denomination stay paired across all conversion modes
+    const divListing = { priceAmount: 2, priceCurrency: 'divine' };
+    const divMetrics = { convertedDiv: 2, convertedEx: 224 };
+    expect(resolveListingPrimaryDisplay(divListing, divMetrics, 'exalted')).toEqual({
+      amountText: '224',
+      orb: 'exalted',
+      currencySlug: 'exalted',
+    });
+    expect(resolveListingPrimaryDisplay(divListing, divMetrics, 'divine')).toEqual({
+      amountText: '2',
+      orb: 'divine',
+      currencySlug: 'divine',
+    });
+    const chaosListing = { priceAmount: 3, priceCurrency: 'chaos' };
+    const chaosMetrics = { convertedDiv: 0.39, convertedEx: 43.5 };
+    expect(resolveListingPrimaryDisplay(chaosListing, chaosMetrics, 'original')).toEqual({
+      amountText: '3',
+      orb: 'chaos',
+      currencySlug: 'chaos',
+    });
+    expect(resolveListingPrimaryDisplay(chaosListing, chaosMetrics, 'divine')).toEqual({
+      amountText: '44',
+      orb: 'exalted',
+      currencySlug: 'exalted',
+    });
+  });
+
+  it('renders reworked CraftOverlayView cleanly on Windows interactive mode, Craft tab, and macOS click-through mode', () => {
+    const scenario = OVERLAY_SAMPLE_SCENARIOS[0];
     const winStatus: CraftOverlayStatus = {
       ...DEFAULT_CRAFT_OVERLAY_STATUS,
       open: true,
@@ -115,13 +222,33 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, and translucent UI', () => 
       clickThroughShortcut: 'Ctrl+Alt+X',
       platform: 'windows',
     };
-    const winHtml = renderToStaticMarkup(<CraftOverlayView initialDb={DB} initialStatus={winStatus} />);
-    expect(winHtml).toContain('제작 가이드 오버레이');
+    const winHtml = renderToStaticMarkup(
+      <CraftOverlayView
+        initialDb={DB}
+        initialStatus={winStatus}
+        initialRawText={scenario.itemRawText}
+      />,
+    );
+    expect(winHtml).toContain('아이템 평가 · 제작 가이드 오버레이');
+    expect(winHtml).toContain('시즌 <strong>Conquerors of Wraeclast</strong>');
     expect(winHtml).toContain('Windows 전체 창 모드(Borderless) 권장');
     expect(winHtml).toContain('90%');
     expect(winHtml).toContain('표시 Ctrl+Alt+G · 통과 Ctrl+Alt+X');
-    expect(winHtml).toContain('craft-guide-root is-compact');
+    expect(winHtml).toContain('역병 가죽');
+    expect(winHtml).toContain('티어 분석');
+    expect(winHtml).toContain('실시간 시세 검색');
     expect(winHtml).not.toContain('클릭 통과 활성');
+
+    const craftTabHtml = renderToStaticMarkup(
+      <CraftOverlayView
+        initialDb={DB}
+        initialStatus={winStatus}
+        initialTab="craft"
+        initialRawText={scenario.itemRawText}
+      />,
+    );
+    expect(craftTabHtml).toContain('craft-guide-root is-compact');
+    expect(craftTabHtml).toContain('친절한 원스톱 제작 가이드');
 
     const macClickThrough: CraftOverlayStatus = {
       ...winStatus,

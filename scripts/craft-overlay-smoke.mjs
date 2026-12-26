@@ -1,6 +1,6 @@
 /**
- * Real headless Chromium verification for Phase 2 Craft Guide Overlay (`?window=craft-overlay`)
- * and Settings Modal overlay controls against the built production `dist/` bundle.
+ * Real headless Chromium verification for the reworked Price Comparison & Craft Guide Overlay
+ * (`?window=craft-overlay`) and embedded TradeAppraisalWorkbench against the production `dist/` bundle.
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -60,7 +60,8 @@ async function main() {
   const checks = [];
 
   try {
-    const context = await browser.newContext({ viewport: { width: 480, height: 820 } });
+    // 1. Open dedicated transparent overlay window (`?window=craft-overlay`) at 1080x700 wide compare viewport
+    const context = await browser.newContext({ viewport: { width: 1080, height: 700 } });
     const page = await context.newPage();
     await page.addInitScript(() => {
       localStorage.setItem('wl.onboarded.v1', '1');
@@ -78,10 +79,8 @@ async function main() {
     });
     page.on('pageerror', (err) => pageErrors.push(String(err)));
 
-    // 1. Open dedicated transparent overlay window (`?window=craft-overlay`) at 480x820
     await page.goto(`${baseUrl}/?window=craft-overlay`, { waitUntil: 'networkidle' });
     await page.waitForSelector('.craft-overlay-shell');
-    await page.waitForSelector('.craft-guide-root.is-compact');
 
     const rootMeta = await page.evaluate(() => ({
       overlayAttr: document.documentElement.dataset.craftOverlay,
@@ -90,7 +89,7 @@ async function main() {
       clientWidth: document.documentElement.clientWidth,
     }));
     checks.push({
-      name: 'overlay_window_boot_480x820',
+      name: 'overlay_window_boot_1080x700',
       pass:
         rootMeta.overlayAttr === 'true' &&
         rootMeta.scrollWidth <= rootMeta.clientWidth &&
@@ -98,8 +97,44 @@ async function main() {
       ...rootMeta,
     });
 
-    // 2. Load Bow sample inside overlay & verify full Phase 1 craft diagnosis + ceiling
+    // 2. Load Korean Evasion Coat 1:1 Comparison Scenario & verify dual-column comparison, P/S badges, eye preview switch
+    await page.getByLabel('제작 가이드 체험 샘플').selectOption('sample-evasion-coat-ko');
+    await page.waitForSelector('.iao-compare-head:not(.is-single)');
+    await page.getByText('증오의 장막').first().waitFor();
+
+    const compareText = await page.locator('.craft-overlay-body').innerText();
+    const hasSideBySide =
+      compareText.includes('내 아이템') &&
+      compareText.includes('검색된 매물') &&
+      compareText.includes('역병 가죽') &&
+      compareText.includes('증오의 장막') &&
+      compareText.includes('S1') &&
+      compareText.includes('추정 가격') &&
+      compareText.includes('표로 보기');
+    await page.screenshot({ path: path.join(OUT_DIR, '01-overlay-1080x700-compare.png'), animations: 'disabled' });
+
+    // Click another listing eye button (밤의 장막) and verify right column swaps immediately
+    await page.getByRole('button', { name: /밤의 장막 매물 비교 보기/ }).click();
+    await page.getByText('밤의 장막').first().waitFor();
+    const swappedTitle = await page.locator('.iao-item-title-cell').nth(1).innerText();
+
+    // Toggle "옵션 펼치기" view mode
+    await page.getByRole('button', { name: '옵션 펼치기' }).click();
+    await page.waitForSelector('.iao-expanded-list');
+    await page.screenshot({ path: path.join(OUT_DIR, '02-overlay-expanded-mods.png'), animations: 'disabled' });
+    await page.getByRole('button', { name: '표로 보기' }).click();
+
+    checks.push({
+      name: 'overlay_side_by_side_price_comparison',
+      pass: hasSideBySide && swappedTitle.includes('밤의 장막'),
+      hasSideBySide,
+      swappedTitle,
+    });
+
+    // 3. Switch to Bow sample & Craft Guide tab inside the overlay and verify full Phase 1 craft diagnosis + ceiling
     await page.getByLabel('제작 가이드 체험 샘플').selectOption('sample-bow-ilvl78');
+    await page.getByRole('tab', { name: '제작 가이드' }).click();
+    await page.waitForSelector('.craft-guide-root.is-compact');
     await page.getByText('분열 고정').first().waitFor();
     const diagText = await page.getByLabel('현재 상태 진단 및 아이템 레벨 커트라인').innerText();
     const ilvl82Btn = page.getByRole('button', { name: /iLv 82로 천장 미리보기/ }).first();
@@ -110,17 +145,21 @@ async function main() {
     const bowText = await page.locator('.craft-overlay-body').innerText();
     const hasBow = /Dualstring Bow|복합 활|이중시위 활|이중 시위 활/.test(bowText);
     const hasT1Lock = /잠겨 있는 T1 옵션/.test(diagText);
+    await page.screenshot({ path: path.join(OUT_DIR, '03-overlay-craft-guide-tab.png'), animations: 'disabled' });
     checks.push({
-      name: 'overlay_full_craft_guide_parity',
+      name: 'overlay_craft_guide_tab_parity',
       pass: hasBow && hasT1Lock && bowText.includes('분열 고정') && bowText.includes('최대 총 DPS'),
       hasBow,
       hasT1Lock,
       hasFractured: bowText.includes('분열 고정'),
       hasMaxDps: bowText.includes('최대 총 DPS'),
     });
-    await page.screenshot({ path: path.join(OUT_DIR, '01-overlay-480x820-interactive.png'), animations: 'disabled' });
 
-    // 3. Test opacity slider live update and click-through banner toggle
+    // 4. Compact 480x820 mode + opacity slider + click-through banner + 380x720 min-width check
+    await page.getByRole('tab', { name: '시세' }).click();
+    await page.getByLabel('제작 가이드 체험 샘플').selectOption('sample-evasion-coat-ko');
+    await page.setViewportSize({ width: 480, height: 820 });
+    await page.waitForTimeout(150);
     await page.getByLabel('오버레이 불투명도').fill('75');
     await page.getByLabel('오버레이 불투명도').dispatchEvent('change');
     const opacityVal = await page.evaluate(() =>
@@ -129,7 +168,7 @@ async function main() {
     await page.getByRole('button', { name: /클릭 통과 켜기/ }).click();
     await page.waitForSelector('.craft-overlay-clickthrough-banner');
     const clickThroughActive = await page.locator('.craft-overlay-shell.is-click-through').count();
-    await page.screenshot({ path: path.join(OUT_DIR, '02-overlay-clickthrough-banner.png') });
+    await page.screenshot({ path: path.join(OUT_DIR, '04-overlay-compact-clickthrough.png'), animations: 'disabled' });
     await page.getByRole('button', { name: '미리보기 해제' }).click();
     const bannerAfterUnlock = await page.locator('.craft-overlay-clickthrough-banner').count();
     checks.push({
@@ -140,7 +179,6 @@ async function main() {
       bannerAfterUnlock,
     });
 
-    // 4. Shrink to minimum overlay width (380x720) and confirm zero horizontal overflow
     await page.setViewportSize({ width: 380, height: 720 });
     await page.waitForTimeout(150);
     const minWidthCheck = await page.evaluate(() => ({
@@ -153,7 +191,7 @@ async function main() {
       ...minWidthCheck,
     });
 
-    // 5. Verify main window Settings modal shows the new Craft Overlay section cleanly
+    // 5. Verify main window TradeAppraisalWorkbench & Settings modal
     const mainPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     await mainPage.addInitScript(() => {
       localStorage.setItem('wl.onboarded.v1', '1');
@@ -171,20 +209,18 @@ async function main() {
     });
     mainPage.on('pageerror', (err) => pageErrors.push(String(err)));
 
-    await mainPage.goto(`${baseUrl}/?view=reforge&tab=guide`, { waitUntil: 'networkidle' });
-    await mainPage.waitForSelector('.craft-guide-root');
+    await mainPage.goto(`${baseUrl}/?view=reforge&tab=appraise`, { waitUntil: 'networkidle' });
+    await mainPage.waitForSelector('.iao-root.is-embedded');
+    await mainPage.getByLabel('제작 가이드 체험 샘플').selectOption('sample-evasion-coat-ko');
+    await mainPage.waitForSelector('.iao-compare-head:not(.is-single)');
     const hasLaunchBtn = (await mainPage.getByRole('button', { name: /오버레이로 띄우기/ }).count()) > 0;
+    await mainPage.screenshot({ path: path.join(OUT_DIR, '05-main-appraisal-workbench.png'), animations: 'disabled' });
+
     await mainPage.getByRole('button', { name: '설정 및 게임 연동' }).click();
     await mainPage.waitForSelector('.settings-modal');
     const settingsText = await mainPage.locator('.settings-modal').innerText();
-    await mainPage.locator('.settings-modal').scrollIntoViewIfNeeded();
-    await mainPage.evaluate(() => {
-      const modal = document.querySelector('.settings-modal');
-      if (modal) modal.scrollTop = modal.scrollHeight;
-    });
-    await mainPage.screenshot({ path: path.join(OUT_DIR, '03-settings-overlay-controls.png') });
     checks.push({
-      name: 'main_window_launch_and_settings_overlay_section',
+      name: 'main_window_appraisal_and_settings_overlay_section',
       pass: hasLaunchBtn && settingsText.includes('제작 가이드 투명 오버레이 (Windows · macOS)'),
       hasLaunchBtn,
       hasSettingsSection: settingsText.includes('제작 가이드 투명 오버레이 (Windows · macOS)'),
@@ -196,9 +232,11 @@ async function main() {
       consoleErrors,
       pageErrors,
       screenshots: [
-        'docs/evidence/craft-overlay/01-overlay-480x820-interactive.png',
-        'docs/evidence/craft-overlay/02-overlay-clickthrough-banner.png',
-        'docs/evidence/craft-overlay/03-settings-overlay-controls.png',
+        'docs/evidence/craft-overlay/01-overlay-1080x700-compare.png',
+        'docs/evidence/craft-overlay/02-overlay-expanded-mods.png',
+        'docs/evidence/craft-overlay/03-overlay-craft-guide-tab.png',
+        'docs/evidence/craft-overlay/04-overlay-compact-clickthrough.png',
+        'docs/evidence/craft-overlay/05-main-appraisal-workbench.png',
       ],
     };
     fs.writeFileSync(path.join(OUT_DIR, 'results.json'), JSON.stringify(summary, null, 2));

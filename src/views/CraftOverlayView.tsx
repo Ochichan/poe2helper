@@ -1,14 +1,23 @@
 import {
-  GripHorizontal,
+  Columns2,
+  Columns3,
   Lock,
   Maximize2,
   MousePointerClick,
   Pin,
   PinOff,
+  RectangleVertical,
   RotateCcw,
+  Search,
+  Settings,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  ItemAppraisalOverlay,
+  type OverlayLayoutMode,
+  type OverlayRightTab,
+} from '../components/ItemAppraisalOverlay';
 import { createInitialPob2State } from '../data/pob2Defaults';
 import {
   clampOverlayOpacity,
@@ -40,12 +49,13 @@ import {
 import type { AppStore } from '../store/useAppStore';
 import type { CraftDb } from '../types/craftDb';
 import type { CraftSelection } from '../types/craftSelection';
-import { CraftGuidePanel } from './CraftGuidePanel';
 import './craftOverlay.css';
 
 export interface CraftOverlayViewProps {
   initialDb?: CraftDb;
   initialStatus?: CraftOverlayStatus;
+  initialTab?: OverlayRightTab;
+  initialRawText?: string;
 }
 
 const DEFAULT_SELECTION: CraftSelection = {
@@ -61,7 +71,28 @@ const PLATFORM_LABEL_KO: Record<CraftOverlayStatus['platform'], string> = {
   web: '웹 미리보기',
 };
 
-export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewProps = {}) {
+const LAYOUT_DIMENSIONS: Record<OverlayLayoutMode, { width: number; height: number }> = {
+  compact: { width: 480, height: 820 },
+  split: { width: 880, height: 680 },
+  compare: { width: 1080, height: 700 },
+};
+
+function inferInitialLayoutMode(statusWidth?: number): OverlayLayoutMode {
+  if (typeof window !== 'undefined' && window.innerWidth > 0) {
+    if (window.innerWidth < 640) return 'compact';
+    if (window.innerWidth < 940) return 'split';
+    return 'compare';
+  }
+  if (statusWidth && statusWidth < 640) return 'compact';
+  return 'compare';
+}
+
+export function CraftOverlayView({
+  initialDb,
+  initialStatus,
+  initialTab,
+  initialRawText,
+}: CraftOverlayViewProps = {}) {
   const isDesktop = isTauriRuntime();
   const [status, setStatus] = useState<CraftOverlayStatus>(() => {
     if (initialStatus) return initialStatus;
@@ -74,17 +105,48 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
   const [dbError, setDbError] = useState<string>('');
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
   const [notice, setNotice] = useState<{ tone: 'jade' | 'gold' | 'crimson'; text: string } | null>(null);
+  const [settingsPopOpen, setSettingsPopOpen] = useState(false);
 
   const initialHandoff = useMemo(() => loadCraftOverlayHandoff(), []);
   const [selection, setSelection] = useState<CraftSelection>(
     () => initialHandoff?.selection ?? DEFAULT_SELECTION,
   );
-  const [handoffSignal, setHandoffSignal] = useState<{ rawText: string; version: number } | null>(() =>
-    initialHandoff?.rawText ? { rawText: initialHandoff.rawText, version: 1 } : null,
+  const [rawText, setRawText] = useState<string>(() => initialRawText ?? initialHandoff?.rawText ?? '');
+  const [activeTab, setActiveTab] = useState<OverlayRightTab>(() => {
+    if (initialTab) return initialTab;
+    if (typeof window !== 'undefined') {
+      const qTab = new URLSearchParams(window.location.search).get('tab');
+      if (qTab === 'craft' || qTab === 'build' || qTab === 'market') return qTab;
+    }
+    return 'market';
+  });
+  const [layoutMode, setLayoutMode] = useState<OverlayLayoutMode>(() =>
+    inferInitialLayoutMode(initialStatus?.width),
   );
-  const handoffVersionRef = useRef(1);
-  const latestRawTextRef = useRef<string>(initialHandoff?.rawText ?? '');
+  const preferredLayoutRef = useRef<OverlayLayoutMode>(
+    inferInitialLayoutMode(initialStatus?.width) === 'compact' ? 'compare' : inferInitialLayoutMode(initialStatus?.width),
+  );
+  const latestSelectionRef = useRef<CraftSelection>(initialHandoff?.selection ?? DEFAULT_SELECTION);
+  const latestRawTextRef = useRef<string>(initialRawText ?? initialHandoff?.rawText ?? '');
   const lastHandoffTsRef = useRef<number>(initialHandoff?.updatedAt ?? 0);
+
+  // Sync layout cleanly when window is resized narrow or widened back by the user
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      if (window.innerWidth < 640) {
+        setLayoutMode((prev) => (prev === 'compact' ? prev : 'compact'));
+      } else if (window.innerWidth < 940) {
+        const target = preferredLayoutRef.current === 'compact' ? 'compact' : 'split';
+        setLayoutMode((prev) => (prev === target ? prev : target));
+      } else {
+        const target = preferredLayoutRef.current;
+        setLayoutMode((prev) => (prev === target ? prev : target));
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Enable transparent root styling and mirror font/density preferences onto <html>.
   useEffect(() => {
@@ -148,7 +210,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
         if (active) setPob2Bundle(bundle);
       })
       .catch(() => {
-        // Non-fatal: spec ceiling & Trade2 value ladder work without PoB2 bundle.
+        // Non-fatal: spec ceiling & Trade2 comparison work without PoB2 bundle.
       });
     return () => {
       active = false;
@@ -164,10 +226,10 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
       const handoff = loadCraftOverlayHandoff();
       if (handoff && handoff.updatedAt > lastHandoffTsRef.current) {
         lastHandoffTsRef.current = handoff.updatedAt;
-        setSelection(handoff.selection);
+        latestSelectionRef.current = handoff.selection;
         latestRawTextRef.current = handoff.rawText;
-        handoffVersionRef.current += 1;
-        setHandoffSignal({ rawText: handoff.rawText, version: handoffVersionRef.current });
+        setSelection(handoff.selection);
+        setRawText(handoff.rawText);
       }
     };
     window.addEventListener('storage', onStorage);
@@ -199,26 +261,38 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
     [isDesktop],
   );
 
+  const handleSelectLayout = useCallback(
+    (nextMode: OverlayLayoutMode) => {
+      preferredLayoutRef.current = nextMode;
+      setLayoutMode(nextMode);
+      const dims = LAYOUT_DIMENSIONS[nextMode];
+      if (isDesktop) {
+        void applyUpdate({ width: dims.width, height: dims.height });
+      }
+    },
+    [applyUpdate, isDesktop],
+  );
+
   const handleSelectionChange = useCallback((next: CraftSelection) => {
+    latestSelectionRef.current = next;
     setSelection(next);
-    const now = Date.now();
-    lastHandoffTsRef.current = now;
+    lastHandoffTsRef.current = Date.now();
     saveCraftOverlayHandoff({ selection: next, rawText: latestRawTextRef.current });
   }, []);
 
-  const handleRawTextChange = useCallback(
-    (nextRaw: string) => {
-      latestRawTextRef.current = nextRaw;
-      const now = Date.now();
-      lastHandoffTsRef.current = now;
-      saveCraftOverlayHandoff({ selection, rawText: nextRaw });
-    },
-    [selection],
-  );
+  const handleRawTextChange = useCallback((nextRaw: string) => {
+    latestRawTextRef.current = nextRaw;
+    setRawText(nextRaw);
+    lastHandoffTsRef.current = Date.now();
+    saveCraftOverlayHandoff({ selection: latestSelectionRef.current, rawText: nextRaw });
+  }, []);
 
   const handleFocusMain = useCallback(
     async (action: 'open-guide' | 'open-simulator' | 'ask-ai-coach', prompt?: string) => {
-      saveCraftOverlayHandoff({ selection, rawText: latestRawTextRef.current });
+      saveCraftOverlayHandoff({
+        selection: latestSelectionRef.current,
+        rawText: latestRawTextRef.current,
+      });
       if (isDesktop) {
         try {
           await focusMainFromOverlay(action, prompt);
@@ -240,7 +314,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
               : '데스크톱 앱에서는 메인 창 제작 가이드로 전환됩니다.',
       });
     },
-    [isDesktop, selection],
+    [isDesktop],
   );
 
   const handleHide = useCallback(async () => {
@@ -266,6 +340,8 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
       try {
         const next = await resetCraftOverlayBounds();
         setStatus(next);
+        preferredLayoutRef.current = 'compare';
+        setLayoutMode('compare');
       } catch (err) {
         setNotice({
           tone: 'crimson',
@@ -273,11 +349,13 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
         });
       }
     } else {
-      setNotice({ tone: 'jade', text: '오버레이 기본 크기(480×820)로 초기화되었습니다.' });
+      preferredLayoutRef.current = 'compare';
+      setLayoutMode('compare');
+      setNotice({ tone: 'jade', text: '오버레이 기본 크기(1040×680)로 초기화되었습니다.' });
     }
   }, [isDesktop]);
 
-  // Read-only AppStore projection for CraftGuidePanel inside the overlay window.
+  // Read-only AppStore projection for ItemAppraisalOverlay & CraftGuidePanel inside the overlay window.
   const overlayStore = useMemo<AppStore>(
     () =>
       ({
@@ -320,6 +398,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
       className={`craft-overlay-shell ${status.clickThrough ? 'is-click-through' : ''}`}
       style={shellStyle}
       data-overlay-platform={status.platform}
+      data-overlay-layout={layoutMode}
       data-click-through={String(status.clickThrough)}
     >
       <header className="craft-overlay-header">
@@ -328,16 +407,51 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
           data-tauri-drag-region
           title="여기를 끌어 오버레이 창 위치를 옮기세요"
         >
-          <GripHorizontal size={14} style={{ color: 'var(--gold)', flexShrink: 0 }} aria-hidden="true" />
+          <Search size={14} style={{ color: '#8ea2f5', flexShrink: 0 }} aria-hidden="true" />
           <span className="craft-overlay-title" data-tauri-drag-region>
-            제작 가이드 오버레이
+            아이템 평가 · 제작 가이드 오버레이
           </span>
-          <span className="tag tag-quiet" style={{ fontSize: 10, padding: '1px 5px' }}>
-            {PLATFORM_LABEL_KO[status.platform]}
+          <span className="craft-overlay-league-pill" data-tauri-drag-region>
+            시즌 <strong>{ctx.selectedLeague}</strong>
           </span>
+          <span className="craft-overlay-platform-chip">{PLATFORM_LABEL_KO[status.platform]}</span>
         </div>
 
         <div className="craft-overlay-controls">
+          {/* 3 Layout Switcher Icons (Compact / Split / Side-by-Side Compare) */}
+          <button
+            type="button"
+            className={`craft-overlay-icon-btn ${layoutMode === 'compact' ? 'active' : ''}`}
+            aria-label="컴팩트 1단 레이아웃"
+            aria-pressed={layoutMode === 'compact'}
+            title="컴팩트 1단 보기 (480×820)"
+            onClick={() => handleSelectLayout('compact')}
+          >
+            <RectangleVertical size={13} />
+          </button>
+          <button
+            type="button"
+            className={`craft-overlay-icon-btn ${layoutMode === 'split' ? 'active' : ''}`}
+            aria-label="2단 분할 레이아웃"
+            aria-pressed={layoutMode === 'split'}
+            title="2단 분할 보기 (880×680)"
+            onClick={() => handleSelectLayout('split')}
+          >
+            <Columns2 size={13} />
+          </button>
+          <button
+            type="button"
+            className={`craft-overlay-icon-btn ${layoutMode === 'compare' ? 'active' : ''}`}
+            aria-label="1:1 매물 비교 레이아웃"
+            aria-pressed={layoutMode === 'compare'}
+            title="1:1 매물 비교 보기 (1080×700)"
+            onClick={() => handleSelectLayout('compare')}
+          >
+            <Columns3 size={13} />
+          </button>
+
+          <span className="craft-overlay-divider" aria-hidden="true" />
+
           <label className="craft-overlay-opacity" title="오버레이 배경 불투명도">
             <span className="num">{opacityPct}%</span>
             <input
@@ -366,40 +480,56 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
             {status.clickThrough ? <Lock size={13} /> : <MousePointerClick size={13} />}
           </button>
 
-          <button
-            type="button"
-            className={`craft-overlay-icon-btn ${status.pinnedAllSpaces ? 'active' : ''}`}
-            aria-pressed={status.pinnedAllSpaces}
-            aria-label={status.pinnedAllSpaces ? '모든 스페이스 고정 끄기' : '모든 스페이스/전체 화면 위 고정'}
-            title={
-              status.platform === 'macos'
-                ? 'macOS 모든 스페이스 및 전체 화면 위 표시'
-                : '항상 게임 창 위에 표시 (전체 창 모드 권장)'
-            }
-            onClick={() => void applyUpdate({ pinnedAllSpaces: !status.pinnedAllSpaces })}
-          >
-            {status.pinnedAllSpaces ? <Pin size={13} /> : <PinOff size={13} />}
-          </button>
-
-          <button
-            type="button"
-            className="craft-overlay-icon-btn"
-            aria-label="오버레이 위치·크기 초기화"
-            title="오버레이 기본 위치 및 크기(480×820)로 복원"
-            onClick={() => void handleResetBounds()}
-          >
-            <RotateCcw size={13} />
-          </button>
-
-          <button
-            type="button"
-            className="craft-overlay-icon-btn"
-            aria-label="메인 창 제작 가이드로 열기"
-            title="전체 창(메인 앱)에서 이어서 보기"
-            onClick={() => void handleFocusMain('open-guide')}
-          >
-            <Maximize2 size={13} />
-          </button>
+          <div className="craft-overlay-popover-wrap">
+            <button
+              type="button"
+              className={`craft-overlay-icon-btn ${settingsPopOpen ? 'active' : ''}`}
+              aria-label="오버레이 창 설정"
+              aria-expanded={settingsPopOpen}
+              title="고정 · 위치 초기화 · 메인 창 전환"
+              onClick={() => setSettingsPopOpen((o) => !o)}
+            >
+              <Settings size={13} />
+            </button>
+            {settingsPopOpen && (
+              <div className="craft-overlay-settings-pop" role="dialog" aria-label="오버레이 빠른 설정">
+                <button
+                  type="button"
+                  className="iao-mini-btn"
+                  style={{ justifyContent: 'flex-start' }}
+                  aria-pressed={status.pinnedAllSpaces}
+                  onClick={() => void applyUpdate({ pinnedAllSpaces: !status.pinnedAllSpaces })}
+                >
+                  {status.pinnedAllSpaces ? <Pin size={12} /> : <PinOff size={12} />}
+                  {status.pinnedAllSpaces ? '모든 스페이스 위 고정 켜짐' : '모든 스페이스 위 고정 꺼짐'}
+                </button>
+                <button
+                  type="button"
+                  className="iao-mini-btn"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setSettingsPopOpen(false);
+                    void handleResetBounds();
+                  }}
+                >
+                  <RotateCcw size={12} />
+                  오버레이 위치·크기 초기화
+                </button>
+                <button
+                  type="button"
+                  className="iao-mini-btn"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setSettingsPopOpen(false);
+                    void handleFocusMain('open-guide');
+                  }}
+                >
+                  <Maximize2 size={12} />
+                  메인 창에서 이어서 보기
+                </button>
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -426,7 +556,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
           {!isDesktop && (
             <button
               type="button"
-              className="btn btn-sm"
+              className="iao-mini-btn"
               onClick={() => void applyUpdate({ clickThrough: false })}
             >
               미리보기 해제
@@ -449,7 +579,7 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
           <span>{notice.text}</span>
           <button
             type="button"
-            className="btn btn-sm btn-ghost"
+            className="craft-overlay-icon-btn"
             aria-label="안내 닫기"
             onClick={() => setNotice(null)}
           >
@@ -459,27 +589,33 @@ export function CraftOverlayView({ initialDb, initialStatus }: CraftOverlayViewP
       )}
 
       <main className="craft-overlay-body">
-        {db ? (
-          <CraftGuidePanel
-            store={overlayStore}
-            db={db}
-            selection={selection}
-            onChange={handleSelectionChange}
-            onOpenSimulator={() => void handleFocusMain('open-simulator')}
-            initialRawText={handoffSignal?.rawText ?? ''}
-            initialRawTextVersion={handoffSignal?.version}
-            onConsumeInitialRawText={() => setHandoffSignal(null)}
-            onRawTextChange={handleRawTextChange}
-            compact
-          />
-        ) : dbError ? (
-          <div className="panel panel-body" role="alert">
+        {dbError ? (
+          <div className="panel panel-body" role="alert" style={{ margin: 12 }}>
             제작 DB를 불러오지 못했습니다: {dbError}
           </div>
         ) : (
-          <div className="panel panel-body" role="status">
-            제작 가이드 오버레이를 준비하는 중입니다…
-          </div>
+          <ItemAppraisalOverlay
+            store={overlayStore}
+            mode="overlay"
+            rawText={rawText}
+            onRawTextChange={handleRawTextChange}
+            db={db}
+            craftSelection={selection}
+            onCraftSelectionChange={handleSelectionChange}
+            layoutMode={layoutMode}
+            activeTab={activeTab}
+            onActiveTabChange={setActiveTab}
+            onOpenSimulator={() => void handleFocusMain('open-simulator')}
+            onBookmarkItem={({ name, rawText: savedRaw }) => {
+              latestRawTextRef.current = savedRaw;
+              lastHandoffTsRef.current = Date.now();
+              saveCraftOverlayHandoff({ selection: latestSelectionRef.current, rawText: savedRaw });
+              setNotice({
+                tone: 'jade',
+                text: `"${name}"을(를) 저장했습니다 · 메인 창에서 이어서 확인할 수 있습니다.`,
+              });
+            }}
+          />
         )}
       </main>
 

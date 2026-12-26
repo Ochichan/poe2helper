@@ -1,16 +1,22 @@
 {
-  "checkedAt": "2026-12-25T13:47:39.664Z",
+  "checkedAt": "2026-12-26T07:02:23.563Z",
   "checks": [
     {
-      "name": "overlay_window_boot_480x820",
+      "name": "overlay_window_boot_1080x700",
       "pass": true,
       "overlayAttr": "true",
       "bodyBg": "rgba(0, 0, 0, 0)",
-      "scrollWidth": 480,
-      "clientWidth": 480
+      "scrollWidth": 1080,
+      "clientWidth": 1080
     },
     {
-      "name": "overlay_full_craft_guide_parity",
+      "name": "overlay_side_by_side_price_comparison",
+      "pass": true,
+      "hasSideBySide": true,
+      "swappedTitle": "밤의 장막\n해적 외투"
+    },
+    {
+      "name": "overlay_craft_guide_tab_parity",
       "pass": true,
       "hasBow": true,
       "hasT1Lock": true,
@@ -31,7 +37,7 @@
       "clientWidth": 380
     },
     {
-      "name": "main_window_launch_and_settings_overlay_section",
+      "name": "main_window_appraisal_and_settings_overlay_section",
       "pass": true,
       "hasLaunchBtn": true,
       "hasSettingsSection": true
@@ -40,8 +46,10 @@
   "consoleErrors": [],
   "pageErrors": [],
   "screenshots": [
-    "docs/evidence/craft-overlay/01-overlay-480x820-interactive.png",
-    "docs/evidence/craft-overlay/02-overlay-clickthrough-banner.png",
-    "docs/evidence/craft-overlay/03-settings-overlay-controls.png"
+    "docs/evidence/craft-overlay/01-overlay-1080x700-compare.png",
+    "docs/evidence/craft-overlay/02-overlay-expanded-mods.png",
+    "docs/evidence/craft-overlay/03-overlay-craft-guide-tab.png",
+    "docs/evidence/craft-overlay/04-overlay-compact-clickthrough.png",
+    "docs/evidence/craft-overlay/05-main-appraisal-workbench.png"
   ]
 }

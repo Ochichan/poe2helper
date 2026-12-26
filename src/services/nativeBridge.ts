@@ -345,6 +345,8 @@ export interface CraftOverlayUpdate {
   clickThrough?: boolean;
   opacity?: number;
   pinnedAllSpaces?: boolean;
+  width?: number;
+  height?: number;
   globalShortcutsEnabled?: boolean;
   toggleShortcut?: string;
   clickThroughShortcut?: string;
@@ -359,10 +361,10 @@ export const DEFAULT_CRAFT_OVERLAY_STATUS: CraftOverlayStatus = {
   open: false,
   visible: false,
   clickThrough: false,
-  opacity: 0.92,
+  opacity: 0.94,
   pinnedAllSpaces: true,
-  width: 480,
-  height: 820,
+  width: 1040,
+  height: 680,
   globalShortcutsEnabled: false,
   toggleShortcut: 'Alt+Shift+G',
   clickThroughShortcut: 'Alt+Shift+X',
