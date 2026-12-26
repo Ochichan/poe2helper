@@ -11,8 +11,17 @@ import type { GearSlotId } from '../types/pob2';
 import type { ItemCategory } from '../types/poe2';
 
 export type TradeModKind = 'implicit' | 'explicit' | 'fractured' | 'rune' | 'enchant' | 'desecrated';
-export type RollMarginPreset = 80 | 85 | 90 | 100;
+export type RollMarginPreset = 70 | 75 | 80 | 85 | 90 | 100;
 export type CorruptedFilterOption = 'any' | 'yes' | 'no';
+export type TradeDraftSpecialtyKind =
+  | 'equipment'
+  | 'waystone'
+  | 'tablet'
+  | 'jewel'
+  | 'gem'
+  | 'currency'
+  | 'flask'
+  | 'charm';
 
 export interface TradeQueryModFilter {
   id: string;
@@ -32,6 +41,7 @@ export type PropertyFilterKey =
   | 'evasion'
   | 'armour'
   | 'energyShield'
+  | 'totalDps'
   | 'physDps'
   | 'eleDps'
   | 'ilvl'
@@ -50,6 +60,9 @@ export interface TradeQueryPseudoStat {
 }
 
 export interface TradeEquipmentFilters {
+  dpsRaw?: number;
+  dpsMin?: number;
+  dpsEnabled: boolean;
   pdpsRaw?: number;
   pdpsMin?: number;
   pdpsEnabled: boolean;
@@ -73,6 +86,11 @@ export interface TradeItemQueryDraft {
   itemClass: string;
   category: ItemCategory;
   tradeCategory: string;
+  specialtyKind?: TradeDraftSpecialtyKind;
+  waystoneTier?: number;
+  gemLevel?: number;
+  gemQuality?: number;
+  gemSockets?: number;
   rarity: 'Normal' | 'Magic' | 'Rare' | 'Unique' | 'Currency' | 'Unknown';
   ilvl: number;
   ilvlMin: number;
@@ -87,6 +105,13 @@ export interface TradeItemQueryDraft {
   mods: TradeQueryModFilter[];
   pseudoTotals: TradeQueryPseudoStat[];
   equipmentFilters: TradeEquipmentFilters;
+}
+
+export interface RelaxQueryStep {
+  id: string;
+  labelKo: string;
+  detailKo: string;
+  apply: (draft: TradeItemQueryDraft) => TradeItemQueryDraft;
 }
 
 export interface WeightedSumTermInput {
@@ -205,6 +230,10 @@ export const FALLBACK_TRADE_STAT_ENTRIES: readonly TradeStatDictionaryEntry[] = 
   { id: 'explicit.stat_4080418644', group: 'explicit', textKo: '힘 #', textEn: '# to Strength' },
   { id: 'explicit.stat_3261801346', group: 'explicit', textKo: '민첩 #', textEn: '# to Dexterity' },
   { id: 'explicit.stat_328541901', group: 'explicit', textKo: '지능 #', textEn: '# to Intelligence' },
+  { id: 'explicit.stat_3325883026', group: 'explicit', textKo: '1초마다 생명력 # 재생', textEn: 'Regenerate # Life per second' },
+  { id: 'explicit.stat_3033371881', group: 'explicit', textKo: '회피의 #%와 동일한 튕겨내기 평점 획득', textEn: 'Gain Deflection Rating equal to #% of Evasion Rating' },
+  { id: 'explicit.stat_3917489142', group: 'explicit', textKo: '발견하는 아이템 희귀도 #% 증가', textEn: '#% increased Rarity of Items found' },
+  { id: 'implicit.stat_2250533757', group: 'implicit', textKo: '이동 속도 #% 증가', textEn: '#% increased Movement Speed' },
 ];
 
 let cachedStatEntries: readonly TradeStatDictionaryEntry[] | null = null;
@@ -461,6 +490,81 @@ function isIndividualAttrMod(text: string): boolean {
   );
 }
 
+const ARMOUR_DEFENCE_CATEGORIES = new Set<ItemCategory>([
+  'body_armour',
+  'helmet',
+  'gloves',
+  'boots',
+  'shield',
+  'focus',
+]);
+
+const ATTACK_WEAPON_CATEGORIES = new Set<ItemCategory>([
+  'bow',
+  'crossbow',
+  'claw',
+  'axe',
+  'sword',
+  'flail',
+  'talisman',
+  'trap',
+  'spear',
+  'quarterstaff',
+  'mace',
+  'dagger',
+]);
+
+function isLocalDefenceMod(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (/일반|global|방패로 얻는|from equipped shield|최대치|maximum/i.test(lower)) {
+    return /에너지 보호막 최대치\s*\+?\d+|to maximum energy shield/i.test(lower) && !/%/.test(lower);
+  }
+  return /^(?:회피|방어도|에너지 보호막|evasion|armour|energy shield)\s*[+-]?\d+|^\+?\d+%?\s*(?:to|increased)\s*(?:evasion|armour|energy shield)/i.test(
+    lower,
+  );
+}
+
+function isLocalWeaponDamageMod(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (/주문|spell|반지|목걸이|장갑|소환수|minion/i.test(lower)) return false;
+  return /(?:물리|화염|냉기|번개|카오스)\s*피해\s*\d+|adds\s+\d+\s+to\s+\d+\s+(?:physical|fire|cold|lightning|chaos)\s+damage|물리 피해\s*\d+%\s*증가|increased physical damage/i.test(
+    lower,
+  );
+}
+
+function estimateModValueBonus(mod: TradeQueryModFilter): number {
+  const v = Math.abs(mod.rawValue ?? 0);
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  const lower = mod.text.toLowerCase();
+  if (/스킬 레벨|level of.*skills/.test(lower)) return Math.min(24, v * 6);
+  if (/이동 속도|movement speed/.test(lower)) return v >= 30 ? 16 : v >= 25 ? 8 : v >= 20 ? 2 : -4;
+  if (/카오스 저항|chaos resistance/.test(lower)) return v >= 24 ? 14 : v >= 18 ? 8 : v >= 13 ? 2 : -4;
+  if (/모든 원소 저항|all elemental resistances/.test(lower)) return v >= 14 ? 14 : v >= 10 ? 7 : 0;
+  if (/(?:화염|냉기|번개)\s*저항|(?:fire|cold|lightning)\s*resistance/.test(lower)) {
+    return v >= 38 ? 14 : v >= 30 ? 7 : v >= 22 ? 2 : -5;
+  }
+  if (/(?:생명력 최대치|최대 생명력|maximum life)/.test(lower) && !/%/.test(lower)) {
+    return v >= 100 ? 14 : v >= 75 ? 8 : v >= 55 ? 2 : -5;
+  }
+  if (/(?:회피|방어도|에너지 보호막|evasion|armour|energy shield).*%/.test(lower)) {
+    return v >= 95 ? 18 : v >= 75 ? 11 : v >= 55 ? 4 : -8;
+  }
+  if (/(?:회피|방어도|evasion|armour)/.test(lower) && !/%/.test(lower)) {
+    return v >= 220 ? 18 : v >= 140 ? 10 : v >= 90 ? 3 : -8;
+  }
+  if (/(?:에너지 보호막|energy shield)/.test(lower) && !/%/.test(lower)) {
+    return v >= 85 ? 16 : v >= 55 ? 8 : -4;
+  }
+  if (/(?:물리 피해|주문 피해|원소 피해|physical damage|spell damage|elemental damage).*%/.test(lower)) {
+    return v >= 135 ? 18 : v >= 95 ? 10 : v >= 65 ? 3 : -6;
+  }
+  if (/(?:공격 속도|시전 속도|attack speed|cast speed)/.test(lower)) {
+    return v >= 20 ? 14 : v >= 15 ? 7 : 0;
+  }
+  if (/정신력|spirit/.test(lower)) return v >= 45 ? 14 : v >= 30 ? 8 : 2;
+  return 0;
+}
+
 function scoreModForSmartPreset(mod: TradeQueryModFilter): number {
   const lower = mod.text.toLowerCase();
   let score = 10;
@@ -473,13 +577,29 @@ function scoreModForSmartPreset(mod: TradeQueryModFilter): number {
   if (/공격 속도|시전 속도|attack speed|cast speed/.test(lower)) score += 32;
   if (/(?:물리 피해|주문 피해|원소 피해|physical damage|spell damage|elemental damage).*%/.test(lower)) score += 34;
   if (/(?:회피|방어도|에너지 보호막|evasion|armour|energy shield).*%/.test(lower)) score += 30;
+  if (/(?:회피|방어도|에너지 보호막|evasion|armour|energy shield)/.test(lower) && !/%/.test(lower)) score += 26;
   if (/(?:생명력 최대치|최대 생명력|maximum life)/.test(lower) && !/%/.test(lower)) score += 28;
-  if (/(?:화염|냉기|번개)\s*저항|(?:fire|cold|lightning)\s*resistance/.test(lower)) score += 22;
-  if (/튕겨내기|deflect/.test(lower)) score += 20;
-  if (mod.modKind === 'fractured') score += 16;
-  if (mod.modKind === 'desecrated') score += 10;
-  if (/재생|regenerat|요구|requirement|빛 반경|light radius|기절|stun/.test(lower)) score -= 12;
+  if (/(?:화염|냉기|번개)\s*저항|(?:fire|cold|lightning)\s*resistance/.test(lower)) score += 24;
+  if (/튕겨내기|deflect/.test(lower)) score += 22;
+  if (/희귀도|rarity of items/.test(lower)) score += 18;
+  if (mod.modKind === 'fractured') score += 14;
+  if (mod.modKind === 'desecrated') score += 8;
+  if (mod.modKind === 'implicit') score -= 45;
+  if (/재생|regenerat|요구|requirement|빛 반경|light radius|기절|stun/.test(lower)) score -= 14;
+  score += estimateModValueBonus(mod);
   return score;
+}
+
+function clearEquipmentFilterToggles(ef: TradeEquipmentFilters): TradeEquipmentFilters {
+  return {
+    ...ef,
+    dpsEnabled: false,
+    pdpsEnabled: false,
+    edpsEnabled: false,
+    arEnabled: false,
+    evEnabled: false,
+    esEnabled: false,
+  };
 }
 
 export function applySmartModPreset(
@@ -492,11 +612,14 @@ export function applySmartModPreset(
     enabled: false,
     replacedModIds: undefined,
   }));
+  const clearedEq = clearEquipmentFilterToggles(draft.equipmentFilters);
+
   if (mode === 'none') {
     return {
       ...draft,
       mods: draft.mods.map((m) => ({ ...m, enabled: false })),
       pseudoTotals: clearedPseudos,
+      equipmentFilters: clearedEq,
     };
   }
   if (mode === 'all') {
@@ -507,17 +630,88 @@ export function applySmartModPreset(
         enabled: m.matched && m.modKind !== 'rune' && m.modKind !== 'enchant',
       })),
       pseudoTotals: clearedPseudos,
+      equipmentFilters: clearedEq,
     };
   }
+
+  // Non-equipment specialties (Waystones, Currency, Gems) and base Uniques should NOT
+  // lock onto strict explicit mod filters on initial smart check.
+  if (
+    draft.specialtyKind === 'waystone' ||
+    draft.specialtyKind === 'currency' ||
+    draft.specialtyKind === 'gem' ||
+    draft.rarity === 'Unique'
+  ) {
+    return {
+      ...draft,
+      mods: draft.mods.map((m) => ({ ...m, enabled: false })),
+      pseudoTotals: clearedPseudos,
+      equipmentFilters: clearedEq,
+    };
+  }
+
+  // Smart Equipment Filter Promotion:
+  // On high-defence armour/shields or high-DPS attack weapons, filtering by total EV/AR/ES or DPS
+  // finds far better market comps than pinning individual local prefix rolls.
+  let nextEq = clearedEq;
+  let skipLocalDefenceMods = false;
+  let skipLocalWeaponDmgMods = false;
+
+  if (ARMOUR_DEFENCE_CATEGORIES.has(draft.category)) {
+    const hasLocalDef = draft.mods.some((m) => m.modKind !== 'implicit' && isLocalDefenceMod(m.text));
+    const ev = draft.equipmentFilters.evRaw ?? 0;
+    const ar = draft.equipmentFilters.arRaw ?? 0;
+    const es = draft.equipmentFilters.esRaw ?? 0;
+    if (hasLocalDef) {
+      if (ev >= 600 && ev >= ar && ev >= es * 2.5) {
+        nextEq = { ...nextEq, evEnabled: true };
+        skipLocalDefenceMods = true;
+      } else if (ar >= 600 && ar >= ev && ar >= es * 2.5) {
+        nextEq = { ...nextEq, arEnabled: true };
+        skipLocalDefenceMods = true;
+      } else if (es >= 220) {
+        nextEq = { ...nextEq, esEnabled: true };
+        skipLocalDefenceMods = true;
+      }
+    }
+  } else if (ATTACK_WEAPON_CATEGORIES.has(draft.category)) {
+    const dps = draft.equipmentFilters.dpsRaw ?? 0;
+    const pdps = draft.equipmentFilters.pdpsRaw ?? 0;
+    const edps = draft.equipmentFilters.edpsRaw ?? 0;
+    if (pdps >= 150 && (edps <= 0 || pdps >= dps * 0.85)) {
+      nextEq = { ...nextEq, pdpsEnabled: true };
+      skipLocalWeaponDmgMods = true;
+    } else if (dps >= 180) {
+      nextEq = { ...nextEq, dpsEnabled: true };
+      skipLocalWeaponDmgMods = true;
+    }
+  }
+
   const eligible = draft.mods
-    .filter((m) => m.matched && m.modKind !== 'rune' && m.modKind !== 'enchant')
-    .map((m) => ({ id: m.id, score: scoreModForSmartPreset(m) }))
-    .sort((a, b) => b.score - a.score);
-  const picked = new Set(eligible.slice(0, Math.max(1, smartLimit)).map((x) => x.id));
+    .filter((m) => {
+      if (!m.matched || m.modKind === 'rune' || m.modKind === 'enchant' || m.modKind === 'implicit') return false;
+      if (skipLocalDefenceMods && isLocalDefenceMod(m.text)) return false;
+      if (skipLocalWeaponDmgMods && isLocalWeaponDamageMod(m.text)) return false;
+      return true;
+    })
+    .map((m) => ({ mod: m, score: scoreModForSmartPreset(m) }))
+    .sort((a, b) => b.score - a.score || (b.mod.rawValue ?? 0) - (a.mod.rawValue ?? 0));
+
+  const targetCount = skipLocalDefenceMods || skipLocalWeaponDmgMods ? Math.min(2, Math.max(1, smartLimit)) : Math.max(1, smartLimit);
+  const picked = new Set<string>();
+  const pickedStatIds = new Set<string>();
+  for (const item of eligible) {
+    if (picked.size >= targetCount) break;
+    if (item.mod.statId && pickedStatIds.has(item.mod.statId)) continue;
+    picked.add(item.mod.id);
+    if (item.mod.statId) pickedStatIds.add(item.mod.statId);
+  }
+
   return {
     ...draft,
     mods: draft.mods.map((m) => ({ ...m, enabled: picked.has(m.id) })),
     pseudoTotals: clearedPseudos,
+    equipmentFilters: nextEq,
   };
 }
 
@@ -603,6 +797,9 @@ export function togglePropertyFilter(
     case 'energyShield':
       if (!ef.esRaw) return draft;
       return { ...draft, equipmentFilters: { ...ef, esEnabled: !ef.esEnabled } };
+    case 'totalDps':
+      if (!ef.dpsRaw) return draft;
+      return { ...draft, equipmentFilters: { ...ef, dpsEnabled: !ef.dpsEnabled } };
     case 'physDps':
       if (!ef.pdpsRaw) return draft;
       return { ...draft, equipmentFilters: { ...ef, pdpsEnabled: !ef.pdpsEnabled } };
@@ -619,6 +816,81 @@ export function togglePropertyFilter(
       if (!draft.baseType) return draft;
       return { ...draft, matchByBaseType: !draft.matchByBaseType };
   }
+}
+
+function detectSpecialtyAndTradeCategory(
+  rawText: string,
+  parsed: NonNullable<ReturnType<typeof parsePoe2ItemText>>,
+): {
+  specialtyKind: TradeDraftSpecialtyKind;
+  tradeCategory: string;
+  waystoneTier?: number;
+  gemLevel?: number;
+  gemQuality?: number;
+  gemSockets?: number;
+} {
+  const normalized = itemCopyForParsing(rawText.replace(/\r\n/g, '\n').trim());
+  const cls = parsed.itemClass;
+  const base = parsed.baseType;
+
+  if (
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?)/im.test(normalized) ||
+    /(?:경로석 등급|Waystone Tier)\s*:\s*\d+/im.test(normalized) ||
+    /경로석|waystone/i.test(base)
+  ) {
+    const tm =
+      normalized.match(/(?:경로석\s*(?:등급|티어)|Waystone Tier)\s*:\s*(\d+)/im) ??
+      base.match(/\((\d+)\s*(?:등급|티어)\)|\(Tier\s*(\d+)\)/i);
+    const tierNum = Number(tm?.[1] ?? tm?.[2] ?? '');
+    return {
+      specialtyKind: 'waystone',
+      tradeCategory: 'map.waystone',
+      ...(Number.isFinite(tierNum) && tierNum > 0 ? { waystoneTier: tierNum } : {}),
+    };
+  }
+
+  if (/서판|석판|tablets?/i.test(cls) || /선구자\s*(?:서판|석판)|Precursor Tablet/i.test(normalized)) {
+    return { specialtyKind: 'tablet', tradeCategory: 'map.tablet' };
+  }
+
+  if (/주얼|jewels?/i.test(cls) || /(?:루비|에메랄드|사파이어|다이아몬드|시간을 잃은).*주얼|\b(?:Ruby|Emerald|Sapphire|Diamond|Time-Lost)\b/i.test(base)) {
+    return { specialtyKind: 'jewel', tradeCategory: 'jewel' };
+  }
+
+  if (/스킬 젬|보조 젬|정신력 젬|skill gems?|support gems?|spirit gems?/i.test(cls)) {
+    const lvM = normalized.match(/^(?:레벨|Level)\s*:\s*(\d+)/im);
+    const qM = normalized.match(/^(?:퀄리티|Quality)\s*:\s*\+?(\d+)%/im);
+    const gemLevel = lvM ? Number(lvM[1]) : undefined;
+    const gemQuality = qM ? Number(qM[1]) : undefined;
+    const gemSockets = parsed.sockets > 0 ? parsed.sockets : undefined;
+    return {
+      specialtyKind: 'gem',
+      tradeCategory: 'gem',
+      ...(gemLevel && Number.isFinite(gemLevel) ? { gemLevel } : {}),
+      ...(gemQuality && Number.isFinite(gemQuality) ? { gemQuality } : {}),
+      ...(gemSockets ? { gemSockets } : {}),
+    };
+  }
+
+  if (/플라스크|flasks?/i.test(cls)) {
+    return { specialtyKind: 'flask', tradeCategory: 'flask' };
+  }
+
+  if (/호신부|charms?/i.test(cls)) {
+    return { specialtyKind: 'charm', tradeCategory: 'accessory.charm' };
+  }
+
+  if (
+    parsed.rarity === 'Currency' ||
+    /화폐|룬|영혼 핵|징조|촉매|에센스|currency|runes?|soul cores?|omens?|catalysts?|essences?/i.test(cls)
+  ) {
+    return { specialtyKind: 'currency', tradeCategory: '' };
+  }
+
+  return {
+    specialtyKind: 'equipment',
+    tradeCategory: parsed.category === 'unknown' ? '' : ITEM_CATEGORY_TO_TRADE_CATEGORY[parsed.category] ?? '',
+  };
 }
 
 export function parseItemForTradeQuery(
@@ -658,17 +930,29 @@ export function parseItemForTradeQuery(
 
   const pseudoTotals = computePseudoTotals(mods, rollMarginPct);
   const defences = extractEquipmentDefences(rawText);
-  const tradeCategory = ITEM_CATEGORY_TO_TRADE_CATEGORY[parsed.category] ?? 'weapon';
+  const specialty = detectSpecialtyAndTradeCategory(rawText, parsed);
+  const skipAutoIlvl =
+    specialty.specialtyKind === 'waystone' ||
+    specialty.specialtyKind === 'currency' ||
+    specialty.specialtyKind === 'gem' ||
+    specialty.specialtyKind === 'tablet' ||
+    specialty.specialtyKind === 'jewel' ||
+    parsed.rarity === 'Unique';
 
   const draft: TradeItemQueryDraft = {
     itemName: parsed.name,
     baseType: parsed.baseType,
     itemClass: parsed.itemClass,
     category: parsed.category,
-    tradeCategory,
+    tradeCategory: specialty.tradeCategory,
+    specialtyKind: specialty.specialtyKind,
+    ...(specialty.waystoneTier ? { waystoneTier: specialty.waystoneTier } : {}),
+    ...(specialty.gemLevel ? { gemLevel: specialty.gemLevel } : {}),
+    ...(specialty.gemQuality ? { gemQuality: specialty.gemQuality } : {}),
+    ...(specialty.gemSockets ? { gemSockets: specialty.gemSockets } : {}),
     rarity: parsed.rarity,
     ilvl: parsed.itemLevelKnown ? parsed.itemLevel : 0,
-    ilvlMin: parsed.itemLevelKnown && parsed.itemLevel >= 75 ? parsed.itemLevel - 2 : 0,
+    ilvlMin: !skipAutoIlvl && parsed.itemLevelKnown && parsed.itemLevel >= 75 ? parsed.itemLevel - 2 : 0,
     itemCorrupted: parsed.corrupted,
     corrupted: parsed.corrupted ? 'yes' : 'any',
     itemSockets: Math.max(parsed.sockets, defences.sockets ?? 0),
@@ -680,6 +964,9 @@ export function parseItemForTradeQuery(
     mods,
     pseudoTotals,
     equipmentFilters: {
+      dpsRaw: parsed.totalDps,
+      dpsMin: parsed.totalDps ? applyRollMargin(parsed.totalDps, rollMarginPct) ?? undefined : undefined,
+      dpsEnabled: false,
       pdpsRaw: parsed.physDps,
       pdpsMin: parsed.physDps ? applyRollMargin(parsed.physDps, rollMarginPct) ?? undefined : undefined,
       pdpsEnabled: false,
@@ -698,7 +985,14 @@ export function parseItemForTradeQuery(
     },
   };
 
-  if (options.defaultFilterPreset === 'smart' && mods.filter((m) => m.enabled).length >= 5) {
+  if (
+    options.defaultFilterPreset === 'smart' &&
+    (mods.filter((m) => m.enabled).length >= 4 ||
+      specialty.specialtyKind === 'waystone' ||
+      specialty.specialtyKind === 'currency' ||
+      specialty.specialtyKind === 'gem' ||
+      parsed.rarity === 'Unique')
+  ) {
     return applySmartModPreset(draft, 'smart', 3);
   }
   return draft;
@@ -718,6 +1012,9 @@ export function updateDraftRollMargin(draft: TradeItemQueryDraft, rollMarginPct:
     })),
     equipmentFilters: {
       ...draft.equipmentFilters,
+      dpsMin: draft.equipmentFilters.dpsRaw
+        ? applyRollMargin(draft.equipmentFilters.dpsRaw, rollMarginPct) ?? undefined
+        : draft.equipmentFilters.dpsMin,
       pdpsMin: draft.equipmentFilters.pdpsRaw
         ? applyRollMargin(draft.equipmentFilters.pdpsRaw, rollMarginPct) ?? undefined
         : draft.equipmentFilters.pdpsMin,
@@ -735,6 +1032,128 @@ export function updateDraftRollMargin(draft: TradeItemQueryDraft, rollMarginPct:
         : draft.equipmentFilters.esMin,
     },
   };
+}
+
+/** Counts active filtering constraints on a draft so the UI can show concise query feedback. */
+export function countActiveDraftFilters(draft: TradeItemQueryDraft | null): number {
+  if (!draft) return 0;
+  const ef = draft.equipmentFilters;
+  let count = 0;
+  count += draft.mods.filter((m) => m.enabled && m.statId).length;
+  count += draft.pseudoTotals.filter((p) => p.enabled).length;
+  if (draft.ilvlMin > 0) count += 1;
+  if (draft.minSockets > 0) count += 1;
+  if (draft.matchByBaseType && draft.rarity !== 'Unique') count += 1;
+  if (draft.corrupted !== 'any') count += 1;
+  if (ef.dpsEnabled) count += 1;
+  if (ef.pdpsEnabled) count += 1;
+  if (ef.edpsEnabled) count += 1;
+  if (ef.arEnabled) count += 1;
+  if (ef.evEnabled) count += 1;
+  if (ef.esEnabled) count += 1;
+  return count;
+}
+
+/**
+ * Generates ordered 1-click query relaxation steps for rescuing 0-result or sparse Trade2 searches
+ * with minimal pricing accuracy loss.
+ */
+export function buildRelaxedQuerySteps(draft: TradeItemQueryDraft | null): RelaxQueryStep[] {
+  if (!draft) return [];
+  const steps: RelaxQueryStep[] = [];
+
+  if (draft.ilvlMin > 0) {
+    steps.push({
+      id: 'relax-ilvl',
+      labelKo: `iLv ≥${draft.ilvlMin} 해제`,
+      detailKo: '아이템 레벨 하한을 풀어 비슷한 옵션 매물을 넓게 조회합니다.',
+      apply: (d) => ({ ...d, ilvlMin: 0 }),
+    });
+  }
+
+  if (draft.matchByBaseType && draft.rarity !== 'Unique') {
+    steps.push({
+      id: 'relax-base',
+      labelKo: '베이스 고정 해제',
+      detailKo: '같은 부위 전체 베이스로 확장해 시세 표본을 늘립니다.',
+      apply: (d) => ({ ...d, matchByBaseType: false }),
+    });
+  }
+
+  if (draft.rollMarginPct > 70) {
+    const nextMargin =
+      draft.rollMarginPct >= 95 ? 85 : draft.rollMarginPct >= 88 ? 80 : draft.rollMarginPct >= 82 ? 75 : 70;
+    steps.push({
+      id: `relax-margin-${nextMargin}`,
+      labelKo: `오차 ${nextMargin}%로 완화`,
+      detailKo: `옵션 최소 수치 허용 범위를 ${draft.rollMarginPct}% → ${nextMargin}%로 낮춥니다.`,
+      apply: (d) => updateDraftRollMargin(d, nextMargin),
+    });
+  }
+
+  const enabledEleRes = draft.mods.filter((m) => m.enabled && isIndividualEleResMod(m.text));
+  const elePseudo = draft.pseudoTotals.find((p) => p.id === 'pseudo-ele-res' && !p.enabled);
+  if (enabledEleRes.length >= 2 && elePseudo) {
+    steps.push({
+      id: 'relax-pseudo-res',
+      labelKo: '저항 합산(Pseudo) 전환',
+      detailKo: `개별 원소 저항 ${enabledEleRes.length}개를 총 원소 저항 ≥${elePseudo.minValue}%로 묶어 매물을 크게 늘립니다.`,
+      apply: (d) => togglePseudoStat(d, 'pseudo-ele-res'),
+    });
+  }
+
+  if (draft.securableOnly) {
+    steps.push({
+      id: 'relax-online',
+      labelKo: '전체 온라인 포함',
+      detailKo: '즉시 구매 외에 일반 온라인 판매자 매물까지 포함합니다.',
+      apply: (d) => ({ ...d, securableOnly: false }),
+    });
+  }
+
+  const enabledMods = draft.mods.filter((m) => m.enabled && m.statId);
+  const hasEqFilter = Boolean(
+    draft.equipmentFilters.dpsEnabled ||
+      draft.equipmentFilters.pdpsEnabled ||
+      draft.equipmentFilters.edpsEnabled ||
+      draft.equipmentFilters.evEnabled ||
+      draft.equipmentFilters.arEnabled ||
+      draft.equipmentFilters.esEnabled,
+  );
+  if (enabledMods.length >= 2 || (enabledMods.length === 1 && hasEqFilter)) {
+    const weakest = [...enabledMods].sort((a, b) => scoreModForSmartPreset(a) - scoreModForSmartPreset(b))[0];
+    const shortName = weakest.text.length > 18 ? `${weakest.text.slice(0, 17)}…` : weakest.text;
+    steps.push({
+      id: `relax-drop-${weakest.id}`,
+      labelKo: `옵션 제외: ${shortName}`,
+      detailKo: `상대적 중요도가 낮은 "${weakest.text}" 조건을 제외합니다.`,
+      apply: (d) => ({
+        ...d,
+        mods: d.mods.map((m) => (m.id === weakest.id ? { ...m, enabled: false } : m)),
+      }),
+    });
+  }
+
+  if (draft.corrupted !== 'any') {
+    steps.push({
+      id: 'relax-corrupted',
+      labelKo: '타락 여부 무관',
+      detailKo: '타락/미타락 제한을 풀어 매물 표본을 확보합니다.',
+      apply: (d) => ({ ...d, corrupted: 'any' }),
+    });
+  }
+
+  return steps;
+}
+
+/** Formats a PoE2 stash tab quick buyout note (e.g. `~b/o 55 divine`). */
+export function buildPoeStashPriceNote(
+  amount: number,
+  currency: 'divine' | 'exalted' | 'chaos',
+  mode: 'b/o' | 'price' = 'b/o',
+): string {
+  const clean = currency === 'divine' ? Math.round(amount * 10) / 10 : Math.max(1, Math.round(amount));
+  return `~${mode} ${clean} ${currency}`;
 }
 
 export function serializeTrade2QueryPayload(
@@ -778,6 +1197,9 @@ export function serializeTrade2QueryPayload(
     if (draft.baseType && draft.baseType !== draft.itemName) {
       query.type = draft.baseType;
     }
+  } else if (draft.specialtyKind === 'currency' || draft.specialtyKind === 'gem') {
+    const exactType = draft.baseType || draft.itemName;
+    if (exactType) query.type = exactType;
   } else if (draft.matchByBaseType && draft.baseType) {
     query.type = draft.baseType;
   }
@@ -791,9 +1213,22 @@ export function serializeTrade2QueryPayload(
     };
   }
 
+  if (draft.specialtyKind === 'waystone' && draft.waystoneTier && draft.waystoneTier > 0) {
+    filters.map_filters = {
+      filters: {
+        map_tier: { min: draft.waystoneTier },
+      },
+    };
+  }
+
   const miscFilters: Record<string, unknown> = {};
   if (draft.ilvlMin > 0) {
     miscFilters.ilvl = { min: draft.ilvlMin };
+  }
+  if (draft.specialtyKind === 'gem') {
+    if (draft.gemLevel && draft.gemLevel >= 2) miscFilters.gem_level = { min: draft.gemLevel };
+    if (draft.gemQuality && draft.gemQuality >= 10) miscFilters.quality = { min: draft.gemQuality };
+    if (draft.gemSockets && draft.gemSockets >= 3) miscFilters.gem_sockets = { min: draft.gemSockets };
   }
   if (draft.corrupted === 'yes') {
     miscFilters.corrupted = { option: 'true' };
@@ -809,6 +1244,7 @@ export function serializeTrade2QueryPayload(
     eqFilters.rune_sockets = { min: draft.minSockets };
   }
   const ef = draft.equipmentFilters;
+  if (ef.dpsEnabled && ef.dpsMin && ef.dpsMin > 0) eqFilters.dps = { min: ef.dpsMin };
   if (ef.pdpsEnabled && ef.pdpsMin && ef.pdpsMin > 0) eqFilters.pdps = { min: ef.pdpsMin };
   if (ef.edpsEnabled && ef.edpsMin && ef.edpsMin > 0) eqFilters.edps = { min: ef.edpsMin };
   if (ef.arEnabled && ef.arMin && ef.arMin > 0) eqFilters.ar = { min: ef.arMin };

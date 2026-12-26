@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-26T09:05:55.967Z",
+  "checkedAt": "2026-12-26T14:32:32.853Z",
   "checks": [
     {
       "name": "overlay_window_boot_1080x700",
@@ -13,6 +13,8 @@
       "name": "overlay_p0_p1_p2_compare_hover_waystone_diff",
       "pass": true,
       "hasSideBySide": true,
+      "rowsWithoutOutlier": 4,
+      "rowsRestored": 5,
       "hoveredTitle": "밤의 장막\n해적 외투",
       "swappedTitle": "밤의 장막\n해적 외투",
       "afterArrowTitle": "증오의 장막\n해적 외투",

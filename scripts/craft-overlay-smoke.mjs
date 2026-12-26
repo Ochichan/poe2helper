@@ -102,11 +102,12 @@ async function main() {
     await page.waitForSelector('.iao-compare-head:not(.is-single)');
     await page.getByText('증오의 장막').first().waitFor();
 
-    // Activate clickable base & evasion filters + verify inline min/max & histogram & outlier detection
+    // Activate clickable base filter + verify smart EV promotion, inline min/max, histogram, quick-sell ~b/o, and outlier toggle
     await page.getByRole('button', { name: /해적 외투/ }).click();
-    await page.locator('.iao-prop-cell.is-clickable').first().click();
+    await page.waitForSelector('.iao-prop-cell.is-filter-active');
     await page.waitForSelector('.iao-hist-wrap');
     await page.waitForSelector('.iao-bound-input');
+    await page.waitForSelector('.iao-sell-chip');
 
     const compareText = await page.locator('.craft-overlay-body').innerText();
     const hasSideBySide =
@@ -118,8 +119,16 @@ async function main() {
       compareText.includes('추정 가격') &&
       compareText.includes('표로 보기') &&
       compareText.includes('이상치') &&
-      compareText.includes('합산 필터');
+      compareText.includes('합산 필터') &&
+      compareText.includes('급처') &&
+      compareText.includes('≥1,994');
     await page.screenshot({ path: path.join(OUT_DIR, '01-overlay-1080x700-compare.png'), animations: 'disabled' });
+
+    // Verify 1-click outlier exclusion toggle removes outlier row and restores it cleanly
+    await page.getByRole('button', { name: /저가 이상치 1건 제외/ }).click();
+    const rowsWithoutOutlier = await page.locator('.iao-table tbody tr').count();
+    await page.getByRole('button', { name: /이상치 1건 제외됨/ }).click();
+    const rowsRestored = await page.locator('.iao-table tbody tr').count();
 
     // Hover a different table row (밤의 장막) to verify live hover preview without clicking, then click to pin
     const firstRow = page.locator('.iao-table tbody tr').first();
@@ -180,6 +189,8 @@ async function main() {
       name: 'overlay_p0_p1_p2_compare_hover_waystone_diff',
       pass:
         hasSideBySide &&
+        rowsWithoutOutlier === 4 &&
+        rowsRestored === 5 &&
         hoveredTitle.includes('밤의 장막') &&
         swappedTitle.includes('밤의 장막') &&
         afterArrowTitle.includes('증오의 장막') &&
@@ -187,6 +198,8 @@ async function main() {
         diffText.includes('방금 제작 결과') &&
         diffText.includes('+ 신규'),
       hasSideBySide,
+      rowsWithoutOutlier,
+      rowsRestored,
       hoveredTitle,
       swappedTitle,
       afterArrowTitle,

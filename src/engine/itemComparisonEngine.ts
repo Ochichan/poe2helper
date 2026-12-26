@@ -7,7 +7,8 @@
  */
 
 import type { CraftDb } from '../types/craftDb';
-import type { GearSlotId, Pob2BuildState } from '../types/pob2';
+import type { GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
+import type { PobOutputs } from '../types/pobPrecise';
 import type { ItemCategory, MarketRatesPayload } from '../types/poe2';
 import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import { activeGearSet, gearInWeaponSet } from './activeGear';
@@ -23,6 +24,7 @@ import { hasCurrentRawText } from './pobItemText';
 import type { Trade2FetchedListing } from './trade2ItemToPob';
 import { resolveCurrencyRateEx } from './trade2ItemToPob';
 import type { TradeItemQueryDraft, TradeModKind } from './tradeQueryBuilder';
+import { parseWaystoneOrTablet } from './waystoneTabletParser';
 
 export type ComparisonModSide = 'Prefix' | 'Suffix' | 'Special';
 
@@ -94,6 +96,7 @@ export interface AlignedImplicitRow {
   leftText: string | null;
   rightText: string | null;
   highlighted: boolean;
+  filterEnabled: boolean;
   draftModId: string | null;
 }
 
@@ -138,10 +141,13 @@ export interface WaystoneDangerMod {
   text: string;
   tagKo: string;
   severity: 'critical' | 'warn';
+  buildSpecific?: boolean;
+  reasonKo?: string;
 }
 
 export interface UniqueRollEntry {
   text: string;
+  shape: string;
   value: number;
   min: number;
   max: number;
@@ -151,11 +157,14 @@ export interface UniqueRollEntry {
 export type AppraisalSpecialtyView =
   | {
       kind: 'waystone';
+      isTablet?: boolean;
       tier: number | null;
       dropChancePct: number | null;
       quantityPct: number | null;
       rarityPct: number | null;
       packSizePct: number | null;
+      remainingUses: number | null;
+      strategyTags: string[];
       dangers: WaystoneDangerMod[];
       safeSummaryKo: string;
     }
@@ -173,6 +182,9 @@ export type AppraisalSpecialtyView =
       gemQuality: number | null;
       unitEx: number | null;
       stackEx: number | null;
+      stackDiv: number | null;
+      perDivineCount: number | null;
+      change24h: number | null;
       trendPoints: number[];
     }
   | {
@@ -215,6 +227,7 @@ export interface ListingDisplayMetrics {
   primaryStatLabel: 'EV' | 'AR' | 'ES' | 'DPS' | '—';
   primaryStatValue: number | null;
   ageLabelKo: string;
+  goldFeeLabelKo: string | null;
   tags: Array<{ key: 'fractured' | 'desecrated' | 'crafted' | 'corrupted'; labelKo: string }>;
   convertedEx: number | null;
   convertedDiv: number | null;
@@ -224,6 +237,7 @@ export interface ListingDisplayMetrics {
 export type PriceCurrencyMode = 'divine' | 'exalted' | 'original';
 export type ListingAgeFilter = 'all' | '24h' | '3d' | '7d';
 export type ListingSpecialFilter = 'all' | 'uncorrupted' | 'corrupted' | 'special';
+export type ListingSortBy = 'price' | 'ilvl' | 'primary' | 'age';
 
 export interface OverlaySampleScenario {
   id: string;
@@ -242,7 +256,7 @@ function stripAllModTags(line: string): string {
     .trim();
 }
 
-function normalizeModAlignShape(text: string): string {
+export function normalizeModAlignShape(text: string): string {
   return stripAllModTags(text)
     .toLowerCase()
     .replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2')
@@ -784,12 +798,14 @@ export function alignComparisonItems(
     const matchedDraft = (draft?.mods ?? []).find(
       (m) => (m.modKind === 'implicit' || m.modKind === 'enchant') && normalizeModAlignShape(m.text) === lShape,
     );
+    const filterEnabled = Boolean(matchedDraft?.enabled);
     implicitRows.push({
       key: `imp-l-${idx}`,
       leftText: lText,
       rightText: matchedRight,
-      highlighted: Boolean(matchedDraft?.enabled) || Boolean(matchedRight),
-      draftModId: matchedDraft?.id ?? null,
+      highlighted: filterEnabled,
+      filterEnabled,
+      draftModId: matchedDraft?.matched ? matchedDraft.id : null,
     });
   });
   if (right) {
@@ -800,6 +816,7 @@ export function alignComparisonItems(
         leftText: null,
         rightText: rText,
         highlighted: false,
+        filterEnabled: false,
         draftModId: null,
       });
     });
@@ -1091,12 +1108,20 @@ export function extractListingMetrics(
   const convertedChaos =
     convertedEx !== null && chaosRate > 0 ? Math.round((convertedEx / chaosRate) * 10) / 10 : null;
 
+  const goldFeeLabelKo =
+    listing.goldFee !== null && Number.isFinite(listing.goldFee) && listing.goldFee > 0
+      ? listing.goldFee >= 1000
+        ? `${(listing.goldFee / 1000).toFixed(1)}k G`
+        : `${Math.round(listing.goldFee)} G`
+      : null;
+
   return {
     ilvl: listing.ilvl || props.ilvl || 0,
     quality: props.quality,
     primaryStatLabel,
     primaryStatValue,
     ageLabelKo: formatRelativeAgeKo(listing.ageMinutes),
+    goldFeeLabelKo,
     tags,
     convertedEx,
     convertedDiv,
@@ -1111,6 +1136,9 @@ export function filterAndSortComparisonListings(
     specialFilter: ListingSpecialFilter;
     securableOnly: boolean;
     sortAsc: boolean;
+    sortBy?: ListingSortBy;
+    excludeIds?: ReadonlySet<string>;
+    marketRates?: MarketRatesPayload | null;
   },
 ): Trade2FetchedListing[] {
   const maxAgeMin =
@@ -1123,6 +1151,7 @@ export function filterAndSortComparisonListings(
           : null;
 
   const filtered = listings.filter((listing) => {
+    if (options.excludeIds?.has(listing.id)) return false;
     if (options.securableOnly && !listing.securable) return false;
     if (maxAgeMin !== null && listing.ageMinutes !== null && listing.ageMinutes > maxAgeMin) return false;
     if (options.specialFilter === 'uncorrupted' && listing.corrupted) return false;
@@ -1135,7 +1164,34 @@ export function filterAndSortComparisonListings(
     return true;
   });
 
+  const sortBy = options.sortBy ?? 'price';
+  const primaryCache =
+    sortBy === 'primary'
+      ? new Map(filtered.map((l) => [l.id, extractListingMetrics(l, options.marketRates).primaryStatValue]))
+      : null;
+
   return [...filtered].sort((a, b) => {
+    if (sortBy === 'ilvl') {
+      const av = a.ilvl || 0;
+      const bv = b.ilvl || 0;
+      return options.sortAsc ? av - bv : bv - av;
+    }
+    if (sortBy === 'age') {
+      const aMissing = a.ageMinutes === null || !Number.isFinite(a.ageMinutes);
+      const bMissing = b.ageMinutes === null || !Number.isFinite(b.ageMinutes);
+      if (aMissing && bMissing) return 0;
+      if (aMissing) return 1;
+      if (bMissing) return -1;
+      return options.sortAsc ? a.ageMinutes! - b.ageMinutes! : b.ageMinutes! - a.ageMinutes!;
+    }
+    if (sortBy === 'primary' && primaryCache) {
+      const av = primaryCache.get(a.id) ?? null;
+      const bv = primaryCache.get(b.id) ?? null;
+      if (av === null && bv === null) return 0;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      return options.sortAsc ? av - bv : bv - av;
+    }
     const aUnpriced = a.priceEx === null || !Number.isFinite(a.priceEx);
     const bUnpriced = b.priceEx === null || !Number.isFinite(b.priceEx);
     if (aUnpriced && bUnpriced) return 0;
@@ -1311,62 +1367,119 @@ export function detectAppraisalItemSpecialty(
   rawText: string,
   item: ComparisonItemView | null,
   marketRates?: MarketRatesPayload | null,
+  buildCtx?: {
+    state: Pob2BuildState;
+    report?: Pob2CalcReport | null;
+    preciseOutputs?: PobOutputs | null;
+  },
 ): AppraisalSpecialtyView {
   const normalized = itemCopyForParsing(rawText.replace(/\r\n/g, '\n').trim());
   if (!normalized || !item) return { kind: 'equipment' };
 
-  // 1. Waystone (경로석)
+  // 1. Waystone (경로석) & Precursor Tablet (선구자 서판/석판) — enriched with build-specific hazards
+  const isTablet =
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:서판|석판|Tablets?)/im.test(normalized) ||
+    /선구자\s*(?:서판|석판)|Precursor Tablet/i.test(normalized);
   const isWaystone =
     /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?)/im.test(normalized) ||
     /(?:경로석 등급|Waystone Tier)\s*:\s*\d+/im.test(normalized) ||
     /경로석|waystone/i.test(item.baseType);
-  if (isWaystone) {
+  if (isWaystone || isTablet) {
+    const wtParsed = parseWaystoneOrTablet(normalized, buildCtx);
     const matchNum = (re: RegExp): number | null => {
       const m = normalized.match(re);
       if (!m) return null;
       const n = Number(m[1]);
       return Number.isFinite(n) ? n : null;
     };
-    const tier = matchNum(/(?:경로석 등급|Waystone Tier)\s*:\s*(\d+)/im);
-    const dropChancePct = matchNum(/(?:경로석 발견 확률|Waystone Drop Chance)\s*:\s*\+?(\d+)%/im);
-    const quantityPct = matchNum(/(?:아이템 수량|Item Quantity)\s*:\s*\+?(\d+)%/im);
-    const rarityPct = matchNum(/(?:아이템 희귀도|Item Rarity)\s*:\s*\+?(\d+)%/im);
-    const packSizePct = matchNum(/(?:몬스터 무리 규모|Monster Pack Size)\s*:\s*\+?(\d+)%/im);
+    const tier = wtParsed?.tier ?? matchNum(/(?:경로석 등급|Waystone Tier)\s*:\s*(\d+)/im);
+    const dropChancePct =
+      (wtParsed && wtParsed.waystoneDropPct > 0 ? wtParsed.waystoneDropPct : null) ??
+      matchNum(/(?:경로석 발견 확률|Waystone Drop Chance)\s*:\s*\+?(\d+)%/im);
+    const quantityPct =
+      (wtParsed && wtParsed.itemQuantityPct > 0 ? wtParsed.itemQuantityPct : null) ??
+      matchNum(/(?:아이템 수량|Item Quantity)\s*:\s*\+?(\d+)%/im);
+    const rarityPct =
+      (wtParsed && wtParsed.itemRarityPct > 0 ? wtParsed.itemRarityPct : null) ??
+      matchNum(/(?:아이템 희귀도|Item Rarity)\s*:\s*\+?(\d+)%/im);
+    const packSizePct =
+      (wtParsed && wtParsed.packSizePct > 0 ? wtParsed.packSizePct : null) ??
+      matchNum(/(?:몬스터 무리 규모|Monster Pack Size)\s*:\s*\+?(\d+)%/im);
 
     const dangers: WaystoneDangerMod[] = [];
-    const seenTags = new Set<string>();
+    const byLine = new Map<string, WaystoneDangerMod>();
     for (const mod of item.mods) {
+      const key = mod.text.trim().toLowerCase();
+      if (byLine.has(key)) continue;
       for (const rule of WAYSTONE_DANGER_RULES) {
-        if (rule.re.test(mod.text) && !seenTags.has(`${rule.tagKo}:${mod.text}`)) {
-          seenTags.add(`${rule.tagKo}:${mod.text}`);
-          dangers.push({ text: mod.text, tagKo: rule.tagKo, severity: rule.severity });
+        if (rule.re.test(mod.text)) {
+          const entry: WaystoneDangerMod = { text: mod.text, tagKo: rule.tagKo, severity: rule.severity };
+          byLine.set(key, entry);
+          dangers.push(entry);
           break;
         }
       }
     }
+    for (const h of wtParsed?.hazards ?? []) {
+      const key = h.matchedLine.trim().toLowerCase();
+      const existing = byLine.get(key);
+      if (existing) {
+        if (h.buildSpecific) {
+          existing.buildSpecific = true;
+          existing.severity = 'critical';
+          existing.reasonKo = h.reasonKo;
+        } else if (!existing.reasonKo) {
+          existing.reasonKo = h.reasonKo;
+        }
+      } else {
+        const entry: WaystoneDangerMod = {
+          text: h.matchedLine,
+          tagKo: h.buildSpecific ? `내 빌드 치명 · ${h.labelKo}` : h.labelKo,
+          severity: h.severity === 'high' ? 'critical' : 'warn',
+          buildSpecific: h.buildSpecific,
+          reasonKo: h.reasonKo,
+        };
+        byLine.set(key, entry);
+        dangers.push(entry);
+      }
+    }
+    dangers.sort((a, b) => {
+      const aRank = (a.buildSpecific ? 4 : 0) + (a.severity === 'critical' ? 2 : 0);
+      const bRank = (b.buildSpecific ? 4 : 0) + (b.severity === 'critical' ? 2 : 0);
+      return bRank - aRank;
+    });
+    const buildCritCount = dangers.filter((d) => d.buildSpecific).length;
     const critCount = dangers.filter((d) => d.severity === 'critical').length;
-    const safeSummaryKo =
-      critCount > 0
-        ? `치명 위험 옵션 ${critCount}개 포함 — 빌드 대응 불가 시 회피/재굴림 권장`
-        : dangers.length > 0
-          ? `주의 옵션 ${dangers.length}개 — 방어·저항 여유 확인 후 진입`
-          : '치명 위험 옵션 없음 — 안전하게 주회 가능한 경로석';
+    const safeSummaryKo = isTablet
+      ? wtParsed?.strategyTags.length
+        ? `전략 태그: ${wtParsed.strategyTags.join(' · ')}${wtParsed.remainingUses ? ` · 남은 ${wtParsed.remainingUses}회` : ''}`
+        : `선구자 서판${wtParsed?.remainingUses ? ` (남은 사용 ${wtParsed.remainingUses}회)` : ''} — 아틀라스 탑에 적용`
+      : buildCritCount > 0
+        ? `현재 빌드(${buildCtx?.state.buildName ?? '활성 빌드'}) 치명 옵션 ${buildCritCount}개 포함 — 재굴림/회피 강력 권장`
+        : critCount > 0
+          ? `치명 위험 옵션 ${critCount}개 포함 — 빌드 대응 불가 시 회피/재굴림 권장`
+          : dangers.length > 0
+            ? `주의 옵션 ${dangers.length}개 — 방어·저항 여유 확인 후 진입`
+            : '치명 위험 옵션 없음 — 안전하게 주회 가능한 경로석';
     return {
       kind: 'waystone',
+      isTablet,
       tier,
       dropChancePct,
       quantityPct,
       rarityPct,
       packSizePct,
+      remainingUses: wtParsed?.remainingUses ?? null,
+      strategyTags: wtParsed?.strategyTags ?? [],
       dangers,
       safeSummaryKo,
     };
   }
 
-  // 2. Currency / Skill Gem / Rune / Soul Core / Tablet
+  // 2. Currency / Skill Gem / Rune / Soul Core
   const isCurrencyClass =
     item.rarity === 'Currency' ||
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:화폐|중첩 가능 화폐|스킬 젬|보조 젬|정신력 젬|룬|영혼 핵|서판|Stackable Currency|Currency|Skill Gems?|Support Gems?|Spirit Gems?|Runes?|Soul Cores?|Tablets?)/im.test(
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:화폐|중첩 가능 화폐|스킬 젬|보조 젬|정신력 젬|룬|영혼 핵|Stackable Currency|Currency|Skill Gems?|Support Gems?|Spirit Gems?|Runes?|Soul Cores?)/im.test(
       normalized,
     );
   if (isCurrencyClass) {
@@ -1386,15 +1499,19 @@ export function detectAppraisalItemSpecialty(
         r.nameKo.trim().toLowerCase() === lowerBase ||
         (r.nameEn ?? '').trim().toLowerCase() === lowerBase,
     );
+    const divRate = resolveCurrencyRateEx('divine', { marketRates }) ?? 110;
     const unitEx = rateHit?.priceEx ?? null;
     const stackEx = unitEx !== null && stackSize !== null && stackSize > 0 ? Math.round(unitEx * stackSize * 10) / 10 : null;
+    const stackDiv = stackEx !== null && divRate > 0 ? Math.round((stackEx / divRate) * 100) / 100 : null;
+    const perDivineCount =
+      unitEx !== null && unitEx > 0 && divRate > 0 && unitEx < divRate * 0.98
+        ? Math.round((divRate / unitEx) * 10) / 10
+        : null;
     const subKindKo = /젬|gem/i.test(normalized)
       ? '스킬/보조 젬'
-      : /서판|tablet/i.test(normalized)
-        ? '선구자 서판'
-        : /룬|영혼 핵|rune|soul core/i.test(normalized)
-          ? '룬 · 영혼 핵'
-          : '화폐 · 제작 재료';
+      : /룬|영혼 핵|rune|soul core/i.test(normalized)
+        ? '룬 · 영혼 핵'
+        : '화폐 · 제작 재료';
 
     return {
       kind: 'currency_or_gem',
@@ -1404,6 +1521,9 @@ export function detectAppraisalItemSpecialty(
       gemQuality,
       unitEx,
       stackEx,
+      stackDiv,
+      perDivineCount,
+      change24h: typeof rateHit?.change24h === 'number' && Number.isFinite(rateHit.change24h) ? rateHit.change24h : null,
       trendPoints: rateHit?.trend ?? [],
     };
   }
@@ -1436,11 +1556,13 @@ export function detectAppraisalItemSpecialty(
         const max = Math.max(lo, hi);
         if (Number.isFinite(value) && Number.isFinite(min) && Number.isFinite(max) && max > min) {
           const pct = Math.min(100, Math.max(0, Math.round(((value - min) / (max - min)) * 100)));
+          const cleanRollText = stripAllModTags(trimmedLine)
+            .replace(/\(\s*[+-]?\d+(?:\.\d+)?\s*[-–~]\s*[+-]?\d+(?:\.\d+)?\s*\)/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
           rollEntries.push({
-            text: stripAllModTags(trimmedLine)
-              .replace(/\(\s*[+-]?\d+(?:\.\d+)?\s*[-–~]\s*[+-]?\d+(?:\.\d+)?\s*\)/g, '')
-              .replace(/\s+/g, ' ')
-              .trim(),
+            text: cleanRollText,
+            shape: normalizeModAlignShape(cleanRollText),
             value,
             min,
             max,

@@ -28,6 +28,8 @@ export interface CraftOverlayUiPrefs {
   craftSubTab?: PersistedOverlayCraftSubTab;
   currencyMode?: PersistedOverlayCurrencyMode;
   realm?: PersistedOverlayRealm;
+  autoSearchOnPaste?: boolean;
+  excludeOutliers?: boolean;
 }
 
 export interface AppraisalHistoryItem {
@@ -37,6 +39,7 @@ export interface AppraisalHistoryItem {
   rarity: string;
   rawText: string;
   updatedAt: number;
+  lastEstimatedText?: string;
 }
 
 export interface CraftOverlayHandoff {
@@ -308,6 +311,12 @@ export function loadCraftOverlayUiPrefs(): CraftOverlayUiPrefs {
     if (parsed.realm === 'kakao' || parsed.realm === 'global') {
       out.realm = parsed.realm;
     }
+    if (typeof parsed.autoSearchOnPaste === 'boolean') {
+      out.autoSearchOnPaste = parsed.autoSearchOnPaste;
+    }
+    if (typeof parsed.excludeOutliers === 'boolean') {
+      out.excludeOutliers = parsed.excludeOutliers;
+    }
     return out;
   } catch {
     return {};
@@ -351,6 +360,7 @@ export function recordAppraisalHistory(entry: Omit<AppraisalHistoryItem, 'id' | 
   if (!normalized) return loadAppraisalHistory();
   const existing = loadAppraisalHistory();
   const identityKey = `${(entry.name || entry.baseType || '').trim().toLowerCase()}::${(entry.baseType || '').trim().toLowerCase()}`;
+  const prevMatch = existing.find((item) => item.rawText.trim() === normalized);
   const deduped = existing.filter((item) => {
     if (item.rawText.trim() === normalized) return false;
     const itemKey = `${(item.name || item.baseType || '').trim().toLowerCase()}::${(item.baseType || '').trim().toLowerCase()}`;
@@ -358,16 +368,40 @@ export function recordAppraisalHistory(entry: Omit<AppraisalHistoryItem, 'id' | 
   });
   const next: AppraisalHistoryItem[] = [
     {
-      id: `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      id: prevMatch?.id ?? `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       name: entry.name || entry.baseType || '아이템',
       baseType: entry.baseType || '',
       rarity: entry.rarity || 'Rare',
       rawText: normalized,
       updatedAt: Date.now(),
+      ...(entry.lastEstimatedText ?? prevMatch?.lastEstimatedText
+        ? { lastEstimatedText: entry.lastEstimatedText ?? prevMatch?.lastEstimatedText }
+        : {}),
     },
     ...deduped,
   ].slice(0, MAX_APPRAISAL_HISTORY);
   if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CRAFT_OVERLAY_HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }
+  return next;
+}
+
+export function updateAppraisalHistoryEstimate(rawText: string, estimatedText: string): AppraisalHistoryItem[] {
+  const normalized = rawText.trim();
+  if (!normalized || !estimatedText.trim()) return loadAppraisalHistory();
+  const existing = loadAppraisalHistory();
+  let changed = false;
+  const next = existing.map((item) => {
+    if (item.rawText.trim() !== normalized) return item;
+    if (item.lastEstimatedText === estimatedText) return item;
+    changed = true;
+    return { ...item, lastEstimatedText: estimatedText };
+  });
+  if (changed && typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(CRAFT_OVERLAY_HISTORY_KEY, JSON.stringify(next));
     } catch {

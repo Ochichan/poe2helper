@@ -2,7 +2,15 @@
 
 2026년 12월 26일 · 브랜치 `feat/overlay-ux-full-polish` · 앱 1.0.14 · macOS arm64 · Chromium (Playwright)
 
-## 핵심 변경 요약 (P0 · P1 · P2 전체 반영)
+## 핵심 변경 요약 (P0 · P1 · P2 + 상용 도구 추월 퀵 시세 UX 업그레이드)
+
+0. **poe2way · Exiled Exchange 2 대비 퀵 시세 확인 UX 전면 고도화**:
+   - **원클릭 붙여넣기 즉시 조회 (`즉시조회` 토글, GGG ToS 3.30.0 준수)**: 데스크톱 앱에서 사용자가 직접 `붙여넣기` 버튼 클릭 또는 `Ctrl+V` 실행 시 추가 검색 클릭 없이 즉시 실시간 시세 조회 (글로벌 단축키·백그라운드 감시 없음).
+   - **장비 총방어/DPS 승격 스마트 프리셋 & 비장비 카테고리 수정 (`src/engine/tradeQueryBuilder.ts`)**: 방어구(EV/AR/ES)·무기(pDPS/총 DPS)는 개별 하위 티어 접두 대신 총 방어력/DPS를 자동 승격하고 핵심 2차 옵션(카오스/원소 저항 등)만 선택. 경로석(`map.waystone` + `map_tier`), 서판(`map.tablet`), 주얼(`jewel`), 젬(`gem` + 레벨/퀄/소켓), 화폐(`type` 직검색), 플라스크/호신부가 `weapon`으로 오분류되던 버그 수정.
+   - **0건·저표본 1클릭 조건 완화 사다리 (`buildRelaxedQuerySteps`) & 필터 변경(Dirty) 감지**: 조건 변경 시 CTA가 `조건 변경됨 · 다시 검색`으로 전환되고, 0건 검색 시 `1단계 자동 완화 + 재검색` 및 단계별 칩(`iLv 해제`, `오차 완화`, `저항 합산 전환`, `전체 온라인 포함`, `최저 중요도 옵션 제외`)을 1클릭 실행.
+   - **통합 컴팩트 시세 히어로 + 인게임 `~b/o` 급처/적정가 복사 + 이상치 제외 토글 + PoB2 1줄 상시 배너**: 상단 카드를 압축해 매물 목록 가시 영역을 확대하고, `급처 55D`/`적정 68D` 클릭으로 `~b/o 55 divine` 창고 메모를 즉시 복사. 히스토그램에서 `저가 이상치 N건 제외` 토글로 시세조작 매물을 제외/복원하며, `시세` 탭 상단에 현재 빌드 DPS/EHP 영향 및 `장착 1:1 비교` 1클릭 진입을 상시 노출.
+   - **좌측 1:1 비교 카드 고정 헤더·푸터 + 티어 시각 위계 + 휠 수치 조절 + 고정 속성(Implicit) 클릭 토글**: `P1`/`S1` 골드 하이라이트, 1.5px 롤 품질 바, 입력창 마우스 휠 `±1`(`Shift+휠 ±5`), `합산 필터`·`핵심만/전체/해제`·`오차 75~100%` 하단 고정.
+   - **컴팩트(480px) 상단 퀵바 + 다중 컬럼 정렬 + 골드 수수료 + 빌드 연동 경로석/고유 롤 클릭 필터**: 컴팩트 모드 상단에 `이름 · 추정가 · 검색 · 옵션 접기` 1줄 퀵바를 고정하고, 매물 테이블 `가격/iLvl/주스탯/등록` 컬럼 정렬·즉시 구매 골드 수수료(`4.2k G`)·히스토리 캐시 가격(`역병 가죽 68 Div`)·키보드 단축키(`R`/`C`/`W`/`S`/`A`/`D`)를 추가.
 
 1. **P0 — 검색 필터 정밀도 · 매물 스캔 속도 · 시장 신뢰도 · 오버레이 제작 가이드 컴팩트화**:
    - **인라인 Min/Max 편집 + 클릭형 장비/베이스/소켓/iLv 필터 + Pseudo 합산 필터 + 스마트 프리셋 (`src/engine/tradeQueryBuilder.ts`, `src/components/ItemAppraisalOverlay.tsx`)**:
@@ -34,8 +42,8 @@
 
 | 검증 항목 | 관측 결과 | 재현 방법 / 근거 |
 |---|---|---|
-| 전체 Vitest 스위트 | **148개 파일 통과 · 1,454개 통과 · 0개 실패** (3파일/52개 조건부 제외) | `npm test` |
-| 오버레이 · 비교 · 특화뷰 단위/SSR 테스트 | **7/7 통과** (스마트 프리셋·인라인 Min/Max·장비/베이스/소켓/Pseudo·히스토그램 이상치·경로석/고유/화폐·장착 장비·서브탭) | [craftOverlay.test.tsx](../../../tests/craftOverlay.test.tsx) |
+| 전체 Vitest 스위트 | **148개 파일 통과 · 1,455개 통과 · 0개 실패** (3파일/52개 조건부 제외) | `npm test` |
+| 오버레이 · 비교 · 특화뷰 단위/SSR 테스트 | **8/8 통과** (장비 EV/DPS 스마트 승격·비장비 카테고리·1클릭 완화 사다리·인라인 Min/Max·히스토그램 이상치·경로석/고유/화폐·다중 정렬·골드 수수료) | [craftOverlay.test.tsx](../../../tests/craftOverlay.test.tsx) |
 | Rust 네이티브 오버레이 & CLI | `cargo fmt --all --check` PASS · `cargo clippy --workspace --all-targets -- -D warnings` **0경고** · `wraeclast-ctl` **6/6** · `poe2helper --lib` **96 passed / 0 failed** (2 ignored) | [overlay.rs](../../../src-tauri/src/overlay.rs) |
 | 헤드리스 Chromium 실브라우저 E2E | **6/6 시나리오 통과 · `console.error` 0건 · `pageerror` 0건** — `1080×700` P0 필터/히스토그램/이상치/호버 미리보기/`↑↓` 키보드 전환 · 경로석 위험 체크 · 제작 전후 Diff(`+ 신규`) · 제작 가이드 4서브탭 · `480×820` 클릭통과 · `380×720` 무오버플로(`380===380`) · 메인 창 작업대 | [results.json](results.json) · [craft-overlay-smoke.mjs](../../../scripts/craft-overlay-smoke.mjs) |
 | 정적 분석 · 의존성 · 번들 · 벤더 | `tsc --noEmit` 0오류 · `oxlint` **0경고 0오류**(539파일) · `depcruise` **0위반**(618모듈) · `vite build` 성공 · `vendor-pob2 --verify` 1,293파일 통과 | `npm run typecheck && npm run lint && npm run depcruise && npm run build` |

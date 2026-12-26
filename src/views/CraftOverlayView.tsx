@@ -650,7 +650,7 @@ export function CraftOverlayView({
         </span>
         <span className="craft-overlay-shortcuts mono">
           {shortcutsActive && `표시 ${status.toggleShortcut} · 통과 ${status.clickThroughShortcut} · `}
-          Esc 숨김 · ↑↓ 비교 · Enter 검색 · 1/2/3 탭
+          Esc 숨김 · ↑↓ 비교 · Enter 검색 · R 새로고침 · C 급처가 · W 귓속말 · 1/2/3 탭
         </span>
       </footer>
     </div>
