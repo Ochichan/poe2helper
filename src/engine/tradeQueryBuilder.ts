@@ -293,11 +293,12 @@ function extractModLinesWithRawTags(rawText: string): Array<{ rawLine: string; c
 }
 
 function extractPrimaryValue(cleanText: string): number | null {
-  const nums = (cleanText.match(/[+-]?\d+(?:\.\d+)?/g) ?? [])
+  const normalized = cleanText.replace(/\b1\s*초마다/g, '초마다');
+  const nums = (normalized.match(/[+-]?\d+(?:\.\d+)?/g) ?? [])
     .map((token) => Number(token))
     .filter((n) => Number.isFinite(n));
   if (nums.length === 0) return null;
-  if (nums.length >= 2 && /Adds\s+\d+|피해\s+\d+/.test(cleanText)) {
+  if (nums.length >= 2 && /Adds\s+\d+|피해\s+\d+/.test(normalized)) {
     return Math.round(((nums[0] + nums[1]) / 2) * 10) / 10;
   }
   return nums[0];

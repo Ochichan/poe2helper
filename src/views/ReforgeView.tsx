@@ -101,6 +101,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const setSubTab = store.setReforgeSubTab;
 
   const craftOpen = subTab === 'guide' || subTab === 'db' || subTab === 'craft';
+  const needsCraftDb = craftOpen || subTab === 'appraise';
   const [loadedDb, setDb] = useState<{ version: string; data: CraftDb } | null>(null);
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -148,7 +149,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
     };
   }, [select, setGuideRawText]);
   useEffect(() => {
-    if (!craftOpen || db) return;
+    if (!needsCraftDb || db) return;
     let active = true;
     setLoadError('');
     loadCraftDb(version).then(value => {
@@ -157,7 +158,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       if (active) setLoadError(String(error));
     });
     return () => { active = false; };
-  }, [craftOpen, db, retry, version]);
+  }, [needsCraftDb, db, retry, version]);
   useEffect(() => {
     if (subTab === 'craft') setSimOpened(true);
   }, [subTab]);
@@ -488,7 +489,26 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       </Suspense>}
 
       {subTab === 'appraise' && (
-        <TradeAppraisalWorkbench store={store} />
+        <TradeAppraisalWorkbench
+          store={store}
+          db={db}
+          craftSelection={selection}
+          onCraftSelectionChange={(next) => select(next, { preserveRawText: true })}
+          onOpenSimulator={() => setSubTab('craft')}
+          onOpenOverlay={(rawText) => {
+            saveCraftOverlayHandoff({ selection, rawText });
+            if (craftOverlay.supported) {
+              void craftOverlay.setOpen(!craftOverlay.status.visible);
+            } else {
+              store.pushToast(
+                'gold',
+                '투명·클릭통과 오버레이는 데스크톱 앱 전용',
+                'Windows·macOS 데스크톱 앱에서 바로 띄울 수 있으며, 웹에서는 주소 뒤에 ?window=craft-overlay 로 미리볼 수 있습니다.',
+              );
+            }
+          }}
+          overlayVisible={craftOverlay.status.visible}
+        />
       )}
 
       {subTab === 'appraise' && item && evaluation && (
