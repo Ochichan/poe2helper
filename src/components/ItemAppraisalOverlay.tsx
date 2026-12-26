@@ -511,7 +511,18 @@ export function ItemAppraisalOverlay({
     delta: AppraisalBuildDelta;
   } | null>(null);
   const [listingBuildEvaluating, setListingBuildEvaluating] = useState(false);
+  const listingBuildGenRef = useRef(0);
+  const rawTypingRef = useRef(false);
+  const historyDebounceRef = useRef<number | null>(null);
   const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
+
+  useEffect(() => {
+    return () => {
+      if (historyDebounceRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(historyDebounceRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -575,15 +586,30 @@ export function ItemAppraisalOverlay({
       setCompareTarget('listing');
     }
     setDraft(parsedDraft);
+    if (historyDebounceRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(historyDebounceRef.current);
+      historyDebounceRef.current = null;
+    }
     if (parsedDraft && rawText.trim().length > 8) {
-      setHistory(
-        recordAppraisalHistory({
-          name: parsedDraft.itemName || parsedDraft.baseType || '아이템',
-          baseType: parsedDraft.baseType,
-          rarity: parsedDraft.rarity,
-          rawText,
-        }),
-      );
+      const commitHistory = () => {
+        setHistory(
+          recordAppraisalHistory({
+            name: parsedDraft.itemName || parsedDraft.baseType || '아이템',
+            baseType: parsedDraft.baseType,
+            rarity: parsedDraft.rarity,
+            rawText,
+          }),
+        );
+      };
+      if (rawTypingRef.current && typeof window !== 'undefined') {
+        historyDebounceRef.current = window.setTimeout(() => {
+          rawTypingRef.current = false;
+          historyDebounceRef.current = null;
+          commitHistory();
+        }, 700);
+      } else {
+        commitHistory();
+      }
     }
     setLiveListings([]);
     setListingsAreSample(false);
@@ -591,6 +617,8 @@ export function ItemAppraisalOverlay({
     setTotalResultCount(null);
     setSelectedListingId(null);
     setHoveredListingId(null);
+    listingBuildGenRef.current += 1;
+    setListingBuildEvaluating(false);
     setListingBuildDelta(null);
     setPriceBand(null);
     setOptionPremium(null);
@@ -780,7 +808,14 @@ export function ItemAppraisalOverlay({
     return listingItemView;
   }, [effectiveCompareTarget, prevItemView, equippedItemView, myItemView, listingItemView]);
 
-  const showDualColumns = layoutMode === 'compare' && Boolean(leftColumnItem && rightColumnItem);
+  // Always keep both columns visible when actively comparing against Equipped Gear or Craft Diff,
+  // even outside `compare` layout, so the appraised item never disappears.
+  const showDualColumns =
+    effectiveCompareTarget === 'craft_diff'
+      ? Boolean(prevItemView && myItemView)
+      : effectiveCompareTarget === 'equipped'
+        ? Boolean(equippedItemView && myItemView)
+        : layoutMode === 'compare' && Boolean(leftColumnItem && rightColumnItem);
   const allowLeftFilterEdits = effectiveCompareTarget === 'listing';
 
   const aligned = useMemo(
@@ -1112,25 +1147,39 @@ export function ItemAppraisalOverlay({
     [draft, currentQuery, store.selectedLeague, realm, divineRate, store.marketRates, currentQueryKey],
   );
 
-  // Evaluate selected market listing against the user's PoB2 build on demand
+  // Invalidate any in-flight or displayed listing build comparison when selection or slot changes
+  useEffect(() => {
+    listingBuildGenRef.current += 1;
+    setListingBuildEvaluating(false);
+    setListingBuildDelta((prev) =>
+      prev && prev.listingId === selectedListing?.id && prev.delta.slotId === effectiveSlotId ? prev : null,
+    );
+  }, [selectedListing?.id, effectiveSlotId, rawText]);
+
+  // Evaluate selected market listing against the user's PoB2 build on demand (guarded against stale completions)
   const handleEvaluateSelectedListingBuild = useCallback(async () => {
     if (!selectedListing) return;
+    const gen = ++listingBuildGenRef.current;
+    const targetListingId = selectedListing.id;
+    const targetListingName = selectedListing.name;
+    const targetSlotId = effectiveSlotId;
     setListingBuildEvaluating(true);
     try {
       const pobAvailable = Boolean(store.pobPrecise?.view.available && store.pobPrecise?.withBuild);
       if (pobAvailable) {
         const pobSlotName =
-          effectiveSlotId === 'weapon' || effectiveSlotId === 'offhand'
-            ? GEAR_SLOT_TO_POB_SLOT[effectiveSlotId] + ['', ' Swap', ' Set 3'][activeGearSet(store.pob2State) - 1]
-            : GEAR_SLOT_TO_POB_SLOT[effectiveSlotId];
+          targetSlotId === 'weapon' || targetSlotId === 'offhand'
+            ? GEAR_SLOT_TO_POB_SLOT[targetSlotId] + ['', ' Swap', ' Set 3'][activeGearSet(store.pob2State) - 1]
+            : GEAR_SLOT_TO_POB_SLOT[targetSlotId];
         const englishRaw = toPob2EnglishItemText(selectedListing.pobRawText, dictionary);
         const res = await store.pobPrecise!.withBuild((call) =>
           call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }),
         );
+        if (gen !== listingBuildGenRef.current) return;
         setListingBuildDelta({
-          listingId: selectedListing.id,
-          listingName: selectedListing.name,
-          delta: deltaFromSwapPower(effectiveSlotId, res, store.pob2State.level),
+          listingId: targetListingId,
+          listingName: targetListingName,
+          delta: deltaFromSwapPower(targetSlotId, res, store.pob2State.level),
         });
       } else if (store.pob2Bundle) {
         const cmp = comparePastedItemAgainstSlot(
@@ -1139,16 +1188,17 @@ export function ItemAppraisalOverlay({
           store.pob2Bundle.socketables,
           store.pob2State,
           selectedListing.pobRawText,
-          effectiveSlotId,
+          targetSlotId,
         );
+        if (gen !== listingBuildGenRef.current) return;
         if (cmp) {
           const findRow = (key: string) => cmp.rows.find((r) => r.key === key)?.delta ?? 0;
           setListingBuildDelta({
-            listingId: selectedListing.id,
-            listingName: selectedListing.name,
+            listingId: targetListingId,
+            listingName: targetListingName,
             delta: {
               source: 'ts_fallback',
-              slotId: effectiveSlotId,
+              slotId: targetSlotId,
               dpsDeltaPct: cmp.dpsDeltaPct,
               ehpDeltaPct: cmp.ehpDeltaPct,
               eleResDeltaPct: findRow('eleResPct'),
@@ -1162,21 +1212,22 @@ export function ItemAppraisalOverlay({
         }
       }
     } catch (err) {
+      if (gen !== listingBuildGenRef.current) return;
       store.pushToast?.(
         'crimson',
         '매물 장착 비교 실패',
         err instanceof Error ? err.message : 'PoB2 비교 중 오류가 발생했습니다.',
       );
     } finally {
-      setListingBuildEvaluating(false);
+      if (gen === listingBuildGenRef.current) setListingBuildEvaluating(false);
     }
   }, [selectedListing, store, effectiveSlotId, dictionary]);
 
-  // Overlay keyboard navigation: Esc hide, Up/Down step listings, Enter search, 1/2/3 tabs
+  // Overlay-only keyboard navigation: Esc hide, Up/Down step listings, Enter search, 1/2/3 tabs
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || mode !== 'overlay') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       const inEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
@@ -1187,7 +1238,7 @@ export function ItemAppraisalOverlay({
           setRawDrawerOpen(false);
           return;
         }
-        if (mode === 'overlay' && onRequestClose && !inEditable) {
+        if (onRequestClose && !inEditable) {
           e.preventDefault();
           onRequestClose();
         }
@@ -1223,7 +1274,7 @@ export function ItemAppraisalOverlay({
         return;
       }
       if (e.key === 'Enter' && activeTab === 'market' && draft && !searching && !rateLimit.inCooldown) {
-        if (tag === 'button' || tag === 'a') return;
+        if (target?.closest('button, a, summary, [role="button"], [role="tab"]')) return;
         e.preventDefault();
         void handleLiveSearch();
       }
@@ -1647,7 +1698,31 @@ export function ItemAppraisalOverlay({
             aria-label="감정할 아이템 원문 입력"
             placeholder="아이템 원문을 붙여넣으세요..."
             value={rawText}
-            onChange={(e) => onRawTextChange(e.target.value)}
+            onPaste={() => {
+              rawTypingRef.current = false;
+            }}
+            onChange={(e) => {
+              rawTypingRef.current = true;
+              onRawTextChange(e.target.value);
+            }}
+            onBlur={() => {
+              if (!rawTypingRef.current) return;
+              rawTypingRef.current = false;
+              if (historyDebounceRef.current !== null && typeof window !== 'undefined') {
+                window.clearTimeout(historyDebounceRef.current);
+                historyDebounceRef.current = null;
+              }
+              if (draft && rawText.trim().length > 8) {
+                setHistory(
+                  recordAppraisalHistory({
+                    name: draft.itemName || draft.baseType || '아이템',
+                    baseType: draft.baseType,
+                    rarity: draft.rarity,
+                    rawText,
+                  }),
+                );
+              }
+            }}
           />
         </div>
       )}
@@ -1869,6 +1944,7 @@ export function ItemAppraisalOverlay({
                         onKeyDown={(e) => {
                           if (propClickable && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
+                            e.stopPropagation();
                             handleTogglePropertyFilter(propFilter!.filterKey);
                           }
                         }}
@@ -1965,6 +2041,7 @@ export function ItemAppraisalOverlay({
                         onKeyDown={(e) => {
                           if (leftClickable && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
+                            e.stopPropagation();
                             toggleModFilter(row.draftModId);
                           }
                         }}

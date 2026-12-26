@@ -230,6 +230,19 @@
   overflow: visible;
 }
 
+.iao-root.is-layout-compact .iao-mod-cell,
+.iao-root.is-layout-compact .iao-prop-cell {
+  padding-left: 5px;
+  padding-right: 5px;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.iao-root.is-layout-compact .iao-col-head {
+  padding: 5px 6px;
+  font-size: 11px;
+}
+
 @media (max-width: 820px) {
   .iao-workspace {
     display: flex !important;

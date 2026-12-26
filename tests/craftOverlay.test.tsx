@@ -15,6 +15,7 @@ import {
   resolveEquippedGearRawText,
   resolveListingPrimaryDisplay,
 } from '../src/engine/itemComparisonEngine';
+import { withRawText } from '../src/engine/pobItemText';
 import {
   applySmartModPreset,
   parseItemForTradeQuery,
@@ -344,11 +345,19 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
     expect(eqFilters?.ev).toBeDefined();
     expect(eqFilters?.rune_sockets).toEqual({ min: 2 });
 
-    // Enabling Pseudo Total Ele Res auto-disables individual elemental res mods
-    const pseudoToggled = togglePseudoStat(allDraft, 'pseudo-ele-res');
-    expect(pseudoToggled.pseudoTotals.find((p) => p.id === 'pseudo-ele-res')?.enabled).toBe(true);
-    const lightMod = pseudoToggled.mods.find((m) => m.text.includes('번개 저항'));
-    expect(lightMod?.enabled).toBe(false);
+    // Enabling Pseudo Total Ele Res auto-disables individual elemental res mods,
+    // disabling it restores those exact mods, and 'all' preset clears pseudoTotals cleanly
+    const pseudoOn = togglePseudoStat(allDraft, 'pseudo-ele-res');
+    expect(pseudoOn.pseudoTotals.find((p) => p.id === 'pseudo-ele-res')?.enabled).toBe(true);
+    expect(pseudoOn.mods.find((m) => m.text.includes('번개 저항'))?.enabled).toBe(false);
+
+    const pseudoOff = togglePseudoStat(pseudoOn, 'pseudo-ele-res');
+    expect(pseudoOff.pseudoTotals.find((p) => p.id === 'pseudo-ele-res')?.enabled).toBe(false);
+    expect(pseudoOff.mods.find((m) => m.text.includes('번개 저항'))?.enabled).toBe(true);
+
+    const resetAllFromPseudo = applySmartModPreset(pseudoOn, 'all');
+    expect(resetAllFromPseudo.pseudoTotals.every((p) => !p.enabled)).toBe(true);
+    expect(resetAllFromPseudo.mods.find((m) => m.text.includes('번개 저항'))?.enabled).toBe(true);
 
     // Price distribution histogram detects low price-fixer outlier (11 Div vs 55–99 Div cluster)
     const dist = computePriceDistribution(scenario.sampleListings, 'divine', 112);
@@ -389,6 +398,27 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       expect(uniqSpec.avgPerfectionPct).toBe(85);
     }
 
+    // Actual PoE2 Alt-copy format `72(50-75)%` must preserve roll ranges before itemCopyForParsing strips them
+    const altUniqueRaw = [
+      'Item Class: Body Armours',
+      'Rarity: Unique',
+      'Ghostwrithe',
+      'Tattered Robe',
+      '--------',
+      'Item Level: 80',
+      '--------',
+      '72(50-75)% increased Energy Shield',
+      '+115(100-120) to maximum Energy Shield',
+    ].join('\n');
+    const altUniqView = parseComparisonItem(altUniqueRaw, { db: DB })!;
+    const altUniqSpec = detectAppraisalItemSpecialty(altUniqueRaw, altUniqView);
+    expect(altUniqSpec.kind).toBe('unique');
+    if (altUniqSpec.kind === 'unique') {
+      expect(altUniqSpec.rollEntries.length).toBe(2);
+      expect(altUniqSpec.rollEntries[0]).toMatchObject({ value: 72, min: 50, max: 75, perfectionPct: 88 });
+      expect(altUniqSpec.rollEntries[1]).toMatchObject({ value: 115, min: 100, max: 120, perfectionPct: 75 });
+    }
+
     const currencyRaw = '아이템 종류: 중첩 가능 화폐\n아이템 희귀도: 화폐\n신성한 오브\n--------\n중첩 크기: 5/20';
     const currView = parseComparisonItem(currencyRaw, { db: DB })!;
     const currSpec = detectAppraisalItemSpecialty(currencyRaw, currView, makeStubStore().marketRates);
@@ -398,12 +428,13 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       expect(currSpec.stackEx).toBe(560);
     }
 
+    // Equipped gear resolver respects active weapon set AND ignores stale rawText when rawTextKey mismatches
     const stub = makeStubStore();
     stub.pob2State.gear.body_armour = {
       slotId: 'body_armour',
       slotKo: '갑옷',
       runeSlotKeys: ['armour', 'body_armour'],
-      nameKo: '장착 갑옷',
+      nameKo: '최신 갑옷',
       baseType: 'Vile Robe',
       rarity: 'rare',
       itemLevel: 82,
@@ -411,12 +442,45 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       maxSockets: 3,
       socketedIds: [],
       modLines: ['+90 to maximum Energy Shield'],
+      rawText: 'Rarity: Rare\n구버전 갑옷\nOld Robe\n--------\nEnergy Shield: 120',
+      rawTextKey: 'stale-signature-mismatch',
     };
-    const equipped = resolveEquippedGearRawText(stub.pob2State, 'body_armour');
-    expect(equipped?.name).toBe('장착 갑옷');
-    expect(equipped?.rawText).toContain('Vile Robe');
-    expect(equipped?.rawText).toContain('Energy Shield: 745');
-    expect(equipped?.rawText).toContain('+90 to maximum Energy Shield');
+    const equippedStale = resolveEquippedGearRawText(stub.pob2State, 'body_armour');
+    expect(equippedStale?.name).toBe('최신 갑옷');
+    expect(equippedStale?.rawText).toContain('Vile Robe');
+    expect(equippedStale?.rawText).toContain('Energy Shield: 745');
+    expect(equippedStale?.rawText).not.toContain('구버전 갑옷');
+
+    const matchingWeapon2 = withRawText(
+      {
+        slotId: 'weapon',
+        slotKo: '무기',
+        runeSlotKeys: ['weapon'],
+        nameKo: '2세트 지팡이',
+        baseType: 'Chiming Staff',
+        rarity: 'rare',
+        itemLevel: 80,
+        maxSockets: 1,
+        socketedIds: [],
+        modLines: ['+3 to Level of all Spell Skills'],
+      },
+      'Rarity: Rare\n2세트 지팡이\nChiming Staff\n--------\n+3 to Level of all Spell Skills',
+    );
+    stub.pob2State.activeWeaponSet = 2;
+    stub.pob2State.gear.weapon = {
+      ...matchingWeapon2,
+      nameKo: '1세트 마법봉',
+      baseType: 'Twisted Wand',
+      rawText: undefined,
+      rawTextKey: undefined,
+    };
+    stub.pob2State.weaponSet2 = {
+      weapon: matchingWeapon2,
+      offhand: stub.pob2State.gear.offhand,
+    };
+    const equippedSet2 = resolveEquippedGearRawText(stub.pob2State, 'weapon');
+    expect(equippedSet2?.name).toBe('2세트 지팡이');
+    expect(equippedSet2?.rawText).toContain('Chiming Staff');
 
     // Query cache helper resets cleanly
     clearTrade2QueryCacheForTests();

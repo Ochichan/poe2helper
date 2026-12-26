@@ -45,6 +45,8 @@ export interface TradeQueryPseudoStat {
   rawValue: number;
   minValue: number;
   enabled: boolean;
+  /** IDs of individual mods disabled when this pseudo filter was enabled, restored on disable. */
+  replacedModIds?: string[];
 }
 
 export interface TradeEquipmentFilters {
@@ -485,11 +487,16 @@ export function applySmartModPreset(
   mode: ModFilterPresetMode,
   smartLimit = 3,
 ): TradeItemQueryDraft {
+  const clearedPseudos = draft.pseudoTotals.map((p) => ({
+    ...p,
+    enabled: false,
+    replacedModIds: undefined,
+  }));
   if (mode === 'none') {
     return {
       ...draft,
       mods: draft.mods.map((m) => ({ ...m, enabled: false })),
-      pseudoTotals: draft.pseudoTotals.map((p) => ({ ...p, enabled: false })),
+      pseudoTotals: clearedPseudos,
     };
   }
   if (mode === 'all') {
@@ -499,6 +506,7 @@ export function applySmartModPreset(
         ...m,
         enabled: m.matched && m.modKind !== 'rune' && m.modKind !== 'enchant',
       })),
+      pseudoTotals: clearedPseudos,
     };
   }
   const eligible = draft.mods
@@ -509,35 +517,56 @@ export function applySmartModPreset(
   return {
     ...draft,
     mods: draft.mods.map((m) => ({ ...m, enabled: picked.has(m.id) })),
-    pseudoTotals: draft.pseudoTotals.map((p) => ({ ...p, enabled: false })),
+    pseudoTotals: clearedPseudos,
   };
+}
+
+function modMatchesPseudoComponent(pseudoId: string, mod: TradeQueryModFilter): boolean {
+  if (pseudoId === 'pseudo-ele-res') return isIndividualEleResMod(mod.text);
+  if (pseudoId === 'pseudo-all-attr') return isIndividualAttrMod(mod.text);
+  if (pseudoId === 'pseudo-life') {
+    return /to maximum life|생명력 최대치/i.test(mod.text) && !/%/.test(mod.text);
+  }
+  return false;
 }
 
 export function togglePseudoStat(draft: TradeItemQueryDraft, pseudoId: string): TradeItemQueryDraft {
   const target = draft.pseudoTotals.find((p) => p.id === pseudoId);
   if (!target) return draft;
   const nextEnabled = !target.enabled;
+
+  if (nextEnabled) {
+    const replacedModIds: string[] = [];
+    const nextMods = draft.mods.map((m) => {
+      if (modMatchesPseudoComponent(pseudoId, m)) {
+        if (m.enabled) replacedModIds.push(m.id);
+        return { ...m, enabled: false };
+      }
+      return m;
+    });
+    return {
+      ...draft,
+      pseudoTotals: draft.pseudoTotals.map((p) =>
+        p.id === pseudoId ? { ...p, enabled: true, replacedModIds } : p,
+      ),
+      mods: nextMods,
+    };
+  }
+
+  const restoreIds = new Set(target.replacedModIds ?? []);
+  const nextMods = draft.mods.map((m) => {
+    if (!m.matched || m.modKind === 'rune' || m.modKind === 'enchant') return m;
+    if (restoreIds.size > 0) {
+      return restoreIds.has(m.id) ? { ...m, enabled: true } : m;
+    }
+    return modMatchesPseudoComponent(pseudoId, m) ? { ...m, enabled: true } : m;
+  });
   return {
     ...draft,
-    pseudoTotals: draft.pseudoTotals.map((p) => (p.id === pseudoId ? { ...p, enabled: nextEnabled } : p)),
-    mods: nextEnabled
-      ? draft.mods.map((m) => {
-          if (pseudoId === 'pseudo-ele-res' && isIndividualEleResMod(m.text)) {
-            return { ...m, enabled: false };
-          }
-          if (pseudoId === 'pseudo-all-attr' && isIndividualAttrMod(m.text)) {
-            return { ...m, enabled: false };
-          }
-          if (
-            pseudoId === 'pseudo-life' &&
-            /to maximum life|생명력 최대치/i.test(m.text) &&
-            !/%/.test(m.text)
-          ) {
-            return { ...m, enabled: false };
-          }
-          return m;
-        })
-      : draft.mods,
+    pseudoTotals: draft.pseudoTotals.map((p) =>
+      p.id === pseudoId ? { ...p, enabled: false, replacedModIds: undefined } : p,
+    ),
+    mods: nextMods,
   };
 }
 

@@ -10,6 +10,7 @@ import type { CraftDb } from '../types/craftDb';
 import type { GearSlotId, Pob2BuildState } from '../types/pob2';
 import type { ItemCategory, MarketRatesPayload } from '../types/poe2';
 import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
+import { activeGearSet, gearInWeaponSet } from './activeGear';
 import {
   inspectCraftGuideItem,
   type IlvlCutoffReport,
@@ -18,6 +19,7 @@ import {
 } from './craftGuideEngine';
 import { itemCopyForParsing } from './itemCopyText';
 import { parsePoe2ItemText } from './itemParser';
+import { hasCurrentRawText } from './pobItemText';
 import type { Trade2FetchedListing } from './trade2ItemToPob';
 import { resolveCurrencyRateEx } from './trade2ItemToPob';
 import type { TradeItemQueryDraft, TradeModKind } from './tradeQueryBuilder';
@@ -1406,19 +1408,39 @@ export function detectAppraisalItemSpecialty(
     };
   }
 
-  // 3. Unique item roll perfection & trend
+  // 3. Unique item roll perfection & trend (extract ranges from original raw text BEFORE itemCopyForParsing strips them)
   if (item.rarity === 'Unique') {
     const rollEntries: UniqueRollEntry[] = [];
-    for (const line of normalized.split('\n')) {
-      const bracketMatch = line.match(/([+-]?\d+(?:\.\d+)?)\s*%?\s*\(\s*(\d+(?:\.\d+)?)\s*[-–~]\s*(\d+(?:\.\d+)?)\s*\)/);
+    const rawLines = rawText.replace(/\r\n/g, '\n').split('\n');
+    for (const rawLine of rawLines) {
+      const trimmedLine = rawLine.trim();
+      if (
+        !trimmedLine ||
+        /^-{4,}$/.test(trimmedLine) ||
+        /^(?:Item Class|Rarity|Item Level|Quality|Sockets|Requirements|Level|Str|Dex|Int|Armour|Evasion|Energy Shield|아이템 종류|아이템 희귀도|아이템 레벨|퀄리티|홈|요구사항|요구 레벨)\s*:/i.test(
+          trimmedLine,
+        ) ||
+        trimmedLine.startsWith('{')
+      ) {
+        continue;
+      }
+      // Matches both actual PoE2 Alt-copy `72(50-75)%` and `76%(40-80)` formats
+      const bracketMatch = trimmedLine.match(
+        /([+-]?\d+(?:\.\d+)?)\s*%?\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*[-–~]\s*([+-]?\d+(?:\.\d+)?)\s*\)/,
+      );
       if (bracketMatch) {
-        const value = Math.abs(Number(bracketMatch[1]));
-        const min = Number(bracketMatch[2]);
-        const max = Number(bracketMatch[3]);
+        const value = Number(bracketMatch[1]);
+        const lo = Number(bracketMatch[2]);
+        const hi = Number(bracketMatch[3]);
+        const min = Math.min(lo, hi);
+        const max = Math.max(lo, hi);
         if (Number.isFinite(value) && Number.isFinite(min) && Number.isFinite(max) && max > min) {
           const pct = Math.min(100, Math.max(0, Math.round(((value - min) / (max - min)) * 100)));
           rollEntries.push({
-            text: stripAllModTags(line).replace(/\(\s*\d+(?:\.\d+)?\s*[-–~]\s*\d+(?:\.\d+)?\s*\)/g, '').trim(),
+            text: stripAllModTags(trimmedLine)
+              .replace(/\(\s*[+-]?\d+(?:\.\d+)?\s*[-–~]\s*[+-]?\d+(?:\.\d+)?\s*\)/g, '')
+              .replace(/\s+/g, ' ')
+              .trim(),
             value,
             min,
             max,
@@ -1450,16 +1472,22 @@ export function detectAppraisalItemSpecialty(
 
 /**
  * Resolves the player's currently equipped item text for a given gear slot from `pob2State`
- * so the 1:1 comparison pane can directly compare against equipped gear.
+ * using the active weapon set (`gearInWeaponSet`) and trusting `rawText` only when its
+ * `rawTextKey` signature still matches (`hasCurrentRawText`).
  */
 export function resolveEquippedGearRawText(
   pob2State: Pob2BuildState | null | undefined,
   slotId: GearSlotId,
 ): { name: string; rawText: string } | null {
-  const gear = pob2State?.gear?.[slotId];
+  if (!pob2State) return null;
+  const activeGear = gearInWeaponSet(pob2State, activeGearSet(pob2State));
+  const gear = activeGear?.[slotId];
   if (!gear) return null;
   const displayName = gear.nameKo || gear.baseType || '장착 장비';
-  const rawFromSlot = typeof gear.rawText === 'string' && gear.rawText.trim().length > 8 ? gear.rawText.trim() : '';
+  const rawFromSlot =
+    hasCurrentRawText(gear) && typeof gear.rawText === 'string' && gear.rawText.trim().length > 8
+      ? gear.rawText.trim()
+      : '';
   if (rawFromSlot) {
     return { name: displayName, rawText: rawFromSlot };
   }

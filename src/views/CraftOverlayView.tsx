@@ -369,12 +369,9 @@ export function CraftOverlayView({
     }
   }, [isDesktop]);
 
-  // Connect live PoB2 precise engine inside the overlay when desktop/WASM runtime is available.
-  const overlayPobPrecise = usePobPrecise(
-    effectivePob2State,
-    pob2Bundle,
-    !initialDb && (activeTab === 'build' || activeTab === 'craft'),
-  );
+  // Connect live PoB2 precise engine inside the overlay whenever an item is appraised or build/craft tabs are active.
+  const pobPreciseEnabled = !initialDb && Boolean(rawText.trim() || activeTab === 'build' || activeTab === 'craft');
+  const overlayPobPrecise = usePobPrecise(effectivePob2State, pob2Bundle, pobPreciseEnabled);
 
   // Read-only AppStore projection for ItemAppraisalOverlay & CraftGuidePanel inside the overlay window.
   const overlayStore = useMemo<AppStore>(
@@ -386,7 +383,7 @@ export function CraftOverlayView({
         craftExchange: ctx.craftExchange,
         pob2State: effectivePob2State,
         pob2Bundle,
-        pobPrecise: overlayPobPrecise.view.available ? overlayPobPrecise : undefined,
+        pobPrecise: pobPreciseEnabled && overlayPobPrecise.view.available ? overlayPobPrecise : undefined,
         displayPrefs: ctx.displayPrefs,
         sendAiMessage: async (prompt: string) => {
           await handleFocusMain('ask-ai-coach', prompt);
@@ -405,6 +402,7 @@ export function CraftOverlayView({
       isDesktop,
       overlayPobPrecise,
       pob2Bundle,
+      pobPreciseEnabled,
     ],
   );
 
