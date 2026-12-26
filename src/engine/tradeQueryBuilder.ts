@@ -21,10 +21,22 @@ export interface TradeQueryModFilter {
   templateText: string | null;
   rawValue: number | null;
   minValue: number | null;
+  maxValue?: number | null;
   enabled: boolean;
   modKind: TradeModKind;
   matched: boolean;
 }
+
+export type ModFilterPresetMode = 'smart' | 'all' | 'none';
+export type PropertyFilterKey =
+  | 'evasion'
+  | 'armour'
+  | 'energyShield'
+  | 'physDps'
+  | 'eleDps'
+  | 'ilvl'
+  | 'sockets'
+  | 'baseType';
 
 export interface TradeQueryPseudoStat {
   id: string;
@@ -341,14 +353,16 @@ function matchStatEntry(
   return candidates[0].entry;
 }
 
-function extractEquipmentDefences(rawText: string): { ar?: number; ev?: number; es?: number } {
+function extractEquipmentDefences(rawText: string): { ar?: number; ev?: number; es?: number; sockets?: number } {
   const arMatch = rawText.match(/^(?:Armour|방어도)\s*:\s*(\d+)/im);
   const evMatch = rawText.match(/^(?:Evasion(?: Rating)?|회피(?: 등급)?)\s*:\s*(\d+)/im);
   const esMatch = rawText.match(/^(?:Energy Shield|에너지 보호막)\s*:\s*(\d+)/im);
+  const runeSocketMatch = rawText.match(/^(?:Rune Sockets|룬 소켓)\s*:\s*(\d+)/im);
   return {
     ...(arMatch ? { ar: Number(arMatch[1]) } : {}),
     ...(evMatch ? { ev: Number(evMatch[1]) } : {}),
     ...(esMatch ? { es: Number(esMatch[1]) } : {}),
+    ...(runeSocketMatch ? { sockets: Number(runeSocketMatch[1]) } : {}),
   };
 }
 
@@ -358,6 +372,7 @@ function computePseudoTotals(
 ): TradeQueryPseudoStat[] {
   let eleResTotal = 0;
   let lifeTotal = 0;
+  let attrTotal = 0;
 
   for (const mod of mods) {
     if (mod.modKind === 'rune' || mod.modKind === 'enchant') continue;
@@ -383,6 +398,12 @@ function computePseudoTotals(
     if (/to maximum life|생명력 최대치/.test(lower) && !/%/.test(lower) && !/minions|소환수/.test(lower)) {
       lifeTotal += val;
     }
+
+    if (/to all attributes|모든 능력치/.test(lower)) {
+      attrTotal += val * 3;
+    } else if (/^(?:\+?\d+\s*to\s*(?:strength|dexterity|intelligence)|(?:힘|민첩|지능)\s*[+-]?\d+)/i.test(lower)) {
+      attrTotal += val;
+    }
   }
 
   const out: TradeQueryPseudoStat[] = [];
@@ -406,7 +427,169 @@ function computePseudoTotals(
       enabled: false,
     });
   }
+  if (attrTotal > 0) {
+    out.push({
+      id: 'pseudo-all-attr',
+      statId: 'pseudo.pseudo_total_all_attributes',
+      labelKo: '총 능력치',
+      rawValue: attrTotal,
+      minValue: applyRollMargin(attrTotal, rollMarginPct) ?? attrTotal,
+      enabled: false,
+    });
+  }
   return out;
+}
+
+function isIndividualEleResMod(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (/maximum|최대치|minions|소환수/.test(lower)) return false;
+  return (
+    /all elemental resistances|모든 원소 저항/.test(lower) ||
+    /to (?:fire|cold|lightning)(?: and (?:fire|cold|lightning))? resistance|(?:화염|냉기|번개)(?:\s*및\s*(?:화염|냉기|번개))?\s*저항/.test(
+      lower,
+    )
+  );
+}
+
+function isIndividualAttrMod(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    /to all attributes|모든 능력치/.test(lower) ||
+    /^(?:\+?\d+\s*to\s*(?:strength|dexterity|intelligence)|(?:힘|민첩|지능)\s*[+-]?\d+)/i.test(lower)
+  );
+}
+
+function scoreModForSmartPreset(mod: TradeQueryModFilter): number {
+  const lower = mod.text.toLowerCase();
+  let score = 10;
+  if (/스킬 레벨|level of.*skills/.test(lower)) score += 60;
+  if (/이동 속도|movement speed/.test(lower)) score += 55;
+  if (/정신력|spirit/.test(lower)) score += 50;
+  if (/카오스 저항|chaos resistance/.test(lower)) score += 38;
+  if (/모든 원소 저항|all elemental resistances/.test(lower)) score += 36;
+  if (/치명타|critical/.test(lower)) score += 34;
+  if (/공격 속도|시전 속도|attack speed|cast speed/.test(lower)) score += 32;
+  if (/(?:물리 피해|주문 피해|원소 피해|physical damage|spell damage|elemental damage).*%/.test(lower)) score += 34;
+  if (/(?:회피|방어도|에너지 보호막|evasion|armour|energy shield).*%/.test(lower)) score += 30;
+  if (/(?:생명력 최대치|최대 생명력|maximum life)/.test(lower) && !/%/.test(lower)) score += 28;
+  if (/(?:화염|냉기|번개)\s*저항|(?:fire|cold|lightning)\s*resistance/.test(lower)) score += 22;
+  if (/튕겨내기|deflect/.test(lower)) score += 20;
+  if (mod.modKind === 'fractured') score += 16;
+  if (mod.modKind === 'desecrated') score += 10;
+  if (/재생|regenerat|요구|requirement|빛 반경|light radius|기절|stun/.test(lower)) score -= 12;
+  return score;
+}
+
+export function applySmartModPreset(
+  draft: TradeItemQueryDraft,
+  mode: ModFilterPresetMode,
+  smartLimit = 3,
+): TradeItemQueryDraft {
+  if (mode === 'none') {
+    return {
+      ...draft,
+      mods: draft.mods.map((m) => ({ ...m, enabled: false })),
+      pseudoTotals: draft.pseudoTotals.map((p) => ({ ...p, enabled: false })),
+    };
+  }
+  if (mode === 'all') {
+    return {
+      ...draft,
+      mods: draft.mods.map((m) => ({
+        ...m,
+        enabled: m.matched && m.modKind !== 'rune' && m.modKind !== 'enchant',
+      })),
+    };
+  }
+  const eligible = draft.mods
+    .filter((m) => m.matched && m.modKind !== 'rune' && m.modKind !== 'enchant')
+    .map((m) => ({ id: m.id, score: scoreModForSmartPreset(m) }))
+    .sort((a, b) => b.score - a.score);
+  const picked = new Set(eligible.slice(0, Math.max(1, smartLimit)).map((x) => x.id));
+  return {
+    ...draft,
+    mods: draft.mods.map((m) => ({ ...m, enabled: picked.has(m.id) })),
+    pseudoTotals: draft.pseudoTotals.map((p) => ({ ...p, enabled: false })),
+  };
+}
+
+export function togglePseudoStat(draft: TradeItemQueryDraft, pseudoId: string): TradeItemQueryDraft {
+  const target = draft.pseudoTotals.find((p) => p.id === pseudoId);
+  if (!target) return draft;
+  const nextEnabled = !target.enabled;
+  return {
+    ...draft,
+    pseudoTotals: draft.pseudoTotals.map((p) => (p.id === pseudoId ? { ...p, enabled: nextEnabled } : p)),
+    mods: nextEnabled
+      ? draft.mods.map((m) => {
+          if (pseudoId === 'pseudo-ele-res' && isIndividualEleResMod(m.text)) {
+            return { ...m, enabled: false };
+          }
+          if (pseudoId === 'pseudo-all-attr' && isIndividualAttrMod(m.text)) {
+            return { ...m, enabled: false };
+          }
+          if (
+            pseudoId === 'pseudo-life' &&
+            /to maximum life|생명력 최대치/i.test(m.text) &&
+            !/%/.test(m.text)
+          ) {
+            return { ...m, enabled: false };
+          }
+          return m;
+        })
+      : draft.mods,
+  };
+}
+
+export function updateModBounds(
+  draft: TradeItemQueryDraft,
+  modId: string,
+  patch: { minValue?: number | null; maxValue?: number | null },
+): TradeItemQueryDraft {
+  return {
+    ...draft,
+    mods: draft.mods.map((m) => {
+      if (m.id !== modId) return m;
+      return {
+        ...m,
+        ...(patch.minValue !== undefined ? { minValue: patch.minValue } : {}),
+        ...(patch.maxValue !== undefined ? { maxValue: patch.maxValue } : {}),
+      };
+    }),
+  };
+}
+
+export function togglePropertyFilter(
+  draft: TradeItemQueryDraft,
+  propKey: PropertyFilterKey,
+): TradeItemQueryDraft {
+  const ef = draft.equipmentFilters;
+  switch (propKey) {
+    case 'evasion':
+      if (!ef.evRaw) return draft;
+      return { ...draft, equipmentFilters: { ...ef, evEnabled: !ef.evEnabled } };
+    case 'armour':
+      if (!ef.arRaw) return draft;
+      return { ...draft, equipmentFilters: { ...ef, arEnabled: !ef.arEnabled } };
+    case 'energyShield':
+      if (!ef.esRaw) return draft;
+      return { ...draft, equipmentFilters: { ...ef, esEnabled: !ef.esEnabled } };
+    case 'physDps':
+      if (!ef.pdpsRaw) return draft;
+      return { ...draft, equipmentFilters: { ...ef, pdpsEnabled: !ef.pdpsEnabled } };
+    case 'eleDps':
+      if (!ef.edpsRaw) return draft;
+      return { ...draft, equipmentFilters: { ...ef, edpsEnabled: !ef.edpsEnabled } };
+    case 'ilvl':
+      if (!draft.ilvl) return draft;
+      return { ...draft, ilvlMin: draft.ilvlMin > 0 ? 0 : draft.ilvl };
+    case 'sockets':
+      if (!draft.itemSockets) return draft;
+      return { ...draft, minSockets: draft.minSockets > 0 ? 0 : draft.itemSockets };
+    case 'baseType':
+      if (!draft.baseType) return draft;
+      return { ...draft, matchByBaseType: !draft.matchByBaseType };
+  }
 }
 
 export function parseItemForTradeQuery(
@@ -415,6 +598,7 @@ export function parseItemForTradeQuery(
     dictionary?: readonly TradeStatDictionaryEntry[];
     rollMarginPct?: number;
     securableOnly?: boolean;
+    defaultFilterPreset?: 'all' | 'smart';
   } = {},
 ): TradeItemQueryDraft | null {
   const parsed = parsePoe2ItemText(rawText);
@@ -447,7 +631,7 @@ export function parseItemForTradeQuery(
   const defences = extractEquipmentDefences(rawText);
   const tradeCategory = ITEM_CATEGORY_TO_TRADE_CATEGORY[parsed.category] ?? 'weapon';
 
-  return {
+  const draft: TradeItemQueryDraft = {
     itemName: parsed.name,
     baseType: parsed.baseType,
     itemClass: parsed.itemClass,
@@ -458,7 +642,7 @@ export function parseItemForTradeQuery(
     ilvlMin: parsed.itemLevelKnown && parsed.itemLevel >= 75 ? parsed.itemLevel - 2 : 0,
     itemCorrupted: parsed.corrupted,
     corrupted: parsed.corrupted ? 'yes' : 'any',
-    itemSockets: parsed.sockets,
+    itemSockets: Math.max(parsed.sockets, defences.sockets ?? 0),
     minSockets: 0,
     securableOnly,
     rollMarginPct,
@@ -484,6 +668,11 @@ export function parseItemForTradeQuery(
       esEnabled: false,
     },
   };
+
+  if (options.defaultFilterPreset === 'smart' && mods.filter((m) => m.enabled).length >= 5) {
+    return applySmartModPreset(draft, 'smart', 3);
+  }
+  return draft;
 }
 
 export function updateDraftRollMargin(draft: TradeItemQueryDraft, rollMarginPct: number): TradeItemQueryDraft {
@@ -523,13 +712,18 @@ export function serializeTrade2QueryPayload(
   draft: TradeItemQueryDraft,
   options: { maxPrice?: number; priceCurrency?: 'exalted' | 'divine' } = {},
 ): Trade2SearchQuery {
-  const statFilters: Array<{ id: string; value: { min?: number }; disabled: boolean }> = [];
+  const statFilters: Array<{ id: string; value: { min?: number; max?: number }; disabled: boolean }> = [];
 
   for (const mod of draft.mods) {
     if (!mod.enabled || !mod.statId) continue;
+    const value: { min?: number; max?: number } = {};
+    if (mod.minValue !== null && Number.isFinite(mod.minValue)) value.min = mod.minValue;
+    if (mod.maxValue !== undefined && mod.maxValue !== null && Number.isFinite(mod.maxValue)) {
+      value.max = mod.maxValue;
+    }
     statFilters.push({
       id: mod.statId,
-      value: mod.minValue !== null && Number.isFinite(mod.minValue) ? { min: mod.minValue } : {},
+      value,
       disabled: false,
     });
   }

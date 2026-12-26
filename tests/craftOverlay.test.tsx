@@ -4,15 +4,25 @@ import { describe, expect, it } from 'vitest';
 import {
   OVERLAY_SAMPLE_SCENARIOS,
   alignComparisonItems,
+  computePriceDistribution,
+  detectAppraisalItemSpecialty,
   evaluateComparisonItem,
   extractListingMetrics,
   filterAndSortComparisonListings,
   formatCompactNumberKo,
   formatRelativeAgeKo,
   parseComparisonItem,
+  resolveEquippedGearRawText,
   resolveListingPrimaryDisplay,
 } from '../src/engine/itemComparisonEngine';
-import { parseItemForTradeQuery } from '../src/engine/tradeQueryBuilder';
+import {
+  applySmartModPreset,
+  parseItemForTradeQuery,
+  serializeTrade2QueryPayload,
+  togglePropertyFilter,
+  togglePseudoStat,
+  updateModBounds,
+} from '../src/engine/tradeQueryBuilder';
 import {
   clampOverlayOpacity,
   OVERLAY_SHORTCUT_PRESETS,
@@ -20,6 +30,10 @@ import {
   takePendingMainGuideHandoff,
   validateOverlayShortcutInput,
 } from '../src/services/craftOverlaySync';
+import {
+  clearTrade2QueryCacheForTests,
+  searchAndFetchTrade2Listings,
+} from '../src/services/trade2Client';
 import { DEFAULT_CRAFT_OVERLAY_STATUS, type CraftOverlayStatus } from '../src/services/nativeBridge';
 import { mergeReleaseCraftDb } from '../src/services/pob2DataLoader';
 import type { TradeStatDictionaryPayload } from '../src/services/tradeStatDictionary';
@@ -292,9 +306,120 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
         overlayClickThrough
         onUnlockOverlayClickThrough={() => {}}
         compact
+        useCompactSubTabs
       />,
     );
     expect(compactHtml).not.toContain('오버레이 숨기기');
     expect(compactHtml).not.toContain('오버레이 클릭 통과 해제');
+    expect(compactHtml).toContain('진단 · 천장');
+    expect(compactHtml).toContain('단계별 레시피');
+    expect(compactHtml).toContain('옵션 도감');
+    expect(compactHtml).toContain('가치 사다리');
+  });
+
+  it('supports P0 smart filter presets, inline min/max bounds, property/base/pseudo toggles, and price distribution outliers', () => {
+    const scenario = OVERLAY_SAMPLE_SCENARIOS[0];
+    const smartDraft = parseItemForTradeQuery(scenario.itemRawText, { defaultFilterPreset: 'smart' })!;
+    expect(smartDraft.mods.filter((m) => m.enabled).length).toBeLessThanOrEqual(3);
+
+    const allDraft = applySmartModPreset(smartDraft, 'all');
+    expect(allDraft.mods.filter((m) => m.enabled).length).toBeGreaterThanOrEqual(5);
+
+    const noneDraft = applySmartModPreset(allDraft, 'none');
+    expect(noneDraft.mods.filter((m) => m.enabled).length).toBe(0);
+
+    // Inline min/max bounds serialize cleanly to Trade2 stat filters
+    const firstMod = allDraft.mods.find((m) => m.matched && m.statId)!;
+    const bounded = updateModBounds(allDraft, firstMod.id, { minValue: 25, maxValue: 35 });
+    const withProps = togglePropertyFilter(
+      togglePropertyFilter(togglePropertyFilter(bounded, 'evasion'), 'sockets'),
+      'baseType',
+    );
+    const payload = serializeTrade2QueryPayload(withProps);
+    const statsGroup = (payload.query.stats as Array<{ filters: Array<{ id: string; value: { min?: number; max?: number } }> }>)[0];
+    const serializedFirst = statsGroup.filters.find((f) => f.id === firstMod.statId);
+    expect(serializedFirst?.value).toEqual({ min: 25, max: 35 });
+    expect(payload.query.type).toBe('해적 외투');
+    const eqFilters = (payload.query.filters as { equipment_filters?: { filters?: Record<string, unknown> } }).equipment_filters?.filters;
+    expect(eqFilters?.ev).toBeDefined();
+    expect(eqFilters?.rune_sockets).toEqual({ min: 2 });
+
+    // Enabling Pseudo Total Ele Res auto-disables individual elemental res mods
+    const pseudoToggled = togglePseudoStat(allDraft, 'pseudo-ele-res');
+    expect(pseudoToggled.pseudoTotals.find((p) => p.id === 'pseudo-ele-res')?.enabled).toBe(true);
+    const lightMod = pseudoToggled.mods.find((m) => m.text.includes('번개 저항'));
+    expect(lightMod?.enabled).toBe(false);
+
+    // Price distribution histogram detects low price-fixer outlier (11 Div vs 55–99 Div cluster)
+    const dist = computePriceDistribution(scenario.sampleListings, 'divine', 112);
+    expect(dist).not.toBeNull();
+    expect(dist!.bins.length).toBeGreaterThanOrEqual(5);
+    expect(dist!.lowOutlierIds).toContain('sample-coat-1');
+    expect(dist!.bins.some((b) => b.containsMedian)).toBe(true);
+
+    // Numeric mod deltas & craft diff status computed accurately on aligned rows
+    const mine = parseComparisonItem(scenario.itemRawText, { db: DB, draft: allDraft })!;
+    const listing = parseComparisonItem(scenario.sampleListings[1].pobRawText, { db: DB })!;
+    const aligned = alignComparisonItems(mine, listing, allDraft);
+    const lightRow = aligned.mods.find((r) => r.left?.text.includes('번개 저항') && r.right?.text.includes('번개 저항'));
+    expect(lightRow?.valueDelta).toBe(4);
+    expect(lightRow?.deltaLabel).toBe('+4%');
+    expect(lightRow?.diffStatus).toBe('upgraded');
+  });
+
+  it('detects Waystone danger mods, Unique roll perfection, Currency rates, and PoB2 equipped gear text', () => {
+    const waystone = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === 'sample-waystone-t15-ko')!;
+    const wsView = parseComparisonItem(waystone.itemRawText, { db: DB })!;
+    const wsSpec = detectAppraisalItemSpecialty(waystone.itemRawText, wsView);
+    expect(wsSpec.kind).toBe('waystone');
+    if (wsSpec.kind === 'waystone') {
+      expect(wsSpec.tier).toBe(15);
+      expect(wsSpec.quantityPct).toBe(38);
+      expect(wsSpec.dangers.some((d) => d.severity === 'critical' && d.tagKo === '피해 반사')).toBe(true);
+      expect(wsSpec.dangers.some((d) => d.severity === 'critical' && d.tagKo === '최대 저항 감소')).toBe(true);
+    }
+
+    const uniq = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === 'sample-unique-ingenuity-ko')!;
+    const uniqView = parseComparisonItem(uniq.itemRawText, { db: DB })!;
+    const uniqSpec = detectAppraisalItemSpecialty(uniq.itemRawText, uniqView, makeStubStore().marketRates);
+    expect(uniqSpec.kind).toBe('unique');
+    if (uniqSpec.kind === 'unique') {
+      expect(uniqSpec.rollEntries.length).toBe(2);
+      expect(uniqSpec.rollEntries[0].perfectionPct).toBe(90);
+      expect(uniqSpec.avgPerfectionPct).toBe(85);
+    }
+
+    const currencyRaw = '아이템 종류: 중첩 가능 화폐\n아이템 희귀도: 화폐\n신성한 오브\n--------\n중첩 크기: 5/20';
+    const currView = parseComparisonItem(currencyRaw, { db: DB })!;
+    const currSpec = detectAppraisalItemSpecialty(currencyRaw, currView, makeStubStore().marketRates);
+    expect(currSpec.kind).toBe('currency_or_gem');
+    if (currSpec.kind === 'currency_or_gem') {
+      expect(currSpec.unitEx).toBe(112);
+      expect(currSpec.stackEx).toBe(560);
+    }
+
+    const stub = makeStubStore();
+    stub.pob2State.gear.body_armour = {
+      slotId: 'body_armour',
+      slotKo: '갑옷',
+      runeSlotKeys: ['armour', 'body_armour'],
+      nameKo: '장착 갑옷',
+      baseType: 'Vile Robe',
+      rarity: 'rare',
+      itemLevel: 82,
+      energyShield: 745,
+      maxSockets: 3,
+      socketedIds: [],
+      modLines: ['+90 to maximum Energy Shield'],
+    };
+    const equipped = resolveEquippedGearRawText(stub.pob2State, 'body_armour');
+    expect(equipped?.name).toBe('장착 갑옷');
+    expect(equipped?.rawText).toContain('Vile Robe');
+    expect(equipped?.rawText).toContain('Energy Shield: 745');
+    expect(equipped?.rawText).toContain('+90 to maximum Energy Shield');
+
+    // Query cache helper resets cleanly
+    clearTrade2QueryCacheForTests();
+    expect(typeof searchAndFetchTrade2Listings).toBe('function');
   });
 });

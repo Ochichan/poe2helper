@@ -23,9 +23,11 @@ import {
   clampOverlayOpacity,
   isOverlayStorageSyncKey,
   loadCraftOverlayHandoff,
+  loadCraftOverlayUiPrefs,
   loadWebPreviewOverlayStatus,
   readPersistedOverlayContext,
   saveCraftOverlayHandoff,
+  saveCraftOverlayUiPrefs,
   saveWebPreviewOverlayStatus,
 } from '../services/craftOverlaySync';
 import {
@@ -47,6 +49,7 @@ import {
   type LoadedPob2Bundle,
 } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
+import { usePobPrecise } from '../store/usePobPrecise';
 import type { CraftDb } from '../types/craftDb';
 import type { CraftSelection } from '../types/craftSelection';
 import './craftOverlay.css';
@@ -108,23 +111,33 @@ export function CraftOverlayView({
   const [settingsPopOpen, setSettingsPopOpen] = useState(false);
 
   const initialHandoff = useMemo(() => loadCraftOverlayHandoff(), []);
+  const initialUiPrefs = useMemo(() => loadCraftOverlayUiPrefs(), []);
   const [selection, setSelection] = useState<CraftSelection>(
     () => initialHandoff?.selection ?? DEFAULT_SELECTION,
   );
   const [rawText, setRawText] = useState<string>(() => initialRawText ?? initialHandoff?.rawText ?? '');
-  const [activeTab, setActiveTab] = useState<OverlayRightTab>(() => {
+  const [activeTab, setActiveTabState] = useState<OverlayRightTab>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const qTab = new URLSearchParams(window.location.search).get('tab');
       if (qTab === 'craft' || qTab === 'build' || qTab === 'market') return qTab;
     }
-    return 'market';
+    return initialUiPrefs.activeTab ?? 'market';
   });
-  const [layoutMode, setLayoutMode] = useState<OverlayLayoutMode>(() =>
-    inferInitialLayoutMode(initialStatus?.width),
-  );
+  const setActiveTab = useCallback((next: OverlayRightTab) => {
+    setActiveTabState(next);
+    saveCraftOverlayUiPrefs({ activeTab: next });
+  }, []);
+  const [layoutMode, setLayoutMode] = useState<OverlayLayoutMode>(() => {
+    const inferred = inferInitialLayoutMode(initialStatus?.width);
+    if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 640) return 'compact';
+    return initialUiPrefs.layoutMode ?? inferred;
+  });
   const preferredLayoutRef = useRef<OverlayLayoutMode>(
-    inferInitialLayoutMode(initialStatus?.width) === 'compact' ? 'compare' : inferInitialLayoutMode(initialStatus?.width),
+    initialUiPrefs.layoutMode ??
+      (inferInitialLayoutMode(initialStatus?.width) === 'compact'
+        ? 'compare'
+        : inferInitialLayoutMode(initialStatus?.width)),
   );
   const latestSelectionRef = useRef<CraftSelection>(initialHandoff?.selection ?? DEFAULT_SELECTION);
   const latestRawTextRef = useRef<string>(initialRawText ?? initialHandoff?.rawText ?? '');
@@ -265,6 +278,7 @@ export function CraftOverlayView({
     (nextMode: OverlayLayoutMode) => {
       preferredLayoutRef.current = nextMode;
       setLayoutMode(nextMode);
+      saveCraftOverlayUiPrefs({ layoutMode: nextMode });
       const dims = LAYOUT_DIMENSIONS[nextMode];
       if (isDesktop) {
         void applyUpdate({ width: dims.width, height: dims.height });
@@ -355,6 +369,13 @@ export function CraftOverlayView({
     }
   }, [isDesktop]);
 
+  // Connect live PoB2 precise engine inside the overlay when desktop/WASM runtime is available.
+  const overlayPobPrecise = usePobPrecise(
+    effectivePob2State,
+    pob2Bundle,
+    !initialDb && (activeTab === 'build' || activeTab === 'craft'),
+  );
+
   // Read-only AppStore projection for ItemAppraisalOverlay & CraftGuidePanel inside the overlay window.
   const overlayStore = useMemo<AppStore>(
     () =>
@@ -365,7 +386,7 @@ export function CraftOverlayView({
         craftExchange: ctx.craftExchange,
         pob2State: effectivePob2State,
         pob2Bundle,
-        pobPrecise: undefined,
+        pobPrecise: overlayPobPrecise.view.available ? overlayPobPrecise : undefined,
         displayPrefs: ctx.displayPrefs,
         sendAiMessage: async (prompt: string) => {
           await handleFocusMain('ask-ai-coach', prompt);
@@ -382,6 +403,7 @@ export function CraftOverlayView({
       effectivePob2State,
       handleFocusMain,
       isDesktop,
+      overlayPobPrecise,
       pob2Bundle,
     ],
   );
@@ -605,6 +627,7 @@ export function CraftOverlayView({
             layoutMode={layoutMode}
             activeTab={activeTab}
             onActiveTabChange={setActiveTab}
+            onRequestClose={() => void handleHide()}
             onOpenSimulator={() => void handleFocusMain('open-simulator')}
             onBookmarkItem={({ name, rawText: savedRaw }) => {
               latestRawTextRef.current = savedRaw;
@@ -627,11 +650,10 @@ export function CraftOverlayView({
               ? 'macOS 모든 스페이스/전체 화면 위 지원 · 수동 붙여넣기 전용 (GGG 3.30.0)'
               : '오버레이 미리보기 · 투명/클릭통과/글로벌 단축키는 Windows·macOS 앱에서 작동'}
         </span>
-        {shortcutsActive && (
-          <span className="craft-overlay-shortcuts mono">
-            표시 {status.toggleShortcut} · 통과 {status.clickThroughShortcut}
-          </span>
-        )}
+        <span className="craft-overlay-shortcuts mono">
+          {shortcutsActive && `표시 ${status.toggleShortcut} · 통과 ${status.clickThroughShortcut} · `}
+          Esc 숨김 · ↑↓ 비교 · Enter 검색 · 1/2/3 탭
+        </span>
       </footer>
     </div>
   );

@@ -1,4 +1,7 @@
 import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Check,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
@@ -7,18 +10,23 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  GitCompare,
   Hammer,
+  History,
   Layers,
   PictureInPicture2,
+  Pin,
   Plus,
   RefreshCw,
   Scale,
   Search,
+  ShieldAlert,
   ShoppingCart,
   Sparkles,
   Star,
   Swords,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GEAR_SLOT_LABELS_KO, POE2_UNIQUE_ITEMS, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
@@ -33,15 +41,19 @@ import {
 import {
   OVERLAY_SAMPLE_SCENARIOS,
   alignComparisonItems,
+  computePriceDistribution,
+  detectAppraisalItemSpecialty,
   evaluateComparisonItem,
   extractListingMetrics,
   filterAndSortComparisonListings,
   formatCompactNumberKo,
   parseComparisonItem,
+  resolveEquippedGearRawText,
   resolveListingPrimaryDisplay,
   type ListingAgeFilter,
   type ListingSpecialFilter,
   type PriceCurrencyMode,
+  type PriceDistributionSummary,
 } from '../engine/itemComparisonEngine';
 import { evaluateEquipmentEligibilityRecords, type EquipmentEligibilityStatus } from '../engine/listingVerification';
 import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
@@ -56,14 +68,28 @@ import {
   type Trade2PriceBandSummary,
 } from '../engine/trade2ItemToPob';
 import {
+  applySmartModPreset,
   ensureTradeQueryStatDictionary,
   parseItemForTradeQuery,
   serializeTrade2QueryPayload,
+  togglePropertyFilter,
+  togglePseudoStat,
   updateDraftRollMargin,
+  updateModBounds,
+  type ModFilterPresetMode,
+  type PropertyFilterKey,
   type RollMarginPreset,
   type TradeItemQueryDraft,
 } from '../engine/tradeQueryBuilder';
 import { openAllowedExternalUrl } from '../services/aiBridge';
+import {
+  clearAppraisalHistory,
+  loadAppraisalHistory,
+  loadCraftOverlayUiPrefs,
+  recordAppraisalHistory,
+  saveCraftOverlayUiPrefs,
+  type AppraisalHistoryItem,
+} from '../services/craftOverlaySync';
 import { localizeCraftCurrencyKo } from '../services/craftPrices';
 import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
@@ -82,13 +108,14 @@ import type { CraftDb } from '../types/craftDb';
 import type { CraftSelection } from '../types/craftSelection';
 import type { GearSlotId } from '../types/pob2';
 import type { PobItemSwapPower } from '../types/pobPrecise';
-import { CraftGuidePanel } from '../views/CraftGuidePanel';
+import { CraftGuidePanel, type CraftGuideCompactSubTab } from '../views/CraftGuidePanel';
 import { fmtSigned, pobNum } from '../views/build/pobFormat';
 import { classifyAppraisalVerdict, type AppraisalBuildDelta } from '../engine/appraisalVerdict';
 import './itemAppraisalOverlay.css';
 
 export type OverlayLayoutMode = 'compare' | 'split' | 'compact';
 export type OverlayRightTab = 'market' | 'craft' | 'build';
+export type OverlayCompareTarget = 'listing' | 'equipped' | 'craft_diff';
 
 export interface ItemAppraisalOverlayProps {
   store: AppStore;
@@ -101,6 +128,7 @@ export interface ItemAppraisalOverlayProps {
   layoutMode?: OverlayLayoutMode;
   activeTab?: OverlayRightTab;
   onActiveTabChange?: (next: OverlayRightTab) => void;
+  onRequestClose?: () => void;
   onOpenSimulator?: () => void;
   onOpenOverlay?: (rawText: string) => void;
   overlayVisible?: boolean;
@@ -182,6 +210,117 @@ function CurrencyOrbIcon({ kind, size = 14 }: { kind: 'divine' | 'exalted' | 'ch
       </svg>
     </span>
   );
+}
+
+function PriceHistogramStrip({ dist }: { dist: PriceDistributionSummary }) {
+  const unit = dist.currency === 'divine' ? 'Div' : 'Ex';
+  return (
+    <div className="iao-hist-wrap" aria-label="매물 가격 분포 그래프">
+      <div className="iao-hist-bars">
+        {dist.bins.map((bin) => (
+          <div
+            key={bin.index}
+            className={`iao-hist-bar ${bin.containsMedian ? 'is-median' : ''} ${bin.hasLowOutlier ? 'is-outlier' : ''}`}
+            style={{ height: `${bin.heightPct}%` }}
+            title={`${bin.minPrice}–${bin.maxPrice} ${unit}: ${bin.count}건${bin.containsMedian ? ' (중앙값 구간)' : ''}${bin.hasLowOutlier ? ' (저가 이상치)' : ''}`}
+          />
+        ))}
+      </div>
+      <div className="iao-hist-caption">
+        <span>
+          Q1–Q3: {formatCompactNumberKo(dist.p25Price)}–{formatCompactNumberKo(dist.p75Price)} {unit}
+        </span>
+        {dist.lowOutlierIds.length > 0 && (
+          <span className="iao-outlier-warn">
+            <AlertTriangle size={10} /> 저가 이상치 {dist.lowOutlierIds.length}건 주의
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MiniTrendSparkline({ points }: { points: readonly number[] }) {
+  if (points.length < 2) return null;
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = Math.max(0.01, max - min);
+  const w = 92;
+  const h = 24;
+  const coords = points
+    .map((v, i) => {
+      const x = 2 + (i / (points.length - 1)) * (w - 4);
+      const y = h - 3 - ((v - min) / span) * (h - 6);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  const rising = points[points.length - 1] >= points[0];
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ flexShrink: 0 }}>
+      <polyline
+        fill="none"
+        stroke={rising ? '#55cf9a' : '#eb7a7a'}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={coords}
+      />
+    </svg>
+  );
+}
+
+function resolvePropertyFilterState(
+  draft: TradeItemQueryDraft | null,
+  propKey: string,
+): { filterKey: PropertyFilterKey; enabled: boolean; minLabel: string } | null {
+  if (!draft) return null;
+  const ef = draft.equipmentFilters;
+  switch (propKey) {
+    case 'evasion':
+      if (!ef.evRaw) return null;
+      return {
+        filterKey: 'evasion',
+        enabled: ef.evEnabled,
+        minLabel: `≥${(ef.evMin ?? ef.evRaw).toLocaleString('ko-KR')}`,
+      };
+    case 'armour':
+      if (!ef.arRaw) return null;
+      return {
+        filterKey: 'armour',
+        enabled: ef.arEnabled,
+        minLabel: `≥${(ef.arMin ?? ef.arRaw).toLocaleString('ko-KR')}`,
+      };
+    case 'energyShield':
+      if (!ef.esRaw) return null;
+      return {
+        filterKey: 'energyShield',
+        enabled: ef.esEnabled,
+        minLabel: `≥${(ef.esMin ?? ef.esRaw).toLocaleString('ko-KR')}`,
+      };
+    case 'physDps':
+      if (!ef.pdpsRaw) return null;
+      return {
+        filterKey: 'physDps',
+        enabled: ef.pdpsEnabled,
+        minLabel: `≥${Math.round(ef.pdpsMin ?? ef.pdpsRaw)}`,
+      };
+    case 'sockets':
+      if (!draft.itemSockets) return null;
+      return {
+        filterKey: 'sockets',
+        enabled: draft.minSockets > 0,
+        minLabel: `≥${draft.minSockets || draft.itemSockets}`,
+      };
+    case 'ilvl':
+      if (!draft.ilvl) return null;
+      return {
+        filterKey: 'ilvl',
+        enabled: draft.ilvlMin > 0,
+        minLabel: `≥${draft.ilvlMin || draft.ilvl}`,
+      };
+    default:
+      return null;
+  }
 }
 
 function AffixBellCurve({ position }: { position: number }) {
@@ -279,6 +418,7 @@ export function ItemAppraisalOverlay({
   layoutMode = 'compare',
   activeTab: controlledTab,
   onActiveTabChange,
+  onRequestClose,
   onOpenSimulator,
   onOpenOverlay,
   overlayVisible = false,
@@ -288,23 +428,45 @@ export function ItemAppraisalOverlay({
   onBookmarkItem,
   onResolvedMetrics,
 }: ItemAppraisalOverlayProps) {
-  const [internalTab, setInternalTab] = useState<OverlayRightTab>('market');
+  const initialPrefs = useMemo(() => loadCraftOverlayUiPrefs(), []);
+  const [internalTab, setInternalTab] = useState<OverlayRightTab>(() => initialPrefs.activeTab ?? 'market');
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = useCallback(
     (next: OverlayRightTab) => {
       if (onActiveTabChange) onActiveTabChange(next);
       else setInternalTab(next);
+      saveCraftOverlayUiPrefs({ activeTab: next });
     },
     [onActiveTabChange],
   );
 
-  const [realm, setRealm] = useState<Trade2Realm>('kakao');
+  const [craftSubTab, setCraftSubTabState] = useState<CraftGuideCompactSubTab>(
+    () => initialPrefs.craftSubTab ?? 'diagnosis',
+  );
+  const setCraftSubTab = useCallback((next: CraftGuideCompactSubTab) => {
+    setCraftSubTabState(next);
+    saveCraftOverlayUiPrefs({ craftSubTab: next });
+  }, []);
+  const [craftSideJump, setCraftSideJump] = useState<{ side: 'all' | 'Prefix' | 'Suffix'; nonce: number } | null>(null);
+
+  const [realm, setRealmState] = useState<Trade2Realm>(() => initialPrefs.realm ?? 'kakao');
+  const setRealm = useCallback((next: Trade2Realm) => {
+    setRealmState(next);
+    saveCraftOverlayUiPrefs({ realm: next });
+  }, []);
+
   const [dictionary, setDictionary] = useState<readonly TradeStatDictionaryEntry[] | undefined>(undefined);
   const [draft, setDraft] = useState<TradeItemQueryDraft | null>(() =>
-    rawText.trim() ? parseItemForTradeQuery(rawText) : null,
+    rawText.trim() ? parseItemForTradeQuery(rawText, { defaultFilterPreset: 'smart' }) : null,
   );
   const [slotOverride, setSlotOverride] = useState<'auto' | GearSlotId>('auto');
   const [rawDrawerOpen, setRawDrawerOpen] = useState(false);
+
+  // Recent appraisal history & before/after craft diff tracking
+  const [history, setHistory] = useState<AppraisalHistoryItem[]>(() => loadAppraisalHistory());
+  const [previousRawText, setPreviousRawText] = useState<string>('');
+  const [craftDiffPromptDismissed, setCraftDiffPromptDismissed] = useState(false);
+  const [compareTarget, setCompareTarget] = useState<OverlayCompareTarget>('listing');
 
   // Market search & listings state
   const [searching, setSearching] = useState(false);
@@ -313,6 +475,7 @@ export function ItemAppraisalOverlay({
   const [desktopNoticeUrl, setDesktopNoticeUrl] = useState<string | null>(null);
   const [liveListings, setLiveListings] = useState<Trade2FetchedListing[]>([]);
   const [listingsAreSample, setListingsAreSample] = useState(false);
+  const [lastSearchWasCached, setLastSearchWasCached] = useState(false);
   const [totalResultCount, setTotalResultCount] = useState<number | null>(null);
   const [priceBand, setPriceBand] = useState<Trade2PriceBandSummary | null>(null);
   const [optionPremium, setOptionPremium] = useState<Trade2OptionPremiumSummary | null>(null);
@@ -322,7 +485,14 @@ export function ItemAppraisalOverlay({
 
   // Comparison / filter UI state
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
-  const [currencyMode, setCurrencyMode] = useState<PriceCurrencyMode>('divine');
+  const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
+  const [currencyMode, setCurrencyModeState] = useState<PriceCurrencyMode>(
+    () => initialPrefs.currencyMode ?? 'divine',
+  );
+  const setCurrencyMode = useCallback((next: PriceCurrencyMode) => {
+    setCurrencyModeState(next);
+    saveCraftOverlayUiPrefs({ currencyMode: next });
+  }, []);
   const [ageFilter, setAgeFilter] = useState<ListingAgeFilter>('all');
   const [specialFilter, setSpecialFilter] = useState<ListingSpecialFilter>('all');
   const [sortAsc, setSortAsc] = useState(true);
@@ -332,9 +502,15 @@ export function ItemAppraisalOverlay({
   const [copiedWhisperId, setCopiedWhisperId] = useState<string | null>(null);
   const [bookmarked, setBookmarked] = useState(false);
 
-  // Build delta state
+  // Build delta state (for appraised item + optional selected listing comparison)
   const [buildDelta, setBuildDelta] = useState<AppraisalBuildDelta | null>(null);
   const [buildEvaluating, setBuildEvaluating] = useState(false);
+  const [listingBuildDelta, setListingBuildDelta] = useState<{
+    listingId: string;
+    listingName: string;
+    delta: AppraisalBuildDelta;
+  } | null>(null);
+  const [listingBuildEvaluating, setListingBuildEvaluating] = useState(false);
   const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
 
   useEffect(() => {
@@ -382,15 +558,40 @@ export function ItemAppraisalOverlay({
   const lastRawRef = useRef(rawText);
   useEffect(() => {
     if (lastRawRef.current === rawText) return;
+    const prevRaw = lastRawRef.current;
     lastRawRef.current = rawText;
+    if (prevRaw.trim().length > 8 && rawText.trim().length > 8 && prevRaw.trim() !== rawText.trim()) {
+      setPreviousRawText(prevRaw);
+      setCraftDiffPromptDismissed(false);
+    }
     searchGeneration.current += 1;
     setSearching(false);
     setSlotOverride('auto');
-    setDraft(rawText.trim() ? parseItemForTradeQuery(rawText, { dictionary }) : null);
+    const parsedDraft = rawText.trim()
+      ? parseItemForTradeQuery(rawText, { dictionary, defaultFilterPreset: 'smart' })
+      : null;
+    const prevDraft = prevRaw.trim() ? parseItemForTradeQuery(prevRaw, { dictionary }) : null;
+    if (!prevDraft || !parsedDraft || prevDraft.baseType !== parsedDraft.baseType) {
+      setCompareTarget('listing');
+    }
+    setDraft(parsedDraft);
+    if (parsedDraft && rawText.trim().length > 8) {
+      setHistory(
+        recordAppraisalHistory({
+          name: parsedDraft.itemName || parsedDraft.baseType || '아이템',
+          baseType: parsedDraft.baseType,
+          rarity: parsedDraft.rarity,
+          rawText,
+        }),
+      );
+    }
     setLiveListings([]);
     setListingsAreSample(false);
+    setLastSearchWasCached(false);
     setTotalResultCount(null);
     setSelectedListingId(null);
+    setHoveredListingId(null);
+    setListingBuildDelta(null);
     setPriceBand(null);
     setOptionPremium(null);
     setOptionPremiumTargetLabel(null);
@@ -410,18 +611,26 @@ export function ItemAppraisalOverlay({
         dictionary,
         rollMarginPct: prev?.rollMarginPct ?? 85,
         securableOnly: prev?.securableOnly ?? true,
+        defaultFilterPreset: 'smart',
       });
       if (!prev || !fresh) return fresh ?? prev;
       return {
         ...fresh,
         ilvlMin: prev.ilvlMin,
+        minSockets: prev.minSockets,
+        matchByBaseType: prev.matchByBaseType,
         corrupted: prev.corrupted,
         securableOnly: prev.securableOnly,
         rollMarginPct: prev.rollMarginPct,
+        equipmentFilters: prev.equipmentFilters,
+        pseudoTotals: fresh.pseudoTotals.map((p) => {
+          const oldP = prev.pseudoTotals.find((op) => op.id === p.id);
+          return oldP ? { ...p, enabled: oldP.enabled, minValue: oldP.minValue } : p;
+        }),
         mods: fresh.mods.map((m, idx) => {
           const old = prev.mods[idx];
           return old && old.text === m.text && old.matched
-            ? { ...m, enabled: old.enabled, minValue: old.minValue }
+            ? { ...m, enabled: old.enabled, minValue: old.minValue, maxValue: old.maxValue }
             : m;
         }),
       };
@@ -481,7 +690,34 @@ export function ItemAppraisalOverlay({
     [myItemView, inspectedCraft, ilvlReport],
   );
 
-  // Filtered + sorted listings
+  const itemSpecialty = useMemo(
+    () => detectAppraisalItemSpecialty(rawText, myItemView, store.marketRates),
+    [rawText, myItemView, store.marketRates],
+  );
+
+  // Previous item for Craft Before-After 1:1 Diff & Equipped Gear from PoB2 build state
+  const prevItemView = useMemo(
+    () => (previousRawText.trim() ? parseComparisonItem(previousRawText, { db, dictionary }) : null),
+    [previousRawText, db, dictionary],
+  );
+  const sameBaseCraftUpdate = Boolean(
+    prevItemView &&
+      myItemView &&
+      prevItemView.baseType &&
+      prevItemView.baseType === myItemView.baseType &&
+      prevItemView.rawText !== myItemView.rawText,
+  );
+
+  const equippedGear = useMemo(
+    () => resolveEquippedGearRawText(store.pob2State, effectiveSlotId),
+    [store.pob2State, effectiveSlotId],
+  );
+  const equippedItemView = useMemo(
+    () => (equippedGear ? parseComparisonItem(equippedGear.rawText, { db, dictionary }) : null),
+    [equippedGear, db, dictionary],
+  );
+
+  // Filtered + sorted listings + Price Distribution Histogram
   const visibleListings = useMemo(
     () =>
       filterAndSortComparisonListings(liveListings, {
@@ -493,29 +729,75 @@ export function ItemAppraisalOverlay({
     [liveListings, ageFilter, specialFilter, draft?.securableOnly, sortAsc],
   );
 
+  const priceDistribution = useMemo(
+    () => computePriceDistribution(visibleListings, currencyMode, divineRate),
+    [visibleListings, currencyMode, divineRate],
+  );
+  const lowOutlierIdSet = useMemo(
+    () => new Set(priceDistribution?.lowOutlierIds ?? []),
+    [priceDistribution],
+  );
+
   const selectedListing = useMemo(
     () => visibleListings.find((l) => l.id === selectedListingId) ?? visibleListings[0] ?? null,
     [visibleListings, selectedListingId],
   );
 
+  const displayedListing = useMemo(
+    () => (hoveredListingId ? visibleListings.find((l) => l.id === hoveredListingId) : null) ?? selectedListing,
+    [hoveredListingId, visibleListings, selectedListing],
+  );
+  const isHoverPreviewing = Boolean(
+    hoveredListingId && displayedListing && selectedListing && displayedListing.id !== selectedListing.id,
+  );
+
   const listingItemView = useMemo(
     () =>
-      selectedListing
-        ? parseComparisonItem(selectedListing.pobRawText, { db, dictionary })
+      displayedListing
+        ? parseComparisonItem(displayedListing.pobRawText, { db, dictionary })
         : null,
-    [selectedListing, db, dictionary],
+    [displayedListing, db, dictionary],
   );
 
-  const showDualColumns = layoutMode === 'compare' && Boolean(listingItemView);
+  // Resolve effective comparison target cleanly so stale targets fall back gracefully
+  const effectiveCompareTarget: OverlayCompareTarget = useMemo(() => {
+    if (compareTarget === 'craft_diff' && prevItemView) return 'craft_diff';
+    if (compareTarget === 'equipped' && equippedItemView) return 'equipped';
+    if (listingItemView) return 'listing';
+    if (compareTarget === 'equipped') return 'equipped';
+    return 'listing';
+  }, [compareTarget, prevItemView, equippedItemView, listingItemView]);
+
+  const leftColumnItem = useMemo(() => {
+    if (effectiveCompareTarget === 'craft_diff' && prevItemView) return prevItemView;
+    if (effectiveCompareTarget === 'equipped' && equippedItemView) return equippedItemView;
+    return myItemView;
+  }, [effectiveCompareTarget, prevItemView, equippedItemView, myItemView]);
+
+  const rightColumnItem = useMemo(() => {
+    if (effectiveCompareTarget === 'craft_diff' && prevItemView) return myItemView;
+    if (effectiveCompareTarget === 'equipped' && equippedItemView) return myItemView;
+    return listingItemView;
+  }, [effectiveCompareTarget, prevItemView, equippedItemView, myItemView, listingItemView]);
+
+  const showDualColumns = layoutMode === 'compare' && Boolean(leftColumnItem && rightColumnItem);
+  const allowLeftFilterEdits = effectiveCompareTarget === 'listing';
 
   const aligned = useMemo(
-    () => (myItemView ? alignComparisonItems(myItemView, showDualColumns ? listingItemView : null, draft) : null),
-    [myItemView, showDualColumns, listingItemView, draft],
+    () =>
+      leftColumnItem
+        ? alignComparisonItems(
+            leftColumnItem,
+            showDualColumns ? rightColumnItem : null,
+            allowLeftFilterEdits ? draft : null,
+          )
+        : null,
+    [leftColumnItem, showDualColumns, rightColumnItem, allowLeftFilterEdits, draft],
   );
 
-  const selectedListingMetrics = useMemo(
-    () => (selectedListing ? extractListingMetrics(selectedListing, store.marketRates) : null),
-    [selectedListing, store.marketRates],
+  const displayedListingMetrics = useMemo(
+    () => (displayedListing ? extractListingMetrics(displayedListing, store.marketRates) : null),
+    [displayedListing, store.marketRates],
   );
 
   // Evaluate PoB2 build swap delta whenever rawText or slot changes
@@ -727,25 +1009,47 @@ export function ItemAppraisalOverlay({
   const handleLoadSampleScenario = (scenarioId: string) => {
     const scenario = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === scenarioId);
     if (scenario) {
+      const prevRaw = lastRawRef.current;
+      if (prevRaw.trim().length > 8 && prevRaw.trim() !== scenario.itemRawText.trim()) {
+        setPreviousRawText(prevRaw);
+        setCraftDiffPromptDismissed(false);
+      }
       searchGeneration.current += 1;
       setSearching(false);
       setSlotOverride('auto');
+      setCompareTarget('listing');
       setOptionPremium(null);
       setOptionPremiumTargetLabel(null);
       setLastSearchedQueryKey(null);
+      setLastSearchWasCached(false);
+      setHoveredListingId(null);
+      setListingBuildDelta(null);
       setBookmarked(false);
       lastRawRef.current = scenario.itemRawText;
       onRawTextChange(scenario.itemRawText);
-      const parsed = parseItemForTradeQuery(scenario.itemRawText, { dictionary });
+      const parsed = parseItemForTradeQuery(scenario.itemRawText, {
+        dictionary,
+        defaultFilterPreset: 'smart',
+      });
       setDraft(parsed);
+      if (parsed) {
+        setHistory(
+          recordAppraisalHistory({
+            name: parsed.itemName || parsed.baseType || '아이템',
+            baseType: parsed.baseType,
+            rarity: parsed.rarity,
+            rawText: scenario.itemRawText,
+          }),
+        );
+      }
       setLiveListings(scenario.sampleListings);
-      setListingsAreSample(true);
-      setTotalResultCount(scenario.sampleListings.length);
+      setListingsAreSample(scenario.sampleListings.length > 0);
+      setTotalResultCount(scenario.sampleListings.length > 0 ? scenario.sampleListings.length : null);
       setSelectedListingId(scenario.sampleListings[1]?.id ?? scenario.sampleListings[0]?.id ?? null);
       setPriceBand(
-        summarizeTrade2PriceBand(scenario.sampleListings, {
-          minReliablePriced: 5,
-        }),
+        scenario.sampleListings.length > 0
+          ? summarizeTrade2PriceBand(scenario.sampleListings, { minReliablePriced: 5 })
+          : null,
       );
       setSearchError(null);
       setDesktopNoticeUrl(null);
@@ -757,49 +1061,188 @@ export function ItemAppraisalOverlay({
     }
   };
 
-  const handleLiveSearch = async () => {
-    if (!draft || !currentQuery) return;
-    const generation = ++searchGeneration.current;
-    setSearching(true);
-    setSearchError(null);
-    setDesktopNoticeUrl(null);
+  const handleLiveSearch = useCallback(
+    async (opts?: { bypassCache?: boolean }) => {
+      if (!draft || !currentQuery) return;
+      const generation = ++searchGeneration.current;
+      setSearching(true);
+      setSearchError(null);
+      setDesktopNoticeUrl(null);
+      try {
+        const res = await searchAndFetchTrade2Listings(store.selectedLeague, currentQuery, {
+          realm,
+          maxResults: 15,
+          bypassCache: opts?.bypassCache,
+        });
+        if (generation !== searchGeneration.current) return;
+        setRateLimit(res.rateLimit);
+        if (!res.ok) {
+          setSearchError(res.error);
+          if (res.desktopRequired) setDesktopNoticeUrl(res.browserUrl);
+          return;
+        }
+        const converted = convertTrade2EntriesToPobListings(res.data.entries, {
+          divineExRate: divineRate,
+          marketRates: store.marketRates,
+          league: store.selectedLeague,
+        });
+        setLiveListings(converted);
+        setListingsAreSample(false);
+        setLastSearchWasCached(Boolean(res.data.cached));
+        setTotalResultCount(res.data.total);
+        setSelectedListingId(converted[0]?.id ?? null);
+        setHoveredListingId(null);
+        setCompareTarget('listing');
+        setPriceBand(
+          summarizeTrade2PriceBand(converted, {
+            expectedLeague: store.selectedLeague,
+            maxAgeMinutes: 7 * 24 * 60,
+          }),
+        );
+        setLastSearchedQueryKey(currentQueryKey);
+        setOptionPremium(null);
+        setOptionPremiumTargetLabel(null);
+      } catch (err) {
+        if (generation !== searchGeneration.current) return;
+        setSearchError(err instanceof Error ? err.message : '거래소 시세 조회 중 오류가 발생했습니다.');
+      } finally {
+        if (generation === searchGeneration.current) setSearching(false);
+      }
+    },
+    [draft, currentQuery, store.selectedLeague, realm, divineRate, store.marketRates, currentQueryKey],
+  );
+
+  // Evaluate selected market listing against the user's PoB2 build on demand
+  const handleEvaluateSelectedListingBuild = useCallback(async () => {
+    if (!selectedListing) return;
+    setListingBuildEvaluating(true);
     try {
-      const res = await searchAndFetchTrade2Listings(store.selectedLeague, currentQuery, {
-        realm,
-        maxResults: 15,
-      });
-      if (generation !== searchGeneration.current) return;
-      setRateLimit(res.rateLimit);
-      if (!res.ok) {
-        setSearchError(res.error);
-        if (res.desktopRequired) setDesktopNoticeUrl(res.browserUrl);
+      const pobAvailable = Boolean(store.pobPrecise?.view.available && store.pobPrecise?.withBuild);
+      if (pobAvailable) {
+        const pobSlotName =
+          effectiveSlotId === 'weapon' || effectiveSlotId === 'offhand'
+            ? GEAR_SLOT_TO_POB_SLOT[effectiveSlotId] + ['', ' Swap', ' Set 3'][activeGearSet(store.pob2State) - 1]
+            : GEAR_SLOT_TO_POB_SLOT[effectiveSlotId];
+        const englishRaw = toPob2EnglishItemText(selectedListing.pobRawText, dictionary);
+        const res = await store.pobPrecise!.withBuild((call) =>
+          call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }),
+        );
+        setListingBuildDelta({
+          listingId: selectedListing.id,
+          listingName: selectedListing.name,
+          delta: deltaFromSwapPower(effectiveSlotId, res, store.pob2State.level),
+        });
+      } else if (store.pob2Bundle) {
+        const cmp = comparePastedItemAgainstSlot(
+          store.pob2Bundle.tree,
+          store.pob2Bundle.gems,
+          store.pob2Bundle.socketables,
+          store.pob2State,
+          selectedListing.pobRawText,
+          effectiveSlotId,
+        );
+        if (cmp) {
+          const findRow = (key: string) => cmp.rows.find((r) => r.key === key)?.delta ?? 0;
+          setListingBuildDelta({
+            listingId: selectedListing.id,
+            listingName: selectedListing.name,
+            delta: {
+              source: 'ts_fallback',
+              slotId: effectiveSlotId,
+              dpsDeltaPct: cmp.dpsDeltaPct,
+              ehpDeltaPct: cmp.ehpDeltaPct,
+              eleResDeltaPct: findRow('eleResPct'),
+              chaosResDeltaPct: findRow('chaosResPct'),
+              attrDelta: 0,
+              spiritDelta: findRow('freeSpirit'),
+              eligibilityStatus: 'unknown',
+              eligibilityReasonKo: '간이 추정은 예약 후 정신력·요구치를 확정하지 않음',
+            },
+          });
+        }
+      }
+    } catch (err) {
+      store.pushToast?.(
+        'crimson',
+        '매물 장착 비교 실패',
+        err instanceof Error ? err.message : 'PoB2 비교 중 오류가 발생했습니다.',
+      );
+    } finally {
+      setListingBuildEvaluating(false);
+    }
+  }, [selectedListing, store, effectiveSlotId, dictionary]);
+
+  // Overlay keyboard navigation: Esc hide, Up/Down step listings, Enter search, 1/2/3 tabs
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const inEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
+
+      if (e.key === 'Escape') {
+        if (rawDrawerOpen) {
+          e.preventDefault();
+          setRawDrawerOpen(false);
+          return;
+        }
+        if (mode === 'overlay' && onRequestClose && !inEditable) {
+          e.preventDefault();
+          onRequestClose();
+        }
         return;
       }
-      const converted = convertTrade2EntriesToPobListings(res.data.entries, {
-        divineExRate: divineRate,
-        marketRates: store.marketRates,
-        league: store.selectedLeague,
-      });
-      setLiveListings(converted);
-      setListingsAreSample(false);
-      setTotalResultCount(res.data.total);
-      setSelectedListingId(converted[0]?.id ?? null);
-      setPriceBand(
-        summarizeTrade2PriceBand(converted, {
-          expectedLeague: store.selectedLeague,
-          maxAgeMinutes: 7 * 24 * 60,
-        }),
-      );
-      setLastSearchedQueryKey(currentQueryKey);
-      setOptionPremium(null);
-      setOptionPremiumTargetLabel(null);
-    } catch (err) {
-      if (generation !== searchGeneration.current) return;
-      setSearchError(err instanceof Error ? err.message : '거래소 시세 조회 중 오류가 발생했습니다.');
-    } finally {
-      if (generation === searchGeneration.current) setSearching(false);
-    }
-  };
+
+      if (inEditable) return;
+
+      if (e.key === '1') {
+        e.preventDefault();
+        setActiveTab('market');
+        return;
+      }
+      if (e.key === '2') {
+        e.preventDefault();
+        setActiveTab('craft');
+        return;
+      }
+      if (e.key === '3') {
+        e.preventDefault();
+        setActiveTab('build');
+        return;
+      }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && activeTab === 'market' && visibleListings.length > 0) {
+        e.preventDefault();
+        const curIdx = visibleListings.findIndex((l) => l.id === (selectedListing?.id ?? ''));
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx =
+          curIdx < 0 ? 0 : (curIdx + delta + visibleListings.length) % visibleListings.length;
+        setHoveredListingId(null);
+        setSelectedListingId(visibleListings[nextIdx].id);
+        setCompareTarget('listing');
+        return;
+      }
+      if (e.key === 'Enter' && activeTab === 'market' && draft && !searching && !rateLimit.inCooldown) {
+        if (tag === 'button' || tag === 'a') return;
+        e.preventDefault();
+        void handleLiveSearch();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeTab,
+    draft,
+    handleLiveSearch,
+    mode,
+    onRequestClose,
+    rateLimit.inCooldown,
+    rawDrawerOpen,
+    searching,
+    selectedListing?.id,
+    setActiveTab,
+    visibleListings,
+  ]);
 
   const handleOptionPremiumSearch = async () => {
     if (!draft || liveListings.length === 0 || !optionPremiumCurrent) return;
@@ -862,6 +1305,31 @@ export function ItemAppraisalOverlay({
     });
   };
 
+  const handleApplyFilterPreset = (preset: ModFilterPresetMode) => {
+    setDraft((prev) => (prev ? applySmartModPreset(prev, preset, 3) : prev));
+  };
+
+  const handleTogglePropertyFilter = (propKey: PropertyFilterKey) => {
+    setDraft((prev) => (prev ? togglePropertyFilter(prev, propKey) : prev));
+  };
+
+  const handleTogglePseudoStat = (pseudoId: string) => {
+    setDraft((prev) => (prev ? togglePseudoStat(prev, pseudoId) : prev));
+  };
+
+  const handleModBoundChange = (modId: string, field: 'minValue' | 'maxValue', rawStr: string) => {
+    const trimmed = rawStr.trim();
+    const parsed = trimmed === '' ? null : Number(trimmed);
+    if (trimmed !== '' && !Number.isFinite(parsed)) return;
+    setDraft((prev) => (prev ? updateModBounds(prev, modId, { [field]: parsed }) : prev));
+  };
+
+  const handleJumpToOpenAffixCatalog = (side: 'Prefix' | 'Suffix') => {
+    setActiveTab('craft');
+    setCraftSubTab('catalog');
+    setCraftSideJump((prev) => ({ side, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
+
   // Price Hero display formatting derived consistently from currently filtered visibleListings
   const priceHero = useMemo(() => {
     const activeListings = visibleListings;
@@ -898,6 +1366,7 @@ export function ItemAppraisalOverlay({
           rangeMax: formatCompactNumberKo(Math.round(maxDiv * 10) / 10),
           count: filteredBand.count,
           confidence: filteredBand.confidence ?? 'caution',
+          confidenceReasonsKo: filteredBand.confidenceReasonsKo ?? [],
           copyLine: `${myItemView?.name ?? '아이템'} 추정가 ≈ ${Math.round(midDiv * 10) / 10} Div (범위 ${Math.round(minDiv * 10) / 10}–${Math.round(maxDiv * 10) / 10} Div · 매물 ${filteredBand.count}개)`,
         };
       }
@@ -911,6 +1380,7 @@ export function ItemAppraisalOverlay({
         rangeMax: formatCompactNumberKo(Math.round(maxEx)),
         count: filteredBand.count,
         confidence: filteredBand.confidence ?? 'caution',
+        confidenceReasonsKo: filteredBand.confidenceReasonsKo ?? [],
         copyLine: `${myItemView?.name ?? '아이템'} 추정가 ≈ ${Math.round(midEx)} Ex (범위 ${Math.round(minEx)}–${Math.round(maxEx)} Ex · 매물 ${filteredBand.count}개)`,
       };
     }
@@ -925,6 +1395,7 @@ export function ItemAppraisalOverlay({
         rangeMax: null,
         count: 0,
         confidence: 'caution' as const,
+        confidenceReasonsKo: ['스냅샷 참고 시세입니다. 롤 수치에 따라 실시간 매물을 확인하세요.'],
         copyLine: `${myItemView?.name ?? '고유 아이템'} 참고 시세 ≈ ${val} ${asDiv ? 'Div' : 'Ex'}`,
       };
     }
@@ -1084,10 +1555,50 @@ export function ItemAppraisalOverlay({
         </div>
 
         <div className="iao-toolbar-right">
+          {history.length >= 2 && (
+            <div className="iao-history-strip" aria-label="최근 감정 기록">
+              <History size={11} style={{ color: 'var(--iao-text-muted)', flexShrink: 0 }} aria-hidden="true" />
+              {history.slice(0, 5).map((item) => {
+                const isCurrent = item.rawText.trim() === rawText.trim();
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`iao-history-chip ${isCurrent ? 'active' : ''}`}
+                    title={`${item.name}${item.baseType && item.baseType !== item.name ? ` (${item.baseType})` : ''}`}
+                    onClick={() => onRawTextChange(item.rawText)}
+                  >
+                    {item.name}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="iao-tiny-icon-btn"
+                style={{ width: 20, height: 20 }}
+                aria-label="최근 감정 기록 비우기"
+                title="최근 감정 기록 비우기"
+                onClick={() => {
+                  clearAppraisalHistory();
+                  setHistory([]);
+                }}
+              >
+                <X size={10} />
+              </button>
+            </div>
+          )}
+          {rateLimit.minRemaining !== null && (
+            <span
+              className={`iao-quota-pill ${rateLimit.nearLimit ? 'is-warn' : ''}`}
+              title="공식 거래소 API 남은 호출 여유"
+            >
+              API {rateLimit.minRemaining}
+            </span>
+          )}
           <select
             className="iao-mini-select"
             aria-label="감정 거래소 서버"
-            style={{ maxWidth: 118 }}
+            style={{ maxWidth: 112 }}
             value={realm}
             onChange={(e) => setRealm(e.target.value as Trade2Realm)}
           >
@@ -1141,8 +1652,37 @@ export function ItemAppraisalOverlay({
         </div>
       )}
 
+      {/* Same-Base Craft Progress Detected Quick Diff Banner */}
+      {sameBaseCraftUpdate && !craftDiffPromptDismissed && effectiveCompareTarget !== 'craft_diff' && (
+        <div className="iao-craft-diff-banner" role="status">
+          <span>
+            <GitCompare size={12} style={{ verticalAlign: -2, marginRight: 5 }} />
+            같은 베이스(<strong>{myItemView?.baseType}</strong>)의 새 상태가 감지되었습니다.
+          </span>
+          <div style={{ display: 'inline-flex', gap: 5 }}>
+            <button
+              type="button"
+              className="iao-mini-btn is-primary"
+              style={{ height: 22, fontSize: 11 }}
+              onClick={() => setCompareTarget('craft_diff')}
+            >
+              제작 전후 1:1 비교 보기
+            </button>
+            <button
+              type="button"
+              className="iao-tiny-icon-btn"
+              style={{ width: 22, height: 22 }}
+              aria-label="제작 비교 안내 닫기"
+              onClick={() => setCraftDiffPromptDismissed(true)}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Empty State vs Main Split Workspace */}
-      {!myItemView || !aligned ? (
+      {!myItemView || !leftColumnItem || !aligned ? (
         <div style={{ padding: mode === 'overlay' ? 10 : 0 }}>
           <div className="iao-empty-stage">
             <strong style={{ fontSize: 14 }}>아이템을 복사(Ctrl+C)해 붙여넣거나 샘플을 선택하세요</strong>
@@ -1177,18 +1717,77 @@ export function ItemAppraisalOverlay({
         <div className="iao-workspace">
           {/* LEFT: Side-by-Side Item Tooltip Comparison */}
           <section className="iao-compare-card" aria-label="내 아이템과 검색된 매물 비교">
+            {/* Compare Target Switcher Strip when Equipped Gear or Craft Diff is available */}
+            {(equippedItemView || prevItemView) && (
+              <div className="iao-compare-mode-bar" role="group" aria-label="1:1 비교 대상 선택">
+                <span className="iao-compare-mode-label">
+                  <ArrowLeftRight size={11} />
+                  비교 모드
+                </span>
+                <div className="iao-seg-toggle">
+                  <button
+                    type="button"
+                    className={`iao-seg-btn ${effectiveCompareTarget === 'listing' ? 'active' : ''}`}
+                    onClick={() => setCompareTarget('listing')}
+                  >
+                    검색 매물
+                  </button>
+                  {equippedItemView && (
+                    <button
+                      type="button"
+                      className={`iao-seg-btn ${effectiveCompareTarget === 'equipped' ? 'active' : ''}`}
+                      onClick={() => setCompareTarget('equipped')}
+                    >
+                      내 장착 장비
+                    </button>
+                  )}
+                  {prevItemView && (
+                    <button
+                      type="button"
+                      className={`iao-seg-btn ${effectiveCompareTarget === 'craft_diff' ? 'active' : ''}`}
+                      onClick={() => setCompareTarget('craft_diff')}
+                    >
+                      제작 전후 Diff
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className={`iao-compare-head ${showDualColumns ? '' : 'is-single'}`}>
-              <div className="iao-col-head">내 아이템</div>
-              {showDualColumns && selectedListing && selectedListingMetrics && (() => {
+              <div className="iao-col-head">
+                {effectiveCompareTarget === 'craft_diff'
+                  ? '이전 상태'
+                  : effectiveCompareTarget === 'equipped'
+                    ? `현재 장착 (${GEAR_SLOT_LABELS_KO[effectiveSlotId]})`
+                    : '내 아이템'}
+              </div>
+              {showDualColumns && effectiveCompareTarget === 'craft_diff' && (
+                <div className="iao-col-head is-craft-diff">
+                  <GitCompare size={13} aria-hidden="true" />
+                  <span>방금 제작 결과</span>
+                </div>
+              )}
+              {showDualColumns && effectiveCompareTarget === 'equipped' && (
+                <div className="iao-col-head is-equipped">
+                  <Swords size={13} aria-hidden="true" />
+                  <span>감정 아이템 (비교)</span>
+                </div>
+              )}
+              {showDualColumns && effectiveCompareTarget === 'listing' && displayedListing && displayedListingMetrics && (() => {
                 const headerPrice = resolveListingPrimaryDisplay(
-                  selectedListing,
-                  selectedListingMetrics,
+                  displayedListing,
+                  displayedListingMetrics,
                   currencyMode,
                 );
                 return (
-                  <div className="iao-col-head is-listing">
-                    <Eye size={13} aria-hidden="true" />
-                    <span>검색된 매물</span>
+                  <div className={`iao-col-head is-listing ${isHoverPreviewing ? 'is-hover-preview' : ''}`}>
+                    {isHoverPreviewing ? (
+                      <Eye size={13} aria-hidden="true" />
+                    ) : (
+                      <Pin size={12} aria-hidden="true" />
+                    )}
+                    <span>{isHoverPreviewing ? '미리보기' : '검색된 매물'}</span>
                     <span className="iao-col-head-price">
                       <strong>{headerPrice.amountText}</strong>
                       {headerPrice.orb ? (
@@ -1196,14 +1795,14 @@ export function ItemAppraisalOverlay({
                       ) : (
                         <span style={{ fontSize: 11 }}>{localizeCraftCurrencyKo(headerPrice.currencySlug)}</span>
                       )}
-                      {selectedListingMetrics.convertedEx !== null && (
+                      {displayedListingMetrics.convertedEx !== null && (
                         <span className="iao-col-head-sub">
-                          ≈ {formatCompactNumberKo(selectedListingMetrics.convertedEx)}
+                          ≈ {formatCompactNumberKo(displayedListingMetrics.convertedEx)}
                           <CurrencyOrbIcon kind="exalted" size={11} />
-                          {selectedListingMetrics.convertedChaos !== null && (
+                          {displayedListingMetrics.convertedChaos !== null && (
                             <>
                               {' · '}
-                              {formatCompactNumberKo(selectedListingMetrics.convertedChaos)}
+                              {formatCompactNumberKo(displayedListingMetrics.convertedChaos)}
                               <CurrencyOrbIcon kind="chaos" size={11} />
                             </>
                           )}
@@ -1215,47 +1814,94 @@ export function ItemAppraisalOverlay({
               })()}
             </div>
 
-            {/* Item Name & Base Header */}
+            {/* Item Name & Base Header (Clickable Base Filter on Left Column) */}
             <div className={`iao-item-titles ${showDualColumns ? '' : 'is-single'}`}>
               <div className="iao-item-title-cell">
-                <div className={`iao-item-name rarity-${myItemView.rarity}`}>{myItemView.name}</div>
-                {myItemView.baseType && myItemView.baseType !== myItemView.name && (
-                  <div className="iao-item-base">{myItemView.baseType}</div>
+                <div className={`iao-item-name rarity-${leftColumnItem.rarity}`}>{leftColumnItem.name}</div>
+                {leftColumnItem.baseType && leftColumnItem.baseType !== leftColumnItem.name && (
+                  allowLeftFilterEdits && draft && draft.rarity !== 'Unique' ? (
+                    <button
+                      type="button"
+                      className={`iao-base-filter-btn ${draft.matchByBaseType ? 'active' : ''}`}
+                      aria-pressed={draft.matchByBaseType}
+                      title="클릭해 같은 베이스 아이템만 검색하도록 고정"
+                      onClick={() => handleTogglePropertyFilter('baseType')}
+                    >
+                      {leftColumnItem.baseType}
+                      {draft.matchByBaseType && <span className="iao-micro-tag">고정</span>}
+                    </button>
+                  ) : (
+                    <div className="iao-item-base">{leftColumnItem.baseType}</div>
+                  )
                 )}
               </div>
-              {showDualColumns && listingItemView && (
+              {showDualColumns && rightColumnItem && (
                 <div className="iao-item-title-cell">
-                  <div className={`iao-item-name rarity-${listingItemView.rarity}`}>{listingItemView.name}</div>
-                  {listingItemView.baseType && listingItemView.baseType !== listingItemView.name && (
-                    <div className="iao-item-base">{listingItemView.baseType}</div>
+                  <div className={`iao-item-name rarity-${rightColumnItem.rarity}`}>{rightColumnItem.name}</div>
+                  {rightColumnItem.baseType && rightColumnItem.baseType !== rightColumnItem.name && (
+                    <div className="iao-item-base">{rightColumnItem.baseType}</div>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Core Aligned Properties */}
+            {/* Core Aligned Properties (Clickable Equipment / iLv / Socket Filters) */}
             {aligned.properties.length > 0 && (
               <div className="iao-props-section">
-                {aligned.properties.map((prop) => (
-                  <div key={prop.key} className={`iao-prop-row ${showDualColumns ? '' : 'is-single'}`}>
-                    <div className="iao-prop-cell">
-                      <span className="iao-prop-label">{prop.labelKo}:</span>
-                      <span className="iao-prop-val">{prop.leftText ?? '—'}</span>
-                    </div>
-                    {showDualColumns && (
-                      <div className="iao-prop-cell">
+                {aligned.properties.map((prop) => {
+                  const propFilter = allowLeftFilterEdits ? resolvePropertyFilterState(draft, prop.key) : null;
+                  const propClickable = Boolean(propFilter && prop.leftText);
+                  return (
+                    <div key={prop.key} className={`iao-prop-row ${showDualColumns ? '' : 'is-single'}`}>
+                      <div
+                        className={`iao-prop-cell ${propClickable ? 'is-clickable' : ''} ${propFilter?.enabled ? 'is-filter-active' : ''}`}
+                        role={propClickable ? 'button' : undefined}
+                        tabIndex={propClickable ? 0 : undefined}
+                        aria-pressed={propClickable ? propFilter!.enabled : undefined}
+                        title={
+                          propClickable
+                            ? propFilter!.enabled
+                              ? `${prop.labelKo} 필터 해제`
+                              : `클릭해 ${prop.labelKo} ${propFilter!.minLabel} 검색 필터 추가`
+                            : undefined
+                        }
+                        onClick={() => propClickable && handleTogglePropertyFilter(propFilter!.filterKey)}
+                        onKeyDown={(e) => {
+                          if (propClickable && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            handleTogglePropertyFilter(propFilter!.filterKey);
+                          }
+                        }}
+                      >
                         <span className="iao-prop-label">{prop.labelKo}:</span>
-                        <span
-                          className={`iao-prop-val ${
-                            prop.delta !== null && prop.delta > 0 && prop.key !== 'reqLevel' ? 'is-better' : ''
-                          }`}
-                        >
-                          {prop.rightText ?? '—'}
-                        </span>
+                        <span className="iao-prop-val">{prop.leftText ?? '—'}</span>
+                        {propFilter?.enabled && <span className="iao-prop-filter-pill">{propFilter.minLabel}</span>}
                       </div>
-                    )}
-                  </div>
-                ))}
+                      {showDualColumns && (
+                        <div className="iao-prop-cell">
+                          <span className="iao-prop-label">{prop.labelKo}:</span>
+                          <span
+                            className={`iao-prop-val ${
+                              prop.delta !== null && prop.delta > 0 && prop.key !== 'reqLevel'
+                                ? 'is-better'
+                                : prop.delta !== null && prop.delta < 0 && prop.key !== 'reqLevel'
+                                  ? 'is-worse'
+                                  : ''
+                            }`}
+                          >
+                            {prop.rightText ?? '—'}
+                          </span>
+                          {prop.delta !== null && prop.delta !== 0 && prop.key !== 'reqLevel' && (
+                            <span className={`iao-delta-chip ${prop.delta > 0 ? 'is-pos' : 'is-neg'}`}>
+                              {prop.delta > 0 ? '+' : ''}
+                              {prop.delta.toLocaleString('ko-KR')}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -1280,31 +1926,41 @@ export function ItemAppraisalOverlay({
               </div>
             )}
 
-            {/* Aligned Prefix / Suffix / Rune Mod Rows */}
+            {/* Aligned Prefix / Suffix / Rune Mod Rows with Inline Min/Max, Delta & Tier Brackets */}
             <div className="iao-mods-section" role="list" aria-label="아이템 옵션 및 티어 비교">
               {aligned.mods.map((row) => {
                 const leftMod = row.left;
                 const rightMod = row.right;
-                const leftClickable = Boolean(leftMod && row.draftModId);
+                const leftClickable = Boolean(allowLeftFilterEdits && leftMod && row.draftModId);
+                const leftTitleParts: string[] = [];
+                if (leftMod?.tierRangeText) leftTitleParts.push(`티어 범위 [${leftMod.tierRangeText}]`);
+                if (leftMod?.rollPercent !== null && leftMod?.rollPercent !== undefined) {
+                  leftTitleParts.push(`롤 ${leftMod.rollPercent}%`);
+                }
+                if (leftClickable) {
+                  leftTitleParts.push(row.filterEnabled ? '클릭해 필터 제외' : '클릭해 필터 포함');
+                }
+                const rightTitleParts: string[] = [];
+                if (rightMod?.tierRangeText) rightTitleParts.push(`티어 범위 [${rightMod.tierRangeText}]`);
+                if (rightMod?.rollPercent !== null && rightMod?.rollPercent !== undefined) {
+                  rightTitleParts.push(`롤 ${rightMod.rollPercent}%`);
+                }
+
                 return (
                   <div
                     key={row.key}
                     role="listitem"
-                    className={`iao-mod-row ${showDualColumns ? '' : 'is-single'}`}
+                    className={`iao-mod-row ${showDualColumns ? '' : 'is-single'} ${
+                      effectiveCompareTarget === 'craft_diff' ? `is-diff-${row.diffStatus}` : ''
+                    }`}
                   >
                     {leftMod ? (
                       <div
-                        className={`iao-mod-cell ${row.highlighted ? 'is-highlighted' : ''} ${leftClickable ? 'is-clickable' : ''}`}
+                        className={`iao-mod-cell ${row.filterEnabled ? 'is-highlighted' : ''} ${leftClickable ? 'is-clickable' : ''}`}
                         role={leftClickable ? 'button' : undefined}
                         tabIndex={leftClickable ? 0 : undefined}
                         aria-pressed={leftClickable ? row.filterEnabled : undefined}
-                        title={
-                          leftClickable
-                            ? row.filterEnabled
-                              ? '클릭해 시세 검색 필터에서 제외'
-                              : '클릭해 시세 검색 필터에 포함'
-                            : undefined
-                        }
+                        title={leftTitleParts.length > 0 ? leftTitleParts.join(' · ') : undefined}
                         onClick={() => leftClickable && toggleModFilter(row.draftModId)}
                         onKeyDown={(e) => {
                           if (leftClickable && (e.key === 'Enter' || e.key === ' ')) {
@@ -1338,12 +1994,41 @@ export function ItemAppraisalOverlay({
                           }`}
                         >
                           {leftMod.text}
+                          {leftMod.tierRangeText && (
+                            <span className="iao-tier-range-hint">[{leftMod.tierRangeText}]</span>
+                          )}
                           {leftMod.isFractured && <span className="iao-mod-tag-inline is-fractured">분열된</span>}
                           {leftMod.isDesecrated && <span className="iao-mod-tag-inline is-desecrated">훼손된</span>}
                           {leftMod.isCrafted && <span className="iao-mod-tag-inline is-crafted">제작된</span>}
                         </span>
-                        {row.filterEnabled && row.filterMinValue !== null ? (
-                          <span className="iao-mod-min-badge">≥{row.filterMinValue}</span>
+                        {allowLeftFilterEdits && row.filterEnabled && row.draftModId ? (
+                          <span
+                            className="iao-bound-editors"
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            <span className="iao-bound-op" aria-hidden="true">
+                              ≥
+                            </span>
+                            <input
+                              type="number"
+                              className="iao-bound-input"
+                              aria-label={`${leftMod.text} 최소값`}
+                              value={row.filterMinValue ?? ''}
+                              placeholder="최소"
+                              onChange={(e) => handleModBoundChange(row.draftModId!, 'minValue', e.target.value)}
+                            />
+                            <input
+                              type="number"
+                              className="iao-bound-input is-max"
+                              aria-label={`${leftMod.text} 최대값`}
+                              value={row.filterMaxValue ?? ''}
+                              placeholder="상한"
+                              onChange={(e) => handleModBoundChange(row.draftModId!, 'maxValue', e.target.value)}
+                            />
+                          </span>
+                        ) : effectiveCompareTarget === 'craft_diff' && row.diffStatus === 'removed' ? (
+                          <span className="iao-diff-pill is-removed">- 제거</span>
                         ) : (
                           <span />
                         )}
@@ -1354,7 +2039,10 @@ export function ItemAppraisalOverlay({
 
                     {showDualColumns &&
                       (rightMod ? (
-                        <div className={`iao-mod-cell ${row.highlighted ? 'is-highlighted' : ''}`}>
+                        <div
+                          className={`iao-mod-cell ${row.filterEnabled ? 'is-highlighted' : ''}`}
+                          title={rightTitleParts.length > 0 ? rightTitleParts.join(' · ') : undefined}
+                        >
                           <span
                             className={`iao-tier-pill ${
                               rightMod.side === 'Prefix'
@@ -1380,11 +2068,26 @@ export function ItemAppraisalOverlay({
                             }`}
                           >
                             {rightMod.text}
+                            {rightMod.tierRangeText && (
+                              <span className="iao-tier-range-hint">[{rightMod.tierRangeText}]</span>
+                            )}
                             {rightMod.isFractured && <span className="iao-mod-tag-inline is-fractured">분열된</span>}
                             {rightMod.isDesecrated && <span className="iao-mod-tag-inline is-desecrated">훼손된</span>}
                             {rightMod.isCrafted && <span className="iao-mod-tag-inline is-crafted">제작된</span>}
                           </span>
-                          <span />
+                          {effectiveCompareTarget === 'craft_diff' && row.diffStatus === 'added' ? (
+                            <span className="iao-diff-pill is-added">+ 신규</span>
+                          ) : row.deltaLabel ? (
+                            <span
+                              className={`iao-delta-chip ${
+                                row.valueDelta !== null && row.valueDelta > 0 ? 'is-pos' : 'is-neg'
+                              }`}
+                            >
+                              {row.deltaLabel}
+                            </span>
+                          ) : (
+                            <span />
+                          )}
                         </div>
                       ) : (
                         <div className="iao-mod-cell is-empty">—</div>
@@ -1392,13 +2095,88 @@ export function ItemAppraisalOverlay({
                   </div>
                 );
               })}
+
+              {/* Open Affix Ghost Slots -> 1-click jump to Craft Guide Catalog */}
+              {allowLeftFilterEdits &&
+                itemSpecialty.kind === 'equipment' &&
+                inspectedCraft &&
+                inspectedCraft.rarity !== 'Unique' &&
+                (inspectedCraft.openPrefixes > 0 || inspectedCraft.openSuffixes > 0) && (
+                  <div className="iao-open-slots-strip" aria-label="빈 옵션 칸 목표 추가">
+                    {inspectedCraft.openPrefixes > 0 && (
+                      <button
+                        type="button"
+                        className="iao-open-slot-btn is-prefix"
+                        onClick={() => handleJumpToOpenAffixCatalog('Prefix')}
+                      >
+                        <Plus size={11} />
+                        빈 접두어 {inspectedCraft.openPrefixes}칸 · 클릭해 목표 추가
+                      </button>
+                    )}
+                    {inspectedCraft.openSuffixes > 0 && (
+                      <button
+                        type="button"
+                        className="iao-open-slot-btn is-suffix"
+                        onClick={() => handleJumpToOpenAffixCatalog('Suffix')}
+                      >
+                        <Plus size={11} />
+                        빈 접미어 {inspectedCraft.openSuffixes}칸 · 클릭해 목표 추가
+                      </button>
+                    )}
+                  </div>
+                )}
             </div>
 
-            {/* Bottom Roll-Margin Strip */}
-            {draft && (
+            {/* Pseudo Stat Filter Strip (Total Ele Res / Life / Attributes) */}
+            {allowLeftFilterEdits && draft && draft.pseudoTotals.length > 0 && (
+              <div className="iao-pseudo-strip" aria-label="합산(Pseudo) 필터">
+                <span className="iao-pseudo-label">합산 필터</span>
+                {draft.pseudoTotals.map((pseudo) => (
+                  <button
+                    key={pseudo.id}
+                    type="button"
+                    aria-pressed={pseudo.enabled}
+                    className={`iao-pseudo-chip ${pseudo.enabled ? 'active' : ''}`}
+                    title="클릭 시 개별 저항/능력치 옵션을 합산 조건으로 대체합니다"
+                    onClick={() => handleTogglePseudoStat(pseudo.id)}
+                  >
+                    {pseudo.labelKo} ≥{pseudo.minValue}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Bottom Filter Presets & Roll-Margin Strip */}
+            {allowLeftFilterEdits && draft && (
               <div className="iao-compare-footer">
-                <span>옵션 클릭 시 검색 필터 토글 · 허용 오차</span>
+                <div className="iao-preset-pills" role="group" aria-label="검색 필터 빠른 프리셋">
+                  <button
+                    type="button"
+                    className="iao-margin-pill"
+                    title="핵심 상위 3개 옵션만 선택 (0건 방지)"
+                    onClick={() => handleApplyFilterPreset('smart')}
+                  >
+                    핵심만
+                  </button>
+                  <button
+                    type="button"
+                    className="iao-margin-pill"
+                    title="매칭된 전체 옵션 선택"
+                    onClick={() => handleApplyFilterPreset('all')}
+                  >
+                    전체
+                  </button>
+                  <button
+                    type="button"
+                    className="iao-margin-pill"
+                    title="모든 옵션 필터 해제"
+                    onClick={() => handleApplyFilterPreset('none')}
+                  >
+                    해제
+                  </button>
+                </div>
                 <div className="iao-margin-pills" role="group" aria-label="옵션 수치 허용 오차">
+                  <span style={{ fontSize: 10.5, marginRight: 2 }}>오차</span>
                   {ROLL_PRESETS.map((pct) => (
                     <button
                       key={pct}
@@ -1452,8 +2230,125 @@ export function ItemAppraisalOverlay({
             {/* TAB 1: MARKET PRICE COMPARISON */}
             {activeTab === 'market' && (
               <div className="iao-tab-body" role="tabpanel" aria-label="실시간 시세 비교">
+                {/* Item-Type Specialized Card: Waystone Danger Check / Unique Roll Perfection / Currency & Gem */}
+                {itemSpecialty.kind === 'waystone' && (
+                  <div className="iao-specialty-card is-waystone" aria-label="경로석 위험 옵션 체크">
+                    <div className="iao-specialty-head">
+                      <span className="iao-eval-badge is-crimson">
+                        <ShieldAlert size={11} />
+                        경로석 위험 체크
+                      </span>
+                      <div className="iao-waystone-stats">
+                        {itemSpecialty.tier !== null && <span className="iao-ws-pill">T{itemSpecialty.tier}</span>}
+                        {itemSpecialty.dropChancePct !== null && (
+                          <span className="iao-ws-pill">드롭 +{itemSpecialty.dropChancePct}%</span>
+                        )}
+                        {itemSpecialty.quantityPct !== null && (
+                          <span className="iao-ws-pill">수량 +{itemSpecialty.quantityPct}%</span>
+                        )}
+                        {itemSpecialty.rarityPct !== null && (
+                          <span className="iao-ws-pill">희귀 +{itemSpecialty.rarityPct}%</span>
+                        )}
+                        {itemSpecialty.packSizePct !== null && (
+                          <span className="iao-ws-pill">무리 +{itemSpecialty.packSizePct}%</span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="iao-specialty-summary">{itemSpecialty.safeSummaryKo}</p>
+                    {itemSpecialty.dangers.length > 0 && (
+                      <div className="iao-danger-list">
+                        {itemSpecialty.dangers.map((d, idx) => (
+                          <div key={`${d.tagKo}-${idx}`} className={`iao-danger-row is-${d.severity}`}>
+                            <span className="iao-danger-tag">{d.tagKo}</span>
+                            <span>{d.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {itemSpecialty.kind === 'unique' && (
+                  <div className="iao-specialty-card is-unique" aria-label="고유 아이템 롤 완벽도">
+                    <div className="iao-specialty-head">
+                      <span className="iao-eval-badge is-unique">
+                        <Sparkles size={11} />
+                        고유 롤 분석
+                      </span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        {itemSpecialty.avgPerfectionPct !== null && (
+                          <strong className="num" style={{ fontSize: 12, color: 'var(--iao-rare)' }}>
+                            평균 롤 {itemSpecialty.avgPerfectionPct}%
+                          </strong>
+                        )}
+                        <MiniTrendSparkline points={itemSpecialty.trendPoints} />
+                      </div>
+                    </div>
+                    {itemSpecialty.rollEntries.length > 0 ? (
+                      <div className="iao-unique-rolls">
+                        {itemSpecialty.rollEntries.map((r, idx) => (
+                          <div key={idx} className="iao-unique-roll-row">
+                            <div className="iao-unique-roll-top">
+                              <span>{r.text}</span>
+                              <span className="num">
+                                <strong>{r.value}</strong> [{r.min}–{r.max}] · {r.perfectionPct}%
+                              </span>
+                            </div>
+                            <div className="iao-roll-track">
+                              <div
+                                className={`iao-roll-fill ${r.perfectionPct >= 80 ? 'is-high' : r.perfectionPct <= 30 ? 'is-low' : ''}`}
+                                style={{ width: `${r.perfectionPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="iao-specialty-summary">
+                        게임에서 <code>Alt</code> 상세 복사 시 각 고유 옵션의 범위 대비 완벽도(%) 바가 표시됩니다.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {itemSpecialty.kind === 'currency_or_gem' && (
+                  <div className="iao-specialty-card is-currency" aria-label="화폐 및 젬 빠른 단가">
+                    <div className="iao-specialty-head">
+                      <span className="iao-eval-badge">{itemSpecialty.subKindKo}</span>
+                      <MiniTrendSparkline points={itemSpecialty.trendPoints} />
+                    </div>
+                    <div className="iao-currency-grid">
+                      {itemSpecialty.unitEx !== null && (
+                        <div className="iao-currency-cell">
+                          <small>1개 참고 시세</small>
+                          <strong className="num">{formatCompactNumberKo(itemSpecialty.unitEx)} Ex</strong>
+                        </div>
+                      )}
+                      {itemSpecialty.stackSize !== null && (
+                        <div className="iao-currency-cell">
+                          <small>수량 ({itemSpecialty.stackSize}개)</small>
+                          <strong className="num">
+                            {itemSpecialty.stackEx !== null
+                              ? `${formatCompactNumberKo(itemSpecialty.stackEx)} Ex`
+                              : `${itemSpecialty.stackSize}개`}
+                          </strong>
+                        </div>
+                      )}
+                      {itemSpecialty.gemLevel !== null && (
+                        <div className="iao-currency-cell">
+                          <small>젬 레벨 / 퀄리티</small>
+                          <strong className="num">
+                            Lv {itemSpecialty.gemLevel}
+                            {itemSpecialty.gemQuality !== null ? ` · +${itemSpecialty.gemQuality}%` : ''}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Affix Tier Evaluation Card (Bell Curve + Key Mod Chips) */}
-                {affixEval && (
+                {affixEval && itemSpecialty.kind === 'equipment' && (
                   <div className="iao-eval-card">
                     <div className="iao-eval-top">
                       <span className="iao-eval-badge">
@@ -1563,6 +2458,14 @@ export function ItemAppraisalOverlay({
                           </span>
                         </span>
                       </div>
+                      {priceDistribution && <PriceHistogramStrip dist={priceDistribution} />}
+                      {priceHero.confidenceReasonsKo.length > 0 && (
+                        <div className="iao-conf-reasons" role="note">
+                          {priceHero.confidenceReasonsKo.slice(0, 2).map((reason, idx) => (
+                            <span key={idx}>{reason}</span>
+                          ))}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <div style={{ fontSize: 12, color: 'var(--iao-text-muted)', padding: '4px 0' }}>
@@ -1735,6 +2638,11 @@ export function ItemAppraisalOverlay({
                         </strong>
                         <span>{listingsAreSample ? '비교 체험 매물' : `${realmHostLabel} 결과`}</span>
                         {listingsAreSample && <span className="iao-sample-badge">예시 매물</span>}
+                        {lastSearchWasCached && !listingsAreSample && (
+                          <span className="iao-cache-badge" title="60초 캐시 결과 — 새로고침 시 최신 재조회">
+                            캐시
+                          </span>
+                        )}
                       </span>
                       <div className="iao-results-controls">
                         <div className="iao-seg-toggle" role="group" aria-label="매물 표시 형식">
@@ -1757,9 +2665,9 @@ export function ItemAppraisalOverlay({
                           type="button"
                           className="iao-tiny-icon-btn"
                           aria-label="시세 다시 조회"
-                          title="시세 다시 조회"
+                          title="캐시 우회하고 최신 시세 다시 조회"
                           disabled={searching || rateLimit.inCooldown}
-                          onClick={() => void handleLiveSearch()}
+                          onClick={() => void handleLiveSearch({ bypassCache: true })}
                         >
                           <RefreshCw size={12} />
                         </button>
@@ -1801,19 +2709,28 @@ export function ItemAppraisalOverlay({
                               <th className="right">Q%</th>
                               <th className="right">{primaryStatHeader}</th>
                               <th className="right">등록</th>
+                              <th style={{ width: 28 }} aria-label="귓속말 복사" />
                             </tr>
                           </thead>
-                          <tbody>
+                          <tbody onMouseLeave={() => setHoveredListingId(null)}>
                             {visibleListings.map((listing) => {
                               const metrics = extractListingMetrics(listing, store.marketRates);
                               const isSelected = selectedListing?.id === listing.id;
+                              const isHovered = hoveredListingId === listing.id;
+                              const isLowOutlier = lowOutlierIdSet.has(listing.id);
                               const priceDisplay = resolveListingPrimaryDisplay(listing, metrics, currencyMode);
 
                               return (
                                 <tr
                                   key={listing.id}
-                                  className={isSelected ? 'is-selected' : ''}
-                                  onClick={() => setSelectedListingId(listing.id)}
+                                  className={`${isSelected ? 'is-selected' : ''} ${isHovered && !isSelected ? 'is-hover-row' : ''}`}
+                                  onMouseEnter={() => {
+                                    if (effectiveCompareTarget === 'listing') setHoveredListingId(listing.id);
+                                  }}
+                                  onClick={() => {
+                                    setCompareTarget('listing');
+                                    setSelectedListingId(listing.id);
+                                  }}
                                 >
                                   <td>
                                     <button
@@ -1821,8 +2738,10 @@ export function ItemAppraisalOverlay({
                                       className={`iao-eye-btn ${isSelected ? 'active' : ''}`}
                                       aria-label={`${listing.name} 매물 비교 보기`}
                                       aria-pressed={isSelected}
+                                      title={isSelected ? '비교 고정됨 (호버 시 다른 매물 미리보기)' : '클릭해 1:1 비교 고정'}
                                       onClick={(e) => {
                                         e.stopPropagation();
+                                        setCompareTarget('listing');
                                         setSelectedListingId(listing.id);
                                       }}
                                     >
@@ -1840,6 +2759,9 @@ export function ItemAppraisalOverlay({
                                             {localizeCraftCurrencyKo(priceDisplay.currencySlug)}
                                           </span>
                                         )}
+                                        {listing.securable && (
+                                          <span className="iao-instant-dot" title="즉시 구매 가능 매물" />
+                                        )}
                                       </span>
                                       {metrics.convertedEx !== null && (
                                         <span className="iao-price-conv">
@@ -1853,8 +2775,16 @@ export function ItemAppraisalOverlay({
                                           )}
                                         </span>
                                       )}
-                                      {metrics.tags.length > 0 && (
+                                      {(metrics.tags.length > 0 || isLowOutlier) && (
                                         <span className="iao-status-pills">
+                                          {isLowOutlier && (
+                                            <span
+                                              className="iao-status-pill is-outlier"
+                                              title="중위 가격 대비 비정상 저가 — 시세 조작 의심"
+                                            >
+                                              이상치
+                                            </span>
+                                          )}
                                           {metrics.tags.map((t) => (
                                             <span key={t.key} className={`iao-status-pill is-${t.key}`}>
                                               {t.labelKo}
@@ -1873,6 +2803,28 @@ export function ItemAppraisalOverlay({
                                   </td>
                                   <td className="right" style={{ color: 'var(--iao-text-muted)', whiteSpace: 'nowrap' }}>
                                     {metrics.ageLabelKo}
+                                  </td>
+                                  <td>
+                                    {listing.whisper ? (
+                                      <button
+                                        type="button"
+                                        className={`iao-whisper-icon-btn ${copiedWhisperId === listing.id ? 'is-copied' : ''}`}
+                                        aria-label={`${listing.name} 귓속말 복사`}
+                                        title={copiedWhisperId === listing.id ? '귓속말 복사됨' : '귓속말 복사'}
+                                        onClick={async (e) => {
+                                          e.stopPropagation();
+                                          const ok = await writeClipboard(listing.whisper ?? '');
+                                          if (ok) {
+                                            setCopiedWhisperId(listing.id);
+                                            window.setTimeout(() => {
+                                              setCopiedWhisperId((cur) => (cur === listing.id ? null : cur));
+                                            }, 1800);
+                                          }
+                                        }}
+                                      >
+                                        {copiedWhisperId === listing.id ? <Check size={12} /> : <Copy size={11} />}
+                                      </button>
+                                    ) : null}
                                   </td>
                                 </tr>
                               );
@@ -1971,6 +2923,11 @@ export function ItemAppraisalOverlay({
                     initialRawText={rawText}
                     onRawTextChange={(nextRaw) => onRawTextChange(nextRaw)}
                     compact
+                    useCompactSubTabs
+                    compactSubTab={craftSubTab}
+                    onCompactSubTabChange={setCraftSubTab}
+                    externalModSideRequest={craftSideJump}
+                    hideDuplicateCurrentMods={mode === 'overlay' || layoutMode === 'compare'}
                   />
                 ) : (
                   <div className="iao-notice-box" role="status">
@@ -1986,7 +2943,20 @@ export function ItemAppraisalOverlay({
                 <div className="iao-eval-card">
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <div>
-                      <strong style={{ fontSize: 13 }}>{store.pob2State.buildName}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 13 }}>{store.pob2State.buildName}</strong>
+                        <span
+                          className={`iao-engine-pill ${
+                            buildDelta?.source === 'pob2' || store.pobPrecise?.view.available
+                              ? 'is-precise'
+                              : 'is-fallback'
+                          }`}
+                        >
+                          {buildDelta?.source === 'pob2' || store.pobPrecise?.view.available
+                            ? 'PoB2 정밀 실측'
+                            : '로컬 간이 추정'}
+                        </span>
+                      </div>
                       <div style={{ fontSize: 11, color: 'var(--iao-text-muted)' }}>
                         장착 부위별 PoB2 실측 변화 & 3분류 판정
                       </div>
@@ -2076,6 +3046,33 @@ export function ItemAppraisalOverlay({
                 )}
 
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {equippedItemView && (
+                    <button
+                      type="button"
+                      className={`iao-mini-btn ${effectiveCompareTarget === 'equipped' ? 'active' : 'is-primary'}`}
+                      onClick={() =>
+                        setCompareTarget((cur) => (cur === 'equipped' ? 'listing' : 'equipped'))
+                      }
+                    >
+                      <ArrowLeftRight size={12} />
+                      {effectiveCompareTarget === 'equipped'
+                        ? '매물 비교로 돌아가기'
+                        : '좌측에서 내 장착 장비와 1:1 비교'}
+                    </button>
+                  )}
+                  {selectedListing && (
+                    <button
+                      type="button"
+                      className="iao-mini-btn"
+                      disabled={listingBuildEvaluating}
+                      onClick={() => void handleEvaluateSelectedListingBuild()}
+                    >
+                      <Swords size={12} />
+                      {listingBuildEvaluating
+                        ? '매물 계산 중…'
+                        : `선택 매물(${selectedListing.name}) 장착 효율`}
+                    </button>
+                  )}
                   {typeof store.addListingCandidate === 'function' && (
                     <button type="button" className="iao-mini-btn is-primary" onClick={handleAddToShopCart}>
                       <ShoppingCart size={12} /> 상점 장바구니 담기
@@ -2106,6 +3103,27 @@ export function ItemAppraisalOverlay({
                     </button>
                   )}
                 </div>
+
+                {listingBuildDelta && (
+                  <div className="iao-notice-box" role="status">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <strong>선택 매물 장착 비교 · {listingBuildDelta.listingName}</strong>
+                      <span className="num">
+                        DPS{' '}
+                        <strong style={{ color: listingBuildDelta.delta.dpsDeltaPct >= 0 ? 'var(--iao-jade)' : 'var(--iao-corrupted)' }}>
+                          {fmtSigned(listingBuildDelta.delta.dpsDeltaPct)}%
+                        </strong>{' '}
+                        · EHP{' '}
+                        <strong style={{ color: listingBuildDelta.delta.ehpDeltaPct >= 0 ? 'var(--iao-jade)' : 'var(--iao-corrupted)' }}>
+                          {fmtSigned(listingBuildDelta.delta.ehpDeltaPct)}%
+                        </strong>
+                      </span>
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--iao-text-muted)' }}>
+                      {listingBuildDelta.delta.eligibilityReasonKo}
+                    </span>
+                  </div>
+                )}
 
                 {/* Exchange Rate Reference Footer */}
                 <div style={{ marginTop: 'auto', fontSize: 11, color: 'var(--iao-text-muted)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
