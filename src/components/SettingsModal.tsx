@@ -32,6 +32,7 @@ import {
 } from '../services/appShortcutManager';
 import {
   OVERLAY_SHORTCUT_PRESETS,
+  overlayShortcutUsesAlt,
   validateOverlayShortcutInput,
 } from '../services/craftOverlaySync';
 import { useCraftOverlay } from '../store/craftOverlayContext';
@@ -804,46 +805,28 @@ export function SettingsModal({
                   {craftOverlay.status.globalShortcutsEnabled && (
                     <>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${
-                            craftOverlay.status.toggleShortcut.toLowerCase() ===
-                              OVERLAY_SHORTCUT_PRESETS.default.toggleShortcut.toLowerCase() &&
+                        {Object.values(OVERLAY_SHORTCUT_PRESETS).map((preset) => {
+                          const isActive =
+                            craftOverlay.status.toggleShortcut.toLowerCase() === preset.toggleShortcut.toLowerCase() &&
                             craftOverlay.status.clickThroughShortcut.toLowerCase() ===
-                              OVERLAY_SHORTCUT_PRESETS.default.clickThroughShortcut.toLowerCase()
-                              ? 'btn-primary'
-                              : 'btn-ghost'
-                          }`}
-                          onClick={() => {
-                            setOverlayShortcutLocalError(null);
-                            void craftOverlay.updateConfig({
-                              toggleShortcut: OVERLAY_SHORTCUT_PRESETS.default.toggleShortcut,
-                              clickThroughShortcut: OVERLAY_SHORTCUT_PRESETS.default.clickThroughShortcut,
-                            });
-                          }}
-                        >
-                          {OVERLAY_SHORTCUT_PRESETS.default.labelKo}
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${
-                            craftOverlay.status.toggleShortcut.toLowerCase() ===
-                              OVERLAY_SHORTCUT_PRESETS.imeSafe.toggleShortcut.toLowerCase() &&
-                            craftOverlay.status.clickThroughShortcut.toLowerCase() ===
-                              OVERLAY_SHORTCUT_PRESETS.imeSafe.clickThroughShortcut.toLowerCase()
-                              ? 'btn-primary'
-                              : 'btn-ghost'
-                          }`}
-                          onClick={() => {
-                            setOverlayShortcutLocalError(null);
-                            void craftOverlay.updateConfig({
-                              toggleShortcut: OVERLAY_SHORTCUT_PRESETS.imeSafe.toggleShortcut,
-                              clickThroughShortcut: OVERLAY_SHORTCUT_PRESETS.imeSafe.clickThroughShortcut,
-                            });
-                          }}
-                        >
-                          {OVERLAY_SHORTCUT_PRESETS.imeSafe.labelKo}
-                        </button>
+                              preset.clickThroughShortcut.toLowerCase();
+                          return (
+                            <button
+                              key={preset.toggleShortcut}
+                              type="button"
+                              className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-ghost'}`}
+                              onClick={() => {
+                                setOverlayShortcutLocalError(null);
+                                void craftOverlay.updateConfig({
+                                  toggleShortcut: preset.toggleShortcut,
+                                  clickThroughShortcut: preset.clickThroughShortcut,
+                                });
+                              }}
+                            >
+                              {preset.labelKo}
+                            </button>
+                          );
+                        })}
                       </div>
 
                       {(() => {
@@ -933,9 +916,26 @@ export function SettingsModal({
                                 글로벌 단축키 적용
                               </button>
                               <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                                보조키 2개 이상 필수 (예: <code>Alt+Shift+G</code>, <code>Ctrl+Alt+X</code>)
+                                보조키 2개 이상 필수 · 키를 뗄 때 실행 (예: <code>Ctrl+Shift+G</code>, <code>Ctrl+Shift+F8</code>)
                               </span>
                             </div>
+
+                            {(overlayShortcutUsesAlt(overlayToggleDraft) ||
+                              overlayShortcutUsesAlt(overlayClickDraft) ||
+                              overlayShortcutUsesAlt(craftOverlay.status.toggleShortcut) ||
+                              overlayShortcutUsesAlt(craftOverlay.status.clickThroughShortcut)) && (
+                              <p
+                                role="note"
+                                style={{
+                                  margin: 0,
+                                  fontSize: 11.5,
+                                  color: 'var(--accent-gold, #e6c478)',
+                                  lineHeight: 1.45,
+                                }}
+                              >
+                                참고: <code>Alt</code>/<code>Option</code>이 포함된 글로벌 단축키는 PoE 2(특히 macOS CrossOver·전체 화면)에서 키 떼기 신호가 누락되어 채팅 <code>Enter</code>가 <code>Alt+Enter</code>(전체화면 전환)로 오인될 수 있습니다. <code>Alt</code> 미사용 프리셋(<code>Ctrl+Shift+G / X</code>)을 권장합니다.
+                              </p>
+                            )}
                           </>
                         );
                       })()}

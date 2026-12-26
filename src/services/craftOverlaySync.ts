@@ -65,16 +65,28 @@ export interface CraftOverlayReadOnlyContext {
 
 export const OVERLAY_SHORTCUT_PRESETS = {
   default: {
-    labelKo: '기본값 (Alt+Shift)',
-    toggleShortcut: 'Alt+Shift+G',
-    clickThroughShortcut: 'Alt+Shift+X',
+    labelKo: '권장 안전값 · Alt 미사용 (Ctrl+Shift)',
+    toggleShortcut: 'Ctrl+Shift+G',
+    clickThroughShortcut: 'Ctrl+Shift+X',
+  },
+  fnSafe: {
+    labelKo: '기능키 안전값 · Alt 미사용 (Ctrl+Shift+F)',
+    toggleShortcut: 'Ctrl+Shift+F8',
+    clickThroughShortcut: 'Ctrl+Shift+F9',
   },
   imeSafe: {
-    labelKo: 'Windows 한글 IME 안전 (Ctrl+Alt)',
+    labelKo: '호환 프리셋 (Ctrl+Alt)',
     toggleShortcut: 'Ctrl+Alt+G',
     clickThroughShortcut: 'Ctrl+Alt+X',
   },
 } as const;
+
+export function overlayShortcutUsesAlt(combo: string): boolean {
+  return combo
+    .split('+')
+    .map((part) => part.trim().toUpperCase())
+    .some((part) => part === 'ALT' || part === 'OPTION');
+}
 
 export function clampOverlayOpacity(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_CRAFT_OVERLAY_STATUS.opacity;
@@ -96,7 +108,7 @@ export function validateOverlayShortcutInput(
   if (parts.length < 3) {
     return {
       ok: false,
-      errorKo: '게임 조작·복사/붙여넣기와 겹치지 않도록 보조키 2개 이상(예: Alt+Shift+G, Ctrl+Alt+G)을 포함하세요.',
+      errorKo: '게임 조작·복사/붙여넣기와 겹치지 않도록 보조키 2개 이상(예: Ctrl+Shift+G, Ctrl+Shift+F8)을 포함하세요.',
     };
   }
   let hasCtrl = false;
@@ -141,7 +153,7 @@ export function validateOverlayShortcutInput(
   if (hasShift) mods.push('Shift');
   if (hasSuper) mods.push(platform === 'macos' ? 'Cmd' : 'Super');
   if (mods.length < 2) {
-    return { ok: false, errorKo: '서로 다른 보조키를 2개 이상 조합하세요 (예: Alt+Shift+G).' };
+    return { ok: false, errorKo: '서로 다른 보조키를 2개 이상 조합하세요 (예: Ctrl+Shift+G).' };
   }
   return { ok: true, normalized: `${mods.join('+')}+${keyToken}` };
 }

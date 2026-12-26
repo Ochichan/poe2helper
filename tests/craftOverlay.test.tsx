@@ -30,6 +30,7 @@ import {
 import {
   clampOverlayOpacity,
   OVERLAY_SHORTCUT_PRESETS,
+  overlayShortcutUsesAlt,
   setPendingMainGuideHandoff,
   takePendingMainGuideHandoff,
   validateOverlayShortcutInput,
@@ -92,6 +93,14 @@ function makeStubStore(): AppStore {
 
 describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and reworked translucent UI', () => {
   it('validates safe 2-modifier global shortcuts and rejects gameplay/OS conflicts', () => {
+    expect(validateOverlayShortcutInput('Ctrl+Shift+G', 'windows')).toEqual({
+      ok: true,
+      normalized: 'Ctrl+Shift+G',
+    });
+    expect(validateOverlayShortcutInput('Ctrl+Shift+X', 'macos')).toEqual({
+      ok: true,
+      normalized: 'Ctrl+Shift+X',
+    });
     expect(validateOverlayShortcutInput('Alt+Shift+G', 'windows')).toEqual({
       ok: true,
       normalized: 'Alt+Shift+G',
@@ -117,9 +126,28 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       expect(validateOverlayShortcutInput(unsafe).ok, `expected "${unsafe}" to be rejected`).toBe(false);
     }
 
-    expect(OVERLAY_SHORTCUT_PRESETS.default.toggleShortcut).toBe('Alt+Shift+G');
+    expect(OVERLAY_SHORTCUT_PRESETS.default.toggleShortcut).toBe('Ctrl+Shift+G');
+    expect(OVERLAY_SHORTCUT_PRESETS.default.clickThroughShortcut).toBe('Ctrl+Shift+X');
+    expect(OVERLAY_SHORTCUT_PRESETS.fnSafe.toggleShortcut).toBe('Ctrl+Shift+F8');
+    expect(OVERLAY_SHORTCUT_PRESETS.fnSafe.clickThroughShortcut).toBe('Ctrl+Shift+F9');
     expect(OVERLAY_SHORTCUT_PRESETS.imeSafe.toggleShortcut).toBe('Ctrl+Alt+G');
+    expect(DEFAULT_CRAFT_OVERLAY_STATUS.toggleShortcut).toBe('Ctrl+Shift+G');
+    expect(DEFAULT_CRAFT_OVERLAY_STATUS.clickThroughShortcut).toBe('Ctrl+Shift+X');
     expect(DEFAULT_CRAFT_OVERLAY_STATUS.globalShortcutsEnabled).toBe(false);
+
+    expect(overlayShortcutUsesAlt('Ctrl+Shift+G')).toBe(false);
+    expect(overlayShortcutUsesAlt('Ctrl+Shift+F8')).toBe(false);
+    expect(overlayShortcutUsesAlt('Alt+Shift+G')).toBe(true);
+    expect(overlayShortcutUsesAlt('Option+Shift+X')).toBe(true);
+    expect(overlayShortcutUsesAlt('Ctrl+Alt+G')).toBe(true);
+
+    // Regression guard: native global shortcuts must fire on Key Release (not Press) and default to Alt-free combos
+    // so PoE 2 never misses an Alt KeyUp event and misinterprets chat Enter as Alt+Enter (fullscreen toggle).
+    const overlayRs = readFileSync('src-tauri/src/overlay.rs', 'utf8');
+    expect(overlayRs).toContain('ShortcutState::Released');
+    expect(overlayRs).not.toContain('ShortcutState::Pressed');
+    expect(overlayRs).toContain('DEFAULT_TOGGLE_SHORTCUT: &str = "Ctrl+Shift+G"');
+    expect(overlayRs).toContain('DEFAULT_CLICK_THROUGH_SHORTCUT: &str = "Ctrl+Shift+X"');
   });
 
   it('clamps overlay opacity safely and consumes pending main-guide handoff exactly once', () => {

@@ -366,8 +366,8 @@ export const DEFAULT_CRAFT_OVERLAY_STATUS: CraftOverlayStatus = {
   width: 1040,
   height: 680,
   globalShortcutsEnabled: false,
-  toggleShortcut: 'Alt+Shift+G',
-  clickThroughShortcut: 'Alt+Shift+X',
+  toggleShortcut: 'Ctrl+Shift+G',
+  clickThroughShortcut: 'Ctrl+Shift+X',
   shortcutError: null,
   platform: 'web',
 };

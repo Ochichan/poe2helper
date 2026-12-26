@@ -25,8 +25,8 @@ pub const OVERLAY_WINDOW_LABEL: &str = "craft-overlay";
 pub const OVERLAY_STATE_EVENT: &str = "craft-overlay-state";
 pub const OVERLAY_MAIN_ACTION_EVENT: &str = "craft-overlay-main-action";
 
-pub const DEFAULT_TOGGLE_SHORTCUT: &str = "Alt+Shift+G";
-pub const DEFAULT_CLICK_THROUGH_SHORTCUT: &str = "Alt+Shift+X";
+pub const DEFAULT_TOGGLE_SHORTCUT: &str = "Ctrl+Shift+G";
+pub const DEFAULT_CLICK_THROUGH_SHORTCUT: &str = "Ctrl+Shift+X";
 
 pub const MIN_OVERLAY_WIDTH: f64 = 380.0;
 pub const MAX_OVERLAY_WIDTH: f64 = 1280.0;
@@ -43,6 +43,7 @@ pub const DEFAULT_OVERLAY_OPACITY: f64 = 0.94;
 const CONFIG_FILE_NAME: &str = "craft-overlay.json";
 const BOUNDS_SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
 const PHYSICAL_COORD_SPACE_VERSION: u8 = 2;
+const SHORTCUT_DEFAULTS_VERSION: u8 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +71,10 @@ pub struct CraftOverlayConfig {
     pub toggle_shortcut: String,
     #[serde(default = "default_click_through_shortcut")]
     pub click_through_shortcut: String,
+    /// Shortcut defaults schema version (v2 migrated untouched legacy Alt+Shift+G/X defaults to
+    /// Alt-free Ctrl+Shift+G/X so PoE 2 never misses an Alt key-up and triggers Alt+Enter fullscreen).
+    #[serde(default)]
+    pub shortcut_defaults_version: u8,
 }
 
 fn default_opacity() -> f64 {
@@ -110,6 +115,7 @@ impl Default for CraftOverlayConfig {
             global_shortcuts_enabled: false,
             toggle_shortcut: DEFAULT_TOGGLE_SHORTCUT.to_string(),
             click_through_shortcut: DEFAULT_CLICK_THROUGH_SHORTCUT.to_string(),
+            shortcut_defaults_version: SHORTCUT_DEFAULTS_VERSION,
         }
     }
 }
@@ -142,6 +148,18 @@ impl CraftOverlayConfig {
         {
             self.toggle_shortcut = DEFAULT_TOGGLE_SHORTCUT.to_string();
             self.click_through_shortcut = DEFAULT_CLICK_THROUGH_SHORTCUT.to_string();
+        }
+        if self.shortcut_defaults_version < SHORTCUT_DEFAULTS_VERSION {
+            // Migrate untouched legacy v1 defaults (Alt+Shift+G / Alt+Shift+X) once to Alt-free
+            // Ctrl+Shift+G / Ctrl+Shift+X; preserve any explicit custom user bindings intact.
+            if canonical_shortcut_key(&self.toggle_shortcut).as_deref() == Some("Alt+Shift+G")
+                && canonical_shortcut_key(&self.click_through_shortcut).as_deref()
+                    == Some("Alt+Shift+X")
+            {
+                self.toggle_shortcut = DEFAULT_TOGGLE_SHORTCUT.to_string();
+                self.click_through_shortcut = DEFAULT_CLICK_THROUGH_SHORTCUT.to_string();
+            }
+            self.shortcut_defaults_version = SHORTCUT_DEFAULTS_VERSION;
         }
         if self.coord_space_version < PHYSICAL_COORD_SPACE_VERSION {
             // Legacy configs saved logical pixels; discard saved (x, y) once on upgrade so scaled
@@ -259,7 +277,7 @@ fn normalize_shortcut_tokens(raw: &str) -> Result<(Vec<&'static str>, String), S
         .collect();
     if parts.len() < 3 {
         return Err(
-            "게임 조작 및 복사/붙여넣기와 겹치지 않도록 보조키 2개 이상(예: Alt+Shift+G, Ctrl+Alt+G)을 포함해야 합니다."
+            "게임 조작 및 복사/붙여넣기와 겹치지 않도록 보조키 2개 이상(예: Ctrl+Shift+G, Ctrl+Shift+F8)을 포함해야 합니다."
                 .to_string(),
         );
     }
@@ -413,12 +431,21 @@ fn config_file_path(app: &AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join(CONFIG_FILE_NAME))
 }
 
-fn load_config_from_path(path: &Path) -> CraftOverlayConfig {
-    fs::read_to_string(path)
+fn load_config_from_path_with_migration(path: &Path) -> (CraftOverlayConfig, bool) {
+    let Some(raw) = fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<CraftOverlayConfig>(&text).ok())
-        .map(CraftOverlayConfig::sanitized)
-        .unwrap_or_default()
+    else {
+        return (CraftOverlayConfig::default(), false);
+    };
+    let clean = raw.clone().sanitized();
+    let migrated = clean != raw;
+    (clean, migrated)
+}
+
+#[cfg(test)]
+fn load_config_from_path(path: &Path) -> CraftOverlayConfig {
+    load_config_from_path_with_migration(path).0
 }
 
 fn save_config_to_path(path: &Path, config: &CraftOverlayConfig) -> Result<(), String> {
@@ -996,13 +1023,17 @@ fn sync_global_shortcuts(app: &AppHandle, config: &CraftOverlayConfig) -> Option
     }
 
     // GGG ToS 3.30.0: Global shortcuts ONLY toggle overlay visibility or click-through.
-    // Never read clipboard, fetch Trade2, capture screen, or send game input here.
+    // Never touch clipboard, network, screen capture, or game input here.
+    // Trigger on Key Release (`ShortcutState::Released`) rather than Press so held modifier keys
+    // finish releasing cleanly inside PoE 2 before toggling overlay focus/visibility (prevents
+    // missed Alt key-up causing Enter chat to trigger Alt+Enter fullscreen toggle, and avoids
+    // key-repeat flicker while holding a combo).
     // Offload to spawn_blocking so first-time WebviewWindowBuilder::build() never deadlocks
     // Windows WebView2 COM initialization on the main UI thread.
     if let Err(err) =
         app.global_shortcut()
             .on_shortcut(toggle_sc, move |handle, _shortcut, event| {
-                if event.state == ShortcutState::Pressed {
+                if event.state == ShortcutState::Released {
                     let app_clone = handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         let _ = toggle_overlay_visibility(&app_clone);
@@ -1020,7 +1051,7 @@ fn sync_global_shortcuts(app: &AppHandle, config: &CraftOverlayConfig) -> Option
     if let Err(err) =
         app.global_shortcut()
             .on_shortcut(click_sc, move |handle, _shortcut, event| {
-                if event.state == ShortcutState::Pressed {
+                if event.state == ShortcutState::Released {
                     let app_clone = handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         let _ = toggle_overlay_click_through(&app_clone);
@@ -1041,15 +1072,18 @@ fn sync_global_shortcuts(app: &AppHandle, config: &CraftOverlayConfig) -> Option
 /// Initializes persisted overlay config during Tauri setup. Global shortcuts are only registered
 /// if the player previously opted in.
 pub fn init_overlay(app: &AppHandle) {
-    let loaded = config_file_path(app)
-        .map(|path| load_config_from_path(&path))
-        .unwrap_or_default();
+    let (loaded, migrated) = config_file_path(app)
+        .map(|path| load_config_from_path_with_migration(&path))
+        .unwrap_or_else(|| (CraftOverlayConfig::default(), false));
     let shortcut_error = sync_global_shortcuts(app, &loaded);
     let state = app.state::<CraftOverlayState>();
     if let Ok(mut guard) = state.inner.lock() {
         guard.config = loaded;
         guard.shortcut_error = shortcut_error;
     };
+    if migrated {
+        persist_latest_config(app);
+    }
 }
 
 /// Tears down global shortcuts and destroys the overlay window cleanly on main-window close / exit.
@@ -1279,13 +1313,21 @@ mod tests {
 
     #[test]
     fn validates_safe_global_shortcut_combos_and_rejects_unsafe_ones() {
+        assert_eq!(DEFAULT_TOGGLE_SHORTCUT, "Ctrl+Shift+G");
+        assert_eq!(DEFAULT_CLICK_THROUGH_SHORTCUT, "Ctrl+Shift+X");
+        assert!(!DEFAULT_TOGGLE_SHORTCUT.contains("Alt"));
+        assert!(!DEFAULT_CLICK_THROUGH_SHORTCUT.contains("Alt"));
+
         for ok in [
+            "Ctrl+Shift+G",
+            "Ctrl+Shift+X",
+            "Ctrl+Shift+F8",
+            "Ctrl+Shift+F9",
             "Alt+Shift+G",
             "Alt+Shift+X",
             "Ctrl+Alt+G",
             "Ctrl+Alt+X",
             "Option+Shift+G",
-            "Ctrl+Shift+F8",
             "Cmd+Shift+G",
         ] {
             let (display, _sc) =
@@ -1382,7 +1424,8 @@ mod tests {
             coord_space_version: PHYSICAL_COORD_SPACE_VERSION,
             global_shortcuts_enabled: false,
             toggle_shortcut: "Ctrl+C".to_string(),
-            click_through_shortcut: "Alt+Shift+X".to_string(),
+            click_through_shortcut: "Ctrl+Shift+X".to_string(),
+            shortcut_defaults_version: SHORTCUT_DEFAULTS_VERSION,
         };
         let clean = dirty.sanitized();
         assert_eq!(clean.opacity, MIN_OVERLAY_OPACITY);
@@ -1391,6 +1434,7 @@ mod tests {
         assert_eq!(clean.x, Some(300));
         assert_eq!(clean.y, Some(120));
         assert_eq!(clean.coord_space_version, PHYSICAL_COORD_SPACE_VERSION);
+        assert_eq!(clean.shortcut_defaults_version, SHORTCUT_DEFAULTS_VERSION);
         assert_eq!(clean.toggle_shortcut, DEFAULT_TOGGLE_SHORTCUT);
         assert_eq!(clean.click_through_shortcut, DEFAULT_CLICK_THROUGH_SHORTCUT);
 
@@ -1427,7 +1471,81 @@ mod tests {
         assert_eq!(loaded.x, None);
         assert_eq!(loaded.y, None);
         assert_eq!(loaded.coord_space_version, PHYSICAL_COORD_SPACE_VERSION);
+        assert_eq!(loaded.shortcut_defaults_version, SHORTCUT_DEFAULTS_VERSION);
+        assert_eq!(loaded.toggle_shortcut, DEFAULT_TOGGLE_SHORTCUT);
+        assert_eq!(
+            loaded.click_through_shortcut,
+            DEFAULT_CLICK_THROUGH_SHORTCUT
+        );
         assert!(loaded.global_shortcuts_enabled);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_legacy_alt_shift_defaults_once_while_preserving_custom_shortcuts() {
+        let dir =
+            std::env::temp_dir().join(format!("wl-overlay-sc-migrate-{}", std::process::id()));
+        let path = dir.join("craft-overlay.json");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+
+        // 1. Pre-v2 untouched Alt+Shift+G/X defaults upgrade once to Alt-free Ctrl+Shift+G/X.
+        fs::write(
+            &path,
+            r#"{
+                "coordSpaceVersion": 2,
+                "globalShortcutsEnabled": true,
+                "toggleShortcut": "Alt+Shift+G",
+                "clickThroughShortcut": "Alt+Shift+X"
+            }"#,
+        )
+        .expect("write v1 defaults");
+        let (migrated_cfg, migrated) = load_config_from_path_with_migration(&path);
+        assert!(migrated);
+        assert_eq!(migrated_cfg.toggle_shortcut, "Ctrl+Shift+G");
+        assert_eq!(migrated_cfg.click_through_shortcut, "Ctrl+Shift+X");
+        assert_eq!(
+            migrated_cfg.shortcut_defaults_version,
+            SHORTCUT_DEFAULTS_VERSION
+        );
+
+        // 2. Pre-v2 custom shortcuts (e.g. Ctrl+Alt+G/X) are preserved verbatim.
+        fs::write(
+            &path,
+            r#"{
+                "coordSpaceVersion": 2,
+                "globalShortcutsEnabled": true,
+                "toggleShortcut": "Ctrl+Alt+G",
+                "clickThroughShortcut": "Ctrl+Alt+X"
+            }"#,
+        )
+        .expect("write v1 custom");
+        let (custom_cfg, custom_migrated) = load_config_from_path_with_migration(&path);
+        assert!(custom_migrated);
+        assert_eq!(custom_cfg.toggle_shortcut, "Ctrl+Alt+G");
+        assert_eq!(custom_cfg.click_through_shortcut, "Ctrl+Alt+X");
+        assert_eq!(
+            custom_cfg.shortcut_defaults_version,
+            SHORTCUT_DEFAULTS_VERSION
+        );
+
+        // 3. Post-v2 explicit Alt+Shift+G/X choice is respected without re-migrating.
+        fs::write(
+            &path,
+            r#"{
+                "coordSpaceVersion": 2,
+                "shortcutDefaultsVersion": 2,
+                "globalShortcutsEnabled": true,
+                "toggleShortcut": "Alt+Shift+G",
+                "clickThroughShortcut": "Alt+Shift+X"
+            }"#,
+        )
+        .expect("write v2 explicit alt");
+        let (explicit_cfg, explicit_migrated) = load_config_from_path_with_migration(&path);
+        assert!(!explicit_migrated);
+        assert_eq!(explicit_cfg.toggle_shortcut, "Alt+Shift+G");
+        assert_eq!(explicit_cfg.click_through_shortcut, "Alt+Shift+X");
 
         let _ = fs::remove_dir_all(&dir);
     }
