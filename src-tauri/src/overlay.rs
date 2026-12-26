@@ -11,10 +11,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
+#[cfg(not(target_os = "macos"))]
+use tauri::WebviewWindowBuilder;
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size, State, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    WebviewWindow, WindowEvent,
 };
+#[cfg(target_os = "macos")]
+use tauri::{LogicalPosition, WebviewBuilder, WindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub const OVERLAY_WINDOW_LABEL: &str = "craft-overlay";
@@ -495,6 +499,7 @@ fn monitor_to_physical_work_rect(monitor: &tauri::Monitor) -> MonitorRect {
     }
 }
 
+#[allow(dead_code)]
 const fn effective_always_on_top(config: &CraftOverlayConfig) -> bool {
     if cfg!(target_os = "macos") {
         true
@@ -504,45 +509,190 @@ const fn effective_always_on_top(config: &CraftOverlayConfig) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn apply_macos_overlay_flags(window: &WebviewWindow, pinned_all_spaces: bool) {
-    use objc2_app_kit::{NSFloatingWindowLevel, NSWindow, NSWindowCollectionBehavior};
+mod macos_panel {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
+    use objc2::{define_class, ClassType, MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{
+        NSFloatingWindowLevel, NSPanel, NSResponder, NSScreenSaverWindowLevel, NSWindow,
+        NSWindowCollectionBehavior, NSWindowStyleMask,
+    };
+    use std::ffi::c_void;
+    use std::sync::mpsc;
+    use tauri::AppHandle;
 
+    define_class!(
+        #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "WraeclastOverlayPanel"]
+        pub(super) struct WraeclastOverlayPanel;
+
+        impl WraeclastOverlayPanel {
+            #[unsafe(method(canBecomeMainWindow))]
+            fn can_become_main_window(&self) -> Bool {
+                Bool::NO
+            }
+
+            #[unsafe(method(canBecomeKeyWindow))]
+            fn can_become_key_window(&self) -> Bool {
+                // Allow typing/pasting in interactive mode without activating the main app;
+                // stay non-key while click-through is active.
+                Bool::new(!self.ignoresMouseEvents())
+            }
+        }
+    );
+
+    pub(super) fn run_on_main_sync<F, R>(app: &AppHandle, f: F) -> Result<R, String>
+    where
+        F: FnOnce() -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        if MainThreadMarker::new().is_some() {
+            return Ok(f());
+        }
+        let (tx, rx) = mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(f());
+        })
+        .map_err(|err| err.to_string())?;
+        rx.recv().map_err(|err| err.to_string())
+    }
+
+    /// Promotes a bare `TaoWindow` (before attaching `WKWebView`, so zero `NSKVONotifying_*`
+    /// subclasses exist yet) to `WraeclastOverlayPanel` (`NSPanel` subclass) so AppKit honors
+    /// `NSWindowStyleMask::NonactivatingPanel` and lets the overlay float above native macOS
+    /// Fullscreen Spaces without activating Wraeclast Ledger or forcing a Space switch.
+    pub(super) fn promote_window_to_panel(raw_ptr: *mut c_void) -> bool {
+        if raw_ptr.is_null() {
+            return false;
+        }
+        if NSPanel::class().instance_size() != NSWindow::class().instance_size() {
+            return false;
+        }
+        // SAFETY: Called synchronously on the main thread for a live TaoWindow before WKWebView attaches.
+        let obj = unsafe { &*(raw_ptr as *const AnyObject) };
+        let current_name = obj.class().name().to_string_lossy();
+        if current_name.starts_with("NSKVONotifying_") {
+            return false;
+        }
+        unsafe {
+            AnyObject::set_class(obj, WraeclastOverlayPanel::class());
+        }
+        let panel = unsafe { &*(raw_ptr as *const NSPanel) };
+        let mask = panel.styleMask() | NSWindowStyleMask::NonactivatingPanel;
+        panel.setStyleMask(mask);
+        panel.setFloatingPanel(true);
+        panel.setBecomesKeyOnlyIfNeeded(false);
+        panel.setWorksWhenModal(true);
+        panel.setHidesOnDeactivate(false);
+        panel.setCanHide(false);
+        true
+    }
+
+    pub(super) fn is_subclass_of(mut cls: &AnyClass, target: &AnyClass) -> bool {
+        loop {
+            if std::ptr::eq(cls, target) {
+                return true;
+            }
+            match cls.superclass() {
+                Some(sup) => cls = sup,
+                None => return false,
+            }
+        }
+    }
+
+    pub(super) fn apply_panel_flags(
+        raw_ptr: *mut c_void,
+        pinned_all_spaces: bool,
+        click_through: bool,
+        order_front: bool,
+    ) {
+        if raw_ptr.is_null() {
+            return;
+        }
+        // SAFETY: Called synchronously on the main thread for a live overlay window/panel.
+        let ns_window = unsafe { &*(raw_ptr as *const NSWindow) };
+        let obj = unsafe { &*(raw_ptr as *const AnyObject) };
+        if is_subclass_of(obj.class(), NSPanel::class()) {
+            let panel = unsafe { &*(raw_ptr as *const NSPanel) };
+            let mask = panel.styleMask();
+            if !mask.contains(NSWindowStyleMask::NonactivatingPanel) {
+                panel.setStyleMask(mask | NSWindowStyleMask::NonactivatingPanel);
+            }
+            panel.setFloatingPanel(true);
+            panel.setWorksWhenModal(true);
+        }
+
+        // NSScreenSaverWindowLevel (1000) floats above CrossOver/Wine borderless fullscreen
+        // (level 24-25), GeForce NOW, Steam, Dock, and Menu Bar. Unpinned uses NSFloatingWindowLevel.
+        ns_window.setLevel(if pinned_all_spaces {
+            NSScreenSaverWindowLevel
+        } else {
+            NSFloatingWindowLevel
+        });
+        ns_window.setHidesOnDeactivate(false);
+        ns_window.setCanHide(false);
+        ns_window.setIgnoresMouseEvents(click_through);
+
+        // Clear mutually exclusive AppKit space/fullscreen flags before applying auxiliary
+        // overlay flags so `[NSWindow setCollectionBehavior:]` never raises NSInvalidArgumentException.
+        let mut behavior = ns_window.collectionBehavior();
+        behavior &= !(NSWindowCollectionBehavior::MoveToActiveSpace
+            | NSWindowCollectionBehavior::FullScreenPrimary
+            | NSWindowCollectionBehavior::FullScreenNone);
+        if pinned_all_spaces {
+            behavior |= NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle;
+        } else {
+            behavior &= !(NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary);
+        }
+        ns_window.setCollectionBehavior(behavior);
+
+        if order_front {
+            // Present directly above the active game window without activating Wraeclast Ledger
+            // or pulling macOS out of a native Fullscreen Space.
+            ns_window.orderFrontRegardless();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_macos_overlay_flags_sync(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    config: &CraftOverlayConfig,
+    order_front: bool,
+) {
     let win = window.clone();
-    let _ = window.run_on_main_thread(move || {
+    let pinned = config.pinned_all_spaces;
+    let click_through = config.click_through;
+    let _ = macos_panel::run_on_main_sync(app, move || {
         if let Ok(raw_ptr) = win.ns_window() {
-            if raw_ptr.is_null() {
-                return;
-            }
-            // SAFETY: Tauri returns a valid NSWindow pointer on the main thread for a live window.
-            let ns_window = unsafe { &*(raw_ptr as *const NSWindow) };
-            ns_window.setLevel(NSFloatingWindowLevel);
-            // Clear mutually exclusive AppKit space/fullscreen flags before applying auxiliary
-            // overlay flags so `[NSWindow setCollectionBehavior:]` never raises NSInvalidArgumentException.
-            let mut behavior = ns_window.collectionBehavior();
-            behavior &= !(NSWindowCollectionBehavior::MoveToActiveSpace
-                | NSWindowCollectionBehavior::FullScreenPrimary
-                | NSWindowCollectionBehavior::FullScreenNone);
-            if pinned_all_spaces {
-                behavior |= NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::FullScreenAuxiliary;
-            } else {
-                behavior &= !(NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::FullScreenAuxiliary);
-            }
-            ns_window.setCollectionBehavior(behavior);
+            macos_panel::apply_panel_flags(raw_ptr, pinned, click_through, order_front);
         }
     });
 }
 
-#[cfg(not(target_os = "macos"))]
-fn apply_macos_overlay_flags(_window: &WebviewWindow, _pinned_all_spaces: bool) {}
-
-fn apply_window_overlay_flags(window: &WebviewWindow, config: &CraftOverlayConfig) {
-    let _ = window.set_always_on_top(effective_always_on_top(config));
-    let _ = window.set_visible_on_all_workspaces(config.pinned_all_spaces);
-    let _ = window.set_ignore_cursor_events(config.click_through);
-    let _ = window.set_focusable(!config.click_through);
-    apply_macos_overlay_flags(window, config.pinned_all_spaces);
+fn apply_window_overlay_flags(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    config: &CraftOverlayConfig,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        apply_macos_overlay_flags_sync(app, window, config, false);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        let _ = window.set_always_on_top(effective_always_on_top(config));
+        let _ = window.set_visible_on_all_workspaces(config.pinned_all_spaces);
+        let _ = window.set_ignore_cursor_events(config.click_through);
+        let _ = window.set_focusable(!config.click_through);
+    }
 }
 
 fn current_status(app: &AppHandle, state: &CraftOverlayState) -> CraftOverlayStatus {
@@ -584,7 +734,7 @@ fn ensure_overlay_window_locked(
     config: &CraftOverlayConfig,
 ) -> Result<WebviewWindow, String> {
     if let Some(existing) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
-        apply_window_overlay_flags(&existing, config);
+        apply_window_overlay_flags(app, &existing, config);
         return Ok(existing);
     }
 
@@ -592,6 +742,58 @@ fn ensure_overlay_window_locked(
     let saved = config.x.zip(config.y);
     let placement = clamp_bounds_to_monitors(saved, config.width, config.height, &monitors);
 
+    #[cfg(target_os = "macos")]
+    let window = {
+        let base_window = WindowBuilder::new(app, OVERLAY_WINDOW_LABEL)
+            .title("레이클라스트 수첩 · 제작 가이드 오버레이")
+            .inner_size(config.width, config.height)
+            .min_inner_size(MIN_OVERLAY_WIDTH, MIN_OVERLAY_HEIGHT)
+            .max_inner_size(MAX_OVERLAY_WIDTH, MAX_OVERLAY_HEIGHT)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(false)
+            .shadow(false)
+            .skip_taskbar(true)
+            .visible_on_all_workspaces(false)
+            .resizable(true)
+            .maximizable(false)
+            .focused(false)
+            .visible(false)
+            .build()
+            .map_err(|err| format!("오버레이 창을 생성하지 못했습니다: {err}"))?;
+
+        // Promote bare TaoWindow to NSPanel BEFORE WKWebView attaches KVO observers.
+        let win_for_promote = base_window.clone();
+        let pinned = config.pinned_all_spaces;
+        let click_through = config.click_through;
+        macos_panel::run_on_main_sync(app, move || {
+            if let Ok(raw_ptr) = win_for_promote.ns_window() {
+                let _ = macos_panel::promote_window_to_panel(raw_ptr);
+                macos_panel::apply_panel_flags(raw_ptr, pinned, click_through, false);
+            }
+        })?;
+
+        let webview_builder = WebviewBuilder::new(
+            OVERLAY_WINDOW_LABEL,
+            WebviewUrl::App("index.html?window=craft-overlay".into()),
+        )
+        .transparent(true)
+        .auto_resize();
+
+        if let Err(err) = base_window.add_child(
+            webview_builder,
+            LogicalPosition::new(0.0, 0.0),
+            LogicalSize::new(config.width, config.height),
+        ) {
+            let _ = base_window.destroy();
+            return Err(format!("오버레이 웹뷰를 생성하지 못했습니다: {err}"));
+        }
+
+        app.get_webview_window(OVERLAY_WINDOW_LABEL)
+            .ok_or_else(|| "오버레이 창 핸들을 찾지 못했습니다.".to_string())?
+    };
+
+    #[cfg(not(target_os = "macos"))]
     let window = WebviewWindowBuilder::new(
         app,
         OVERLAY_WINDOW_LABEL,
@@ -618,7 +820,7 @@ fn ensure_overlay_window_locked(
         let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
     }
 
-    apply_window_overlay_flags(&window, config);
+    apply_window_overlay_flags(app, &window, config);
 
     let app_handle = app.clone();
     let win_for_events = window.clone();
@@ -712,10 +914,18 @@ fn show_or_hide_overlay_locked(app: &AppHandle, show: bool) -> Result<CraftOverl
                 }
             }
         }
-        apply_window_overlay_flags(&win, &config);
-        win.show().map_err(|err| err.to_string())?;
-        if !config.click_through {
-            let _ = win.set_focus();
+        #[cfg(target_os = "macos")]
+        {
+            apply_macos_overlay_flags_sync(app, &win, &config, true);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            apply_window_overlay_flags(app, &win, &config);
+            win.show().map_err(|err| err.to_string())?;
+            let _ = win.set_always_on_top(effective_always_on_top(&config));
+            if !config.click_through {
+                let _ = win.set_focus();
+            }
         }
     } else if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         flush_dirty_bounds(app);
@@ -751,9 +961,17 @@ fn toggle_overlay_click_through(app: &AppHandle) -> Result<CraftOverlayStatus, S
     };
     persist_latest_config(app);
     if let Some(win) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
-        apply_window_overlay_flags(&win, &next_config);
-        if !next_config.click_through && win.is_visible().unwrap_or(false) {
-            let _ = win.set_focus();
+        #[cfg(target_os = "macos")]
+        {
+            let visible = win.is_visible().unwrap_or(false);
+            apply_macos_overlay_flags_sync(app, &win, &next_config, visible);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            apply_window_overlay_flags(app, &win, &next_config);
+            if !next_config.click_through && win.is_visible().unwrap_or(false) {
+                let _ = win.set_focus();
+            }
         }
     }
     Ok(emit_status(app))
@@ -967,11 +1185,20 @@ pub async fn craft_overlay_update_config(
                     next_config.height,
                 )));
             }
-            apply_window_overlay_flags(&win, &next_config);
-            // Only focus the overlay when explicitly unlocking click-through so dragging opacity or
-            // toggling settings inside SettingsModal never steals focus away from the main window.
-            if unlocked_click_through && win.is_visible().unwrap_or(false) {
-                let _ = win.set_focus();
+            #[cfg(target_os = "macos")]
+            {
+                let visible = win.is_visible().unwrap_or(false);
+                apply_macos_overlay_flags_sync(&app, &win, &next_config, visible);
+                let _ = unlocked_click_through;
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                apply_window_overlay_flags(&app, &win, &next_config);
+                // Only focus the overlay when explicitly unlocking click-through so dragging opacity or
+                // toggling settings inside SettingsModal never steals focus away from the main window.
+                if unlocked_click_through && win.is_visible().unwrap_or(false) {
+                    let _ = win.set_focus();
+                }
             }
         }
 
@@ -1014,7 +1241,7 @@ pub async fn craft_overlay_reset_bounds(app: AppHandle) -> Result<CraftOverlaySt
             if let Some((x, y)) = placement {
                 let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
             }
-            apply_window_overlay_flags(&win, &next_config);
+            apply_window_overlay_flags(&app, &win, &next_config);
         }
 
         Ok(emit_status(&app))
@@ -1215,5 +1442,21 @@ mod tests {
 
         cfg.pinned_all_spaces = true;
         assert!(effective_always_on_top(&cfg));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_overlay_panel_class_inherits_nspanel_with_matching_size() {
+        use objc2::ClassType;
+        use objc2_app_kit::{NSPanel, NSWindow};
+
+        assert_eq!(
+            NSPanel::class().instance_size(),
+            NSWindow::class().instance_size()
+        );
+        assert!(macos_panel::is_subclass_of(
+            macos_panel::WraeclastOverlayPanel::class(),
+            NSPanel::class()
+        ));
     }
 }

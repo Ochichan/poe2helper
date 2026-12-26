@@ -1007,10 +1007,66 @@ export function filterAndSortComparisonListings(
   });
 
   return [...filtered].sort((a, b) => {
-    const pa = a.priceEx ?? Number.MAX_SAFE_INTEGER;
-    const pb = b.priceEx ?? Number.MAX_SAFE_INTEGER;
-    return options.sortAsc ? pa - pb : pb - pa;
+    const aUnpriced = a.priceEx === null || !Number.isFinite(a.priceEx);
+    const bUnpriced = b.priceEx === null || !Number.isFinite(b.priceEx);
+    if (aUnpriced && bUnpriced) return 0;
+    if (aUnpriced) return 1;
+    if (bUnpriced) return -1;
+    return options.sortAsc ? a.priceEx! - b.priceEx! : b.priceEx! - a.priceEx!;
   });
+}
+
+export interface ListingPrimaryPriceDisplay {
+  amountText: string;
+  orb: 'divine' | 'exalted' | 'chaos' | null;
+  currencySlug: string;
+}
+
+function currencyOrbKind(currency: string): 'divine' | 'exalted' | 'chaos' | null {
+  const lower = currency.trim().toLowerCase();
+  if (lower === 'divine' || lower === 'div' || lower.startsWith('divine ')) return 'divine';
+  if (lower === 'exalted' || lower === 'ex' || lower.startsWith('exalted ')) return 'exalted';
+  if (lower === 'chaos' || lower.startsWith('chaos ')) return 'chaos';
+  return null;
+}
+
+/**
+ * Derive a listing's displayed price amount and currency icon together so the number
+ * and denomination orb can never disagree across `divine`, `exalted`, and `original` modes.
+ */
+export function resolveListingPrimaryDisplay(
+  listing: Pick<Trade2FetchedListing, 'priceAmount' | 'priceCurrency'>,
+  metrics: Pick<ListingDisplayMetrics, 'convertedDiv' | 'convertedEx'>,
+  currencyMode: PriceCurrencyMode,
+): ListingPrimaryPriceDisplay {
+  if (currencyMode === 'exalted' && metrics.convertedEx !== null && Number.isFinite(metrics.convertedEx)) {
+    return {
+      amountText: formatCompactNumberKo(Math.round(metrics.convertedEx)),
+      orb: 'exalted',
+      currencySlug: 'exalted',
+    };
+  }
+  if (currencyMode === 'divine') {
+    if (metrics.convertedDiv !== null && Number.isFinite(metrics.convertedDiv) && metrics.convertedDiv >= 0.5) {
+      return {
+        amountText: formatCompactNumberKo(Math.round(metrics.convertedDiv * 10) / 10),
+        orb: 'divine',
+        currencySlug: 'divine',
+      };
+    }
+    if (metrics.convertedEx !== null && Number.isFinite(metrics.convertedEx)) {
+      return {
+        amountText: formatCompactNumberKo(Math.round(metrics.convertedEx)),
+        orb: 'exalted',
+        currencySlug: 'exalted',
+      };
+    }
+  }
+  return {
+    amountText: formatCompactNumberKo(listing.priceAmount),
+    orb: currencyOrbKind(listing.priceCurrency),
+    currencySlug: listing.priceCurrency,
+  };
 }
 
 /**

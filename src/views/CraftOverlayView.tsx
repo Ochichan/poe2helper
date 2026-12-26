@@ -123,14 +123,25 @@ export function CraftOverlayView({
   const [layoutMode, setLayoutMode] = useState<OverlayLayoutMode>(() =>
     inferInitialLayoutMode(initialStatus?.width),
   );
+  const preferredLayoutRef = useRef<OverlayLayoutMode>(
+    inferInitialLayoutMode(initialStatus?.width) === 'compact' ? 'compare' : inferInitialLayoutMode(initialStatus?.width),
+  );
+  const latestSelectionRef = useRef<CraftSelection>(initialHandoff?.selection ?? DEFAULT_SELECTION);
+  const latestRawTextRef = useRef<string>(initialRawText ?? initialHandoff?.rawText ?? '');
   const lastHandoffTsRef = useRef<number>(initialHandoff?.updatedAt ?? 0);
 
-  // Sync layout cleanly when window is resized narrow/wide by the user
+  // Sync layout cleanly when window is resized narrow or widened back by the user
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => {
       if (window.innerWidth < 640) {
         setLayoutMode((prev) => (prev === 'compact' ? prev : 'compact'));
+      } else if (window.innerWidth < 940) {
+        const target = preferredLayoutRef.current === 'compact' ? 'compact' : 'split';
+        setLayoutMode((prev) => (prev === target ? prev : target));
+      } else {
+        const target = preferredLayoutRef.current;
+        setLayoutMode((prev) => (prev === target ? prev : target));
       }
     };
     window.addEventListener('resize', onResize);
@@ -215,6 +226,8 @@ export function CraftOverlayView({
       const handoff = loadCraftOverlayHandoff();
       if (handoff && handoff.updatedAt > lastHandoffTsRef.current) {
         lastHandoffTsRef.current = handoff.updatedAt;
+        latestSelectionRef.current = handoff.selection;
+        latestRawTextRef.current = handoff.rawText;
         setSelection(handoff.selection);
         setRawText(handoff.rawText);
       }
@@ -250,6 +263,7 @@ export function CraftOverlayView({
 
   const handleSelectLayout = useCallback(
     (nextMode: OverlayLayoutMode) => {
+      preferredLayoutRef.current = nextMode;
       setLayoutMode(nextMode);
       const dims = LAYOUT_DIMENSIONS[nextMode];
       if (isDesktop) {
@@ -259,27 +273,26 @@ export function CraftOverlayView({
     [applyUpdate, isDesktop],
   );
 
-  const handleSelectionChange = useCallback(
-    (next: CraftSelection) => {
-      setSelection(next);
-      lastHandoffTsRef.current = Date.now();
-      saveCraftOverlayHandoff({ selection: next, rawText });
-    },
-    [rawText],
-  );
+  const handleSelectionChange = useCallback((next: CraftSelection) => {
+    latestSelectionRef.current = next;
+    setSelection(next);
+    lastHandoffTsRef.current = Date.now();
+    saveCraftOverlayHandoff({ selection: next, rawText: latestRawTextRef.current });
+  }, []);
 
-  const handleRawTextChange = useCallback(
-    (nextRaw: string) => {
-      setRawText(nextRaw);
-      lastHandoffTsRef.current = Date.now();
-      saveCraftOverlayHandoff({ selection, rawText: nextRaw });
-    },
-    [selection],
-  );
+  const handleRawTextChange = useCallback((nextRaw: string) => {
+    latestRawTextRef.current = nextRaw;
+    setRawText(nextRaw);
+    lastHandoffTsRef.current = Date.now();
+    saveCraftOverlayHandoff({ selection: latestSelectionRef.current, rawText: nextRaw });
+  }, []);
 
   const handleFocusMain = useCallback(
     async (action: 'open-guide' | 'open-simulator' | 'ask-ai-coach', prompt?: string) => {
-      saveCraftOverlayHandoff({ selection, rawText });
+      saveCraftOverlayHandoff({
+        selection: latestSelectionRef.current,
+        rawText: latestRawTextRef.current,
+      });
       if (isDesktop) {
         try {
           await focusMainFromOverlay(action, prompt);
@@ -301,7 +314,7 @@ export function CraftOverlayView({
               : '데스크톱 앱에서는 메인 창 제작 가이드로 전환됩니다.',
       });
     },
-    [isDesktop, rawText, selection],
+    [isDesktop],
   );
 
   const handleHide = useCallback(async () => {
@@ -327,6 +340,7 @@ export function CraftOverlayView({
       try {
         const next = await resetCraftOverlayBounds();
         setStatus(next);
+        preferredLayoutRef.current = 'compare';
         setLayoutMode('compare');
       } catch (err) {
         setNotice({
@@ -335,6 +349,7 @@ export function CraftOverlayView({
         });
       }
     } else {
+      preferredLayoutRef.current = 'compare';
       setLayoutMode('compare');
       setNotice({ tone: 'jade', text: '오버레이 기본 크기(1040×680)로 초기화되었습니다.' });
     }
@@ -591,6 +606,15 @@ export function CraftOverlayView({
             activeTab={activeTab}
             onActiveTabChange={setActiveTab}
             onOpenSimulator={() => void handleFocusMain('open-simulator')}
+            onBookmarkItem={({ name, rawText: savedRaw }) => {
+              latestRawTextRef.current = savedRaw;
+              lastHandoffTsRef.current = Date.now();
+              saveCraftOverlayHandoff({ selection: latestSelectionRef.current, rawText: savedRaw });
+              setNotice({
+                tone: 'jade',
+                text: `"${name}"을(를) 저장했습니다 · 메인 창에서 이어서 확인할 수 있습니다.`,
+              });
+            }}
           />
         )}
       </main>

@@ -38,6 +38,7 @@ import {
   filterAndSortComparisonListings,
   formatCompactNumberKo,
   parseComparisonItem,
+  resolveListingPrimaryDisplay,
   type ListingAgeFilter,
   type ListingSpecialFilter,
   type PriceCurrencyMode,
@@ -115,6 +116,7 @@ export interface ItemAppraisalOverlayProps {
   }) => void;
   autoQueueOnAppraise?: boolean;
   onAutoQueueChange?: (next: boolean) => void;
+  onBookmarkItem?: (payload: { name: string; rawText: string }) => void;
   onResolvedMetrics?: (metrics: {
     rawText: string;
     estimatedEx: number | null;
@@ -283,6 +285,7 @@ export function ItemAppraisalOverlay({
   onAddToDumpQueue,
   autoQueueOnAppraise = false,
   onAutoQueueChange,
+  onBookmarkItem,
   onResolvedMetrics,
 }: ItemAppraisalOverlayProps) {
   const [internalTab, setInternalTab] = useState<OverlayRightTab>('market');
@@ -556,7 +559,10 @@ export function ItemAppraisalOverlay({
         .finally(() => {
           if (!cancelled) setBuildEvaluating(false);
         });
-    } else if (store.pob2Bundle && store.pob2Report?.calculation.completeDpsAvailable) {
+    } else if (
+      store.pob2Bundle &&
+      (store.pob2Report ? store.pob2Report.calculation.completeDpsAvailable : true)
+    ) {
       setBuildEvaluating(false);
       const cmp = comparePastedItemAgainstSlot(
         store.pob2Bundle.tree,
@@ -631,10 +637,24 @@ export function ItemAppraisalOverlay({
       addName(catalogHit.nameEn);
       addName(catalogHit.nameKo);
     }
+    if (rawText.trim()) {
+      const translated = toPob2EnglishItemText(rawText, dictionary);
+      const tLines = translated
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/^-{4,}$/.test(l));
+      const rarityIdx = tLines.findIndex((l) => /^Rarity:/i.test(l));
+      if (rarityIdx >= 0 && tLines[rarityIdx + 1]) {
+        addName(tLines[rarityIdx + 1]);
+      }
+    }
     if (uniqueSnapshot) {
       for (const key of candidates) {
         const direct = uniqueSnapshot.priceExByName[key];
         if (direct && direct > 0) return direct;
+      }
+      for (const [snapName, price] of Object.entries(uniqueSnapshot.priceExByName)) {
+        if (price > 0 && candidates.has(snapName.trim().toLowerCase())) return price;
       }
     }
     const fromRates = store.marketRates.items.find(
@@ -643,7 +663,7 @@ export function ItemAppraisalOverlay({
         candidates.has(i.nameKo.trim().toLowerCase()),
     )?.priceEx;
     return fromRates && fromRates > 0 ? fromRates : null;
-  }, [draft, uniqueSnapshot, store.marketRates.items]);
+  }, [draft, rawText, dictionary, uniqueSnapshot, store.marketRates.items]);
 
   const verdict = useMemo(
     () =>
@@ -707,6 +727,13 @@ export function ItemAppraisalOverlay({
   const handleLoadSampleScenario = (scenarioId: string) => {
     const scenario = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === scenarioId);
     if (scenario) {
+      searchGeneration.current += 1;
+      setSearching(false);
+      setSlotOverride('auto');
+      setOptionPremium(null);
+      setOptionPremiumTargetLabel(null);
+      setLastSearchedQueryKey(null);
+      setBookmarked(false);
       lastRawRef.current = scenario.itemRawText;
       onRawTextChange(scenario.itemRawText);
       const parsed = parseItemForTradeQuery(scenario.itemRawText, { dictionary });
@@ -835,9 +862,18 @@ export function ItemAppraisalOverlay({
     });
   };
 
-  // Price Hero display formatting (respects currencyMode: divine / exalted / original)
+  // Price Hero display formatting derived consistently from currently filtered visibleListings
   const priceHero = useMemo(() => {
     const activeListings = visibleListings;
+    const filteredBand =
+      activeListings.length > 0
+        ? summarizeTrade2PriceBand(
+            activeListings,
+            listingsAreSample
+              ? { minReliablePriced: 5 }
+              : { expectedLeague: store.selectedLeague, maxAgeMinutes: 7 * 24 * 60 },
+          )
+        : null;
     const divValues = activeListings
       .map((l) => l.priceDiv ?? (l.priceEx !== null && divineRate > 0 ? l.priceEx / divineRate : null))
       .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
@@ -847,7 +883,7 @@ export function ItemAppraisalOverlay({
       .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
       .sort((a, b) => a - b);
 
-    if (priceBand && priceBand.pricedCount > 0 && exValues.length > 0) {
+    if (filteredBand && filteredBand.pricedCount > 0 && exValues.length > 0) {
       const preferDiv =
         currencyMode === 'divine' ||
         (currencyMode === 'original' && activeListings.some((l) => l.priceCurrency.toLowerCase().includes('div')));
@@ -860,22 +896,22 @@ export function ItemAppraisalOverlay({
           mainText: formatCompactNumberKo(Math.round(midDiv * 10) / 10),
           rangeMin: formatCompactNumberKo(Math.round(minDiv * 10) / 10),
           rangeMax: formatCompactNumberKo(Math.round(maxDiv * 10) / 10),
-          count: priceBand.count,
-          confidence: priceBand.confidence ?? 'caution',
-          copyLine: `${myItemView?.name ?? '아이템'} 추정가 ≈ ${Math.round(midDiv * 10) / 10} Div (범위 ${Math.round(minDiv * 10) / 10}–${Math.round(maxDiv * 10) / 10} Div · 매물 ${priceBand.count}개)`,
+          count: filteredBand.count,
+          confidence: filteredBand.confidence ?? 'caution',
+          copyLine: `${myItemView?.name ?? '아이템'} 추정가 ≈ ${Math.round(midDiv * 10) / 10} Div (범위 ${Math.round(minDiv * 10) / 10}–${Math.round(maxDiv * 10) / 10} Div · 매물 ${filteredBand.count}개)`,
         };
       }
-      const midEx = priceBand.medianEx ?? exValues[Math.floor(exValues.length / 2)];
-      const minEx = priceBand.minEx ?? exValues[0];
+      const midEx = filteredBand.medianEx ?? exValues[Math.floor(exValues.length / 2)];
+      const minEx = filteredBand.minEx ?? exValues[0];
       const maxEx = exValues[exValues.length - 1];
       return {
         currency: 'exalted' as const,
         mainText: formatCompactNumberKo(Math.round(midEx)),
         rangeMin: formatCompactNumberKo(Math.round(minEx)),
         rangeMax: formatCompactNumberKo(Math.round(maxEx)),
-        count: priceBand.count,
-        confidence: priceBand.confidence ?? 'caution',
-        copyLine: `${myItemView?.name ?? '아이템'} 추정가 ≈ ${Math.round(midEx)} Ex (범위 ${Math.round(minEx)}–${Math.round(maxEx)} Ex · 매물 ${priceBand.count}개)`,
+        count: filteredBand.count,
+        confidence: filteredBand.confidence ?? 'caution',
+        copyLine: `${myItemView?.name ?? '아이템'} 추정가 ≈ ${Math.round(midEx)} Ex (범위 ${Math.round(minEx)}–${Math.round(maxEx)} Ex · 매물 ${filteredBand.count}개)`,
       };
     }
 
@@ -894,7 +930,7 @@ export function ItemAppraisalOverlay({
     }
 
     return null;
-  }, [visibleListings, priceBand, currencyMode, divineRate, uniqueRefEx, myItemView?.name]);
+  }, [visibleListings, listingsAreSample, store.selectedLeague, currencyMode, divineRate, uniqueRefEx, myItemView?.name]);
 
   const primaryStatHeader = useMemo(() => {
     for (const l of visibleListings) {
@@ -938,7 +974,15 @@ export function ItemAppraisalOverlay({
       } catch (err) {
         store.pushToast?.('crimson', '장바구니 담기 실패', err instanceof Error ? err.message : String(err));
       }
+      return;
     }
+    if (onBookmarkItem) {
+      onBookmarkItem({ name: draft.itemName || draft.baseType, rawText });
+      setBookmarked(true);
+      return;
+    }
+    setBookmarked(true);
+    store.pushToast?.('jade', '아이템 저장됨', `${draft.itemName || draft.baseType} · 오버레이 세션에 고정했습니다.`);
   };
 
   const handleAddToShopCart = () => {
@@ -1135,40 +1179,40 @@ export function ItemAppraisalOverlay({
           <section className="iao-compare-card" aria-label="내 아이템과 검색된 매물 비교">
             <div className={`iao-compare-head ${showDualColumns ? '' : 'is-single'}`}>
               <div className="iao-col-head">내 아이템</div>
-              {showDualColumns && selectedListing && selectedListingMetrics && (
-                <div className="iao-col-head is-listing">
-                  <Eye size={13} aria-hidden="true" />
-                  <span>검색된 매물</span>
-                  <span className="iao-col-head-price">
-                    <strong>
-                      {selectedListingMetrics.convertedDiv !== null && selectedListingMetrics.convertedDiv >= 1
-                        ? formatCompactNumberKo(selectedListingMetrics.convertedDiv)
-                        : formatCompactNumberKo(selectedListing.priceAmount)}
-                    </strong>
-                    <CurrencyOrbIcon
-                      kind={
-                        selectedListingMetrics.convertedDiv !== null && selectedListingMetrics.convertedDiv >= 1
-                          ? 'divine'
-                          : 'exalted'
-                      }
-                      size={13}
-                    />
-                    {selectedListingMetrics.convertedEx !== null && (
-                      <span className="iao-col-head-sub">
-                        ≈ {formatCompactNumberKo(selectedListingMetrics.convertedEx)}
-                        <CurrencyOrbIcon kind="exalted" size={11} />
-                        {selectedListingMetrics.convertedChaos !== null && (
-                          <>
-                            {' · '}
-                            {formatCompactNumberKo(selectedListingMetrics.convertedChaos)}
-                            <CurrencyOrbIcon kind="chaos" size={11} />
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </span>
-                </div>
-              )}
+              {showDualColumns && selectedListing && selectedListingMetrics && (() => {
+                const headerPrice = resolveListingPrimaryDisplay(
+                  selectedListing,
+                  selectedListingMetrics,
+                  currencyMode,
+                );
+                return (
+                  <div className="iao-col-head is-listing">
+                    <Eye size={13} aria-hidden="true" />
+                    <span>검색된 매물</span>
+                    <span className="iao-col-head-price">
+                      <strong>{headerPrice.amountText}</strong>
+                      {headerPrice.orb ? (
+                        <CurrencyOrbIcon kind={headerPrice.orb} size={13} />
+                      ) : (
+                        <span style={{ fontSize: 11 }}>{localizeCraftCurrencyKo(headerPrice.currencySlug)}</span>
+                      )}
+                      {selectedListingMetrics.convertedEx !== null && (
+                        <span className="iao-col-head-sub">
+                          ≈ {formatCompactNumberKo(selectedListingMetrics.convertedEx)}
+                          <CurrencyOrbIcon kind="exalted" size={11} />
+                          {selectedListingMetrics.convertedChaos !== null && (
+                            <>
+                              {' · '}
+                              {formatCompactNumberKo(selectedListingMetrics.convertedChaos)}
+                              <CurrencyOrbIcon kind="chaos" size={11} />
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Item Name & Base Header */}
@@ -1763,20 +1807,7 @@ export function ItemAppraisalOverlay({
                             {visibleListings.map((listing) => {
                               const metrics = extractListingMetrics(listing, store.marketRates);
                               const isSelected = selectedListing?.id === listing.id;
-                              const showDivPrimary =
-                                currencyMode === 'divine' && metrics.convertedDiv !== null && metrics.convertedDiv >= 0.5;
-                              const primaryOrb = showDivPrimary
-                                ? 'divine'
-                                : listing.priceCurrency.toLowerCase().includes('div')
-                                  ? 'divine'
-                                  : listing.priceCurrency.toLowerCase().includes('chaos')
-                                    ? 'chaos'
-                                    : 'exalted';
-                              const primaryAmount = showDivPrimary
-                                ? formatCompactNumberKo(Math.round(metrics.convertedDiv! * 10) / 10)
-                                : currencyMode === 'exalted' && metrics.convertedEx !== null
-                                  ? formatCompactNumberKo(Math.round(metrics.convertedEx))
-                                  : formatCompactNumberKo(listing.priceAmount);
+                              const priceDisplay = resolveListingPrimaryDisplay(listing, metrics, currencyMode);
 
                               return (
                                 <tr
@@ -1801,8 +1832,14 @@ export function ItemAppraisalOverlay({
                                   <td>
                                     <div className="iao-price-cell">
                                       <span className="iao-price-main">
-                                        <span>{primaryAmount}</span>
-                                        <CurrencyOrbIcon kind={primaryOrb} size={13} />
+                                        <span>{priceDisplay.amountText}</span>
+                                        {priceDisplay.orb ? (
+                                          <CurrencyOrbIcon kind={priceDisplay.orb} size={13} />
+                                        ) : (
+                                          <span style={{ fontSize: 10.5, fontWeight: 500 }}>
+                                            {localizeCraftCurrencyKo(priceDisplay.currencySlug)}
+                                          </span>
+                                        )}
                                       </span>
                                       {metrics.convertedEx !== null && (
                                         <span className="iao-price-conv">

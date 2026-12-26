@@ -10,6 +10,7 @@ import {
   formatCompactNumberKo,
   formatRelativeAgeKo,
   parseComparisonItem,
+  resolveListingPrimaryDisplay,
 } from '../src/engine/itemComparisonEngine';
 import { parseItemForTradeQuery } from '../src/engine/tradeQueryBuilder';
 import {
@@ -166,6 +167,45 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
     });
     expect(filteredUncorrupted.every((l) => !l.corrupted)).toBe(true);
     expect(filteredUncorrupted.length).toBe(4);
+
+    // Unpriced listings always remain last even on descending price sort
+    const withUnpriced = [
+      ...scenario.sampleListings.slice(0, 2),
+      { ...scenario.sampleListings[0], id: 'unpriced-1', priceEx: null, priceDiv: null, priceAmount: 0 },
+    ];
+    const sortedDesc = filterAndSortComparisonListings(withUnpriced, {
+      ageFilter: 'all',
+      specialFilter: 'all',
+      securableOnly: true,
+      sortAsc: false,
+    });
+    expect(sortedDesc.at(-1)?.id).toBe('unpriced-1');
+
+    // Currency amount and orb denomination stay paired across all conversion modes
+    const divListing = { priceAmount: 2, priceCurrency: 'divine' };
+    const divMetrics = { convertedDiv: 2, convertedEx: 224 };
+    expect(resolveListingPrimaryDisplay(divListing, divMetrics, 'exalted')).toEqual({
+      amountText: '224',
+      orb: 'exalted',
+      currencySlug: 'exalted',
+    });
+    expect(resolveListingPrimaryDisplay(divListing, divMetrics, 'divine')).toEqual({
+      amountText: '2',
+      orb: 'divine',
+      currencySlug: 'divine',
+    });
+    const chaosListing = { priceAmount: 3, priceCurrency: 'chaos' };
+    const chaosMetrics = { convertedDiv: 0.39, convertedEx: 43.5 };
+    expect(resolveListingPrimaryDisplay(chaosListing, chaosMetrics, 'original')).toEqual({
+      amountText: '3',
+      orb: 'chaos',
+      currencySlug: 'chaos',
+    });
+    expect(resolveListingPrimaryDisplay(chaosListing, chaosMetrics, 'divine')).toEqual({
+      amountText: '44',
+      orb: 'exalted',
+      currencySlug: 'exalted',
+    });
   });
 
   it('renders reworked CraftOverlayView cleanly on Windows interactive mode, Craft tab, and macOS click-through mode', () => {
