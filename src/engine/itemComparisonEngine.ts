@@ -7,8 +7,11 @@
  */
 
 import type { CraftDb } from '../types/craftDb';
+import type { GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
+import type { PobOutputs } from '../types/pobPrecise';
 import type { ItemCategory, MarketRatesPayload } from '../types/poe2';
 import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
+import { activeGearSet, gearInWeaponSet } from './activeGear';
 import {
   inspectCraftGuideItem,
   type IlvlCutoffReport,
@@ -17,9 +20,11 @@ import {
 } from './craftGuideEngine';
 import { itemCopyForParsing } from './itemCopyText';
 import { parsePoe2ItemText } from './itemParser';
+import { hasCurrentRawText } from './pobItemText';
 import type { Trade2FetchedListing } from './trade2ItemToPob';
 import { resolveCurrencyRateEx } from './trade2ItemToPob';
 import type { TradeItemQueryDraft, TradeModKind } from './tradeQueryBuilder';
+import { parseWaystoneOrTablet } from './waystoneTabletParser';
 
 export type ComparisonModSide = 'Prefix' | 'Suffix' | 'Special';
 
@@ -30,6 +35,8 @@ export interface ComparisonModRow {
   side: ComparisonModSide;
   tier: number | null;
   tierBadge: string | null;
+  tierRangeText: string | null;
+  tierCountOverall: number | null;
   kind: TradeModKind | 'crafted';
   alignKey: string;
   primaryValue: number | null;
@@ -89,8 +96,11 @@ export interface AlignedImplicitRow {
   leftText: string | null;
   rightText: string | null;
   highlighted: boolean;
+  filterEnabled: boolean;
   draftModId: string | null;
 }
+
+export type CraftRowDiffStatus = 'added' | 'removed' | 'upgraded' | 'downgraded' | 'same';
 
 export interface AlignedModRow {
   key: string;
@@ -101,7 +111,85 @@ export interface AlignedModRow {
   draftModId: string | null;
   filterEnabled: boolean;
   filterMinValue: number | null;
+  filterMaxValue: number | null;
+  valueDelta: number | null;
+  deltaLabel: string | null;
+  diffStatus: CraftRowDiffStatus;
 }
+
+export interface PriceDistributionBin {
+  index: number;
+  minPrice: number;
+  maxPrice: number;
+  count: number;
+  heightPct: number;
+  containsMedian: boolean;
+  hasLowOutlier: boolean;
+}
+
+export interface PriceDistributionSummary {
+  bins: PriceDistributionBin[];
+  currency: 'divine' | 'exalted';
+  medianPrice: number;
+  p25Price: number;
+  p75Price: number;
+  lowOutlierIds: string[];
+  highOutlierIds: string[];
+}
+
+export interface WaystoneDangerMod {
+  text: string;
+  tagKo: string;
+  severity: 'critical' | 'warn';
+  buildSpecific?: boolean;
+  reasonKo?: string;
+}
+
+export interface UniqueRollEntry {
+  text: string;
+  shape: string;
+  value: number;
+  min: number;
+  max: number;
+  perfectionPct: number;
+}
+
+export type AppraisalSpecialtyView =
+  | {
+      kind: 'waystone';
+      isTablet?: boolean;
+      tier: number | null;
+      dropChancePct: number | null;
+      quantityPct: number | null;
+      rarityPct: number | null;
+      packSizePct: number | null;
+      remainingUses: number | null;
+      strategyTags: string[];
+      dangers: WaystoneDangerMod[];
+      safeSummaryKo: string;
+    }
+  | {
+      kind: 'unique';
+      rollEntries: UniqueRollEntry[];
+      avgPerfectionPct: number | null;
+      trendPoints: number[];
+    }
+  | {
+      kind: 'currency_or_gem';
+      subKindKo: string;
+      stackSize: number | null;
+      gemLevel: number | null;
+      gemQuality: number | null;
+      unitEx: number | null;
+      stackEx: number | null;
+      stackDiv: number | null;
+      perDivineCount: number | null;
+      change24h: number | null;
+      trendPoints: number[];
+    }
+  | {
+      kind: 'equipment';
+    };
 
 export interface AlignedComparisonResult {
   properties: AlignedPropertyRow[];
@@ -139,6 +227,7 @@ export interface ListingDisplayMetrics {
   primaryStatLabel: 'EV' | 'AR' | 'ES' | 'DPS' | '—';
   primaryStatValue: number | null;
   ageLabelKo: string;
+  goldFeeLabelKo: string | null;
   tags: Array<{ key: 'fractured' | 'desecrated' | 'crafted' | 'corrupted'; labelKo: string }>;
   convertedEx: number | null;
   convertedDiv: number | null;
@@ -148,6 +237,7 @@ export interface ListingDisplayMetrics {
 export type PriceCurrencyMode = 'divine' | 'exalted' | 'original';
 export type ListingAgeFilter = 'all' | '24h' | '3d' | '7d';
 export type ListingSpecialFilter = 'all' | 'uncorrupted' | 'corrupted' | 'special';
+export type ListingSortBy = 'price' | 'ilvl' | 'primary' | 'age';
 
 export interface OverlaySampleScenario {
   id: string;
@@ -166,7 +256,7 @@ function stripAllModTags(line: string): string {
     .trim();
 }
 
-function normalizeModAlignShape(text: string): string {
+export function normalizeModAlignShape(text: string): string {
   return stripAllModTags(text)
     .toLowerCase()
     .replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2')
@@ -429,6 +519,37 @@ function estimateFallbackTier(text: string, side: ComparisonModSide, value: numb
   return null;
 }
 
+function extractTierRangeText(inspectedEntry: InspectedModEntry | null): string | null {
+  if (!inspectedEntry) return null;
+  const line = inspectedEntry.mod.lines.join(' / ');
+  const matches = [...line.matchAll(/\((\d+(?:\.\d+)?)\s*[-–~]\s*(\d+(?:\.\d+)?)\)/g)];
+  if (matches.length === 0) return null;
+  return matches.map((m) => `${m[1]}–${m[2]}`).join(', ');
+}
+
+function formatModValueDelta(leftText: string, delta: number | null): string | null {
+  if (delta === null || !Number.isFinite(delta) || Math.abs(delta) < 0.05) return null;
+  const rounded = Math.abs(delta) >= 10 ? Math.round(delta) : Math.round(delta * 10) / 10;
+  if (rounded === 0) return null;
+  const sign = rounded > 0 ? '+' : '';
+  const suffix = /%/.test(leftText) ? '%' : '';
+  return `${sign}${rounded.toLocaleString('ko-KR')}${suffix}`;
+}
+
+function computeRowDiffStatus(left: ComparisonModRow | null, right: ComparisonModRow | null, valueDelta: number | null): CraftRowDiffStatus {
+  if (!left && right) return 'added';
+  if (left && !right) return 'removed';
+  if (left && right) {
+    if (left.tier !== null && right.tier !== null && right.tier !== left.tier) {
+      return right.tier < left.tier ? 'upgraded' : 'downgraded';
+    }
+    if (valueDelta !== null && Math.abs(valueDelta) >= 0.05) {
+      return valueDelta > 0 ? 'upgraded' : 'downgraded';
+    }
+  }
+  return 'same';
+}
+
 function buildTierBadge(side: ComparisonModSide, tier: number | null): string | null {
   if (side === 'Special') return null;
   const prefix = side === 'Prefix' ? 'P' : 'S';
@@ -506,6 +627,13 @@ export function parseComparisonItem(
   let hasDesecrated = false;
   let hasCrafted = false;
 
+  const isNonGearSpecialty =
+    parsed.rarity === 'Currency' ||
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?|화폐|중첩 가능 화폐|스킬 젬|보조 젬|정신력 젬|룬|영혼 핵|서판|Stackable Currency|Currency|Skill Gems?|Support Gems?|Spirit Gems?|Runes?|Soul Cores?|Tablets?)/im.test(
+      trimmed,
+    ) ||
+    /(?:경로석 등급|Waystone Tier)\s*:\s*\d+/im.test(trimmed);
+
   rawLines.forEach(({ rawLine, kind }, idx) => {
     const cleanText = stripAllModTags(rawLine);
     const shape = normalizeModAlignShape(rawLine);
@@ -534,7 +662,7 @@ export function parseComparisonItem(
     if (isCrafted) hasCrafted = true;
 
     let side: ComparisonModSide = 'Special';
-    if (isRune) {
+    if (isRune || isNonGearSpecialty) {
       side = 'Special';
     } else if (matchedInspected) {
       side = matchedInspected.side;
@@ -546,7 +674,7 @@ export function parseComparisonItem(
 
     const primaryValue = extractFirstNumber(cleanText);
     const tier =
-      isRune || side === 'Special'
+      isRune || isNonGearSpecialty || side === 'Special'
         ? null
         : matchedInspected?.tier ??
           estimateFallbackTier(cleanText, side, primaryValue) ??
@@ -565,6 +693,8 @@ export function parseComparisonItem(
       side,
       tier,
       tierBadge: buildTierBadge(side, tier),
+      tierRangeText: extractTierRangeText(matchedInspected),
+      tierCountOverall: matchedInspected?.tierCountOverall ?? null,
       kind,
       alignKey,
       primaryValue,
@@ -668,12 +798,14 @@ export function alignComparisonItems(
     const matchedDraft = (draft?.mods ?? []).find(
       (m) => (m.modKind === 'implicit' || m.modKind === 'enchant') && normalizeModAlignShape(m.text) === lShape,
     );
+    const filterEnabled = Boolean(matchedDraft?.enabled);
     implicitRows.push({
       key: `imp-l-${idx}`,
       leftText: lText,
       rightText: matchedRight,
-      highlighted: Boolean(matchedDraft?.enabled) || Boolean(matchedRight),
-      draftModId: matchedDraft?.id ?? null,
+      highlighted: filterEnabled,
+      filterEnabled,
+      draftModId: matchedDraft?.matched ? matchedDraft.id : null,
     });
   });
   if (right) {
@@ -684,6 +816,7 @@ export function alignComparisonItems(
         leftText: null,
         rightText: rText,
         highlighted: false,
+        filterEnabled: false,
         draftModId: null,
       });
     });
@@ -719,6 +852,11 @@ export function alignComparisonItems(
         (lMod.statId !== null && enabledStatIds.has(lMod.statId)) ||
         enabledShapes.has(normalizeModAlignShape(lMod.text));
 
+      const valueDelta =
+        lMod.primaryValue !== null && rMatch?.primaryValue !== null && rMatch !== null
+          ? Math.round((rMatch.primaryValue - lMod.primaryValue) * 10) / 10
+          : null;
+
       alignedMods.push({
         key: `row-${lMod.id}`,
         side,
@@ -728,6 +866,10 @@ export function alignComparisonItems(
         draftModId: draftMod?.id ?? lMod.draftModId,
         filterEnabled,
         filterMinValue: draftMod?.minValue ?? null,
+        filterMaxValue: draftMod?.maxValue ?? null,
+        valueDelta,
+        deltaLabel: formatModValueDelta(lMod.text, valueDelta),
+        diffStatus: computeRowDiffStatus(lMod, rMatch, valueDelta),
       });
     }
 
@@ -744,6 +886,10 @@ export function alignComparisonItems(
           draftModId: null,
           filterEnabled: false,
           filterMinValue: null,
+          filterMaxValue: null,
+          valueDelta: null,
+          deltaLabel: null,
+          diffStatus: 'added',
         });
       }
     }
@@ -962,12 +1108,20 @@ export function extractListingMetrics(
   const convertedChaos =
     convertedEx !== null && chaosRate > 0 ? Math.round((convertedEx / chaosRate) * 10) / 10 : null;
 
+  const goldFeeLabelKo =
+    listing.goldFee !== null && Number.isFinite(listing.goldFee) && listing.goldFee > 0
+      ? listing.goldFee >= 1000
+        ? `${(listing.goldFee / 1000).toFixed(1)}k G`
+        : `${Math.round(listing.goldFee)} G`
+      : null;
+
   return {
     ilvl: listing.ilvl || props.ilvl || 0,
     quality: props.quality,
     primaryStatLabel,
     primaryStatValue,
     ageLabelKo: formatRelativeAgeKo(listing.ageMinutes),
+    goldFeeLabelKo,
     tags,
     convertedEx,
     convertedDiv,
@@ -982,6 +1136,9 @@ export function filterAndSortComparisonListings(
     specialFilter: ListingSpecialFilter;
     securableOnly: boolean;
     sortAsc: boolean;
+    sortBy?: ListingSortBy;
+    excludeIds?: ReadonlySet<string>;
+    marketRates?: MarketRatesPayload | null;
   },
 ): Trade2FetchedListing[] {
   const maxAgeMin =
@@ -994,6 +1151,7 @@ export function filterAndSortComparisonListings(
           : null;
 
   const filtered = listings.filter((listing) => {
+    if (options.excludeIds?.has(listing.id)) return false;
     if (options.securableOnly && !listing.securable) return false;
     if (maxAgeMin !== null && listing.ageMinutes !== null && listing.ageMinutes > maxAgeMin) return false;
     if (options.specialFilter === 'uncorrupted' && listing.corrupted) return false;
@@ -1006,7 +1164,34 @@ export function filterAndSortComparisonListings(
     return true;
   });
 
+  const sortBy = options.sortBy ?? 'price';
+  const primaryCache =
+    sortBy === 'primary'
+      ? new Map(filtered.map((l) => [l.id, extractListingMetrics(l, options.marketRates).primaryStatValue]))
+      : null;
+
   return [...filtered].sort((a, b) => {
+    if (sortBy === 'ilvl') {
+      const av = a.ilvl || 0;
+      const bv = b.ilvl || 0;
+      return options.sortAsc ? av - bv : bv - av;
+    }
+    if (sortBy === 'age') {
+      const aMissing = a.ageMinutes === null || !Number.isFinite(a.ageMinutes);
+      const bMissing = b.ageMinutes === null || !Number.isFinite(b.ageMinutes);
+      if (aMissing && bMissing) return 0;
+      if (aMissing) return 1;
+      if (bMissing) return -1;
+      return options.sortAsc ? a.ageMinutes! - b.ageMinutes! : b.ageMinutes! - a.ageMinutes!;
+    }
+    if (sortBy === 'primary' && primaryCache) {
+      const av = primaryCache.get(a.id) ?? null;
+      const bv = primaryCache.get(b.id) ?? null;
+      if (av === null && bv === null) return 0;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      return options.sortAsc ? av - bv : bv - av;
+    }
     const aUnpriced = a.priceEx === null || !Number.isFinite(a.priceEx);
     const bUnpriced = b.priceEx === null || !Number.isFinite(b.priceEx);
     if (aUnpriced && bUnpriced) return 0;
@@ -1069,6 +1254,395 @@ export function resolveListingPrimaryDisplay(
   };
 }
 
+function calcQuantile(sorted: readonly number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  if (sorted.length === 1) return sorted[0];
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/**
+ * Builds a compact 5-to-7-bar price distribution histogram and detects low/high price outliers
+ * (e.g., stale price-fixer listings far below Q1).
+ */
+export function computePriceDistribution(
+  listings: readonly Trade2FetchedListing[],
+  currencyMode: PriceCurrencyMode,
+  divineRate: number,
+): PriceDistributionSummary | null {
+  const preferDiv =
+    currencyMode === 'divine' ||
+    (currencyMode === 'original' && listings.some((l) => l.priceCurrency.toLowerCase().includes('div')));
+
+  const entries: Array<{ id: string; price: number }> = [];
+  for (const l of listings) {
+    const val = preferDiv
+      ? l.priceDiv ?? (l.priceEx !== null && divineRate > 0 ? l.priceEx / divineRate : null)
+      : l.priceEx;
+    if (val !== null && Number.isFinite(val) && val > 0) {
+      entries.push({ id: l.id, price: val });
+    }
+  }
+  if (entries.length < 3) return null;
+
+  const sortedPrices = entries.map((e) => e.price).sort((a, b) => a - b);
+  const p25 = calcQuantile(sortedPrices, 0.25);
+  const median = calcQuantile(sortedPrices, 0.5);
+  const p75 = calcQuantile(sortedPrices, 0.75);
+  const iqr = p75 - p25;
+
+  // Low-outlier threshold: classic Tukey 1.5*IQR OR less than 40% of median when spread exists
+  const lowCut = Math.max(iqr > 0 ? p25 - 1.5 * iqr : 0, median * 0.42);
+  const highCut = iqr > 0 ? p75 + 2.5 * iqr : median * 2.8;
+
+  const lowOutlierIds = entries.filter((e) => e.price < lowCut && e.price < median * 0.55).map((e) => e.id);
+  const highOutlierIds = entries.filter((e) => e.price > highCut).map((e) => e.id);
+  const lowSet = new Set(lowOutlierIds);
+
+  const minP = sortedPrices[0];
+  const maxP = sortedPrices[sortedPrices.length - 1];
+  const binCount = Math.min(7, Math.max(5, Math.ceil(Math.sqrt(entries.length) * 2)));
+  const span = Math.max(0.01, maxP - minP);
+  const step = span / binCount;
+
+  const rawBins: Array<{ minPrice: number; maxPrice: number; count: number; hasLowOutlier: boolean }> = Array.from(
+    { length: binCount },
+    (_, i) => ({
+      minPrice: minP + i * step,
+      maxPrice: minP + (i + 1) * step,
+      count: 0,
+      hasLowOutlier: false,
+    }),
+  );
+
+  for (const e of entries) {
+    const rawIdx = Math.floor((e.price - minP) / step);
+    const idx = Math.min(binCount - 1, Math.max(0, rawIdx));
+    rawBins[idx].count += 1;
+    if (lowSet.has(e.id)) rawBins[idx].hasLowOutlier = true;
+  }
+
+  const maxCount = Math.max(1, ...rawBins.map((b) => b.count));
+  const medianIdx = Math.min(binCount - 1, Math.max(0, Math.floor((median - minP) / step)));
+
+  return {
+    bins: rawBins.map((b, index) => ({
+      index,
+      minPrice: Math.round(b.minPrice * 10) / 10,
+      maxPrice: Math.round(b.maxPrice * 10) / 10,
+      count: b.count,
+      heightPct: b.count > 0 ? Math.max(16, Math.round((b.count / maxCount) * 100)) : 6,
+      containsMedian: index === medianIdx,
+      hasLowOutlier: b.hasLowOutlier,
+    })),
+    currency: preferDiv ? 'divine' : 'exalted',
+    medianPrice: Math.round(median * 10) / 10,
+    p25Price: Math.round(p25 * 10) / 10,
+    p75Price: Math.round(p75 * 10) / 10,
+    lowOutlierIds,
+    highOutlierIds,
+  };
+}
+
+const WAYSTONE_DANGER_RULES: ReadonlyArray<{ re: RegExp; tagKo: string; severity: 'critical' | 'warn' }> = [
+  { re: /반사|reflect/i, tagKo: '피해 반사', severity: 'critical' },
+  { re: /회복 불가|재생 불가|cannot regenerate|less recovery|회복 속도.*감소/i, tagKo: '회복 저하/불가', severity: 'critical' },
+  { re: /원소 저항.*관통|penetrates?.*resistance|저항 관통/i, tagKo: '저항 관통', severity: 'critical' },
+  { re: /최대.*저항.*-\d+|maximum.*resistance/i, tagKo: '최대 저항 감소', severity: 'critical' },
+  { re: /원소 취약|elemental weakness|저주에 걸림|cursed with/i, tagKo: '저주 패널티', severity: 'warn' },
+  { re: /치명타.*증가|critical hit chance|critical damage bonus/i, tagKo: '몬스터 치명타', severity: 'warn' },
+  { re: /추가.*(?:화염|냉기|번개|카오스) 피해|extra (?:fire|cold|lightning|chaos) damage/i, tagKo: '추가 원소/카오스 딜', severity: 'warn' },
+  { re: /지대|burning ground|chilled ground|shocked ground|연소 지대|냉각 지대|감전 지대/i, tagKo: '위험 지대', severity: 'warn' },
+  { re: /동결|빙결|기절|freeze|stun|감전|점화/i, tagKo: '상태이상 위험', severity: 'warn' },
+  { re: /투사체.*추가|additional projectiles/i, tagKo: '추가 투사체', severity: 'warn' },
+];
+
+/**
+ * Classifies non-standard item types (Waystones, Uniques, Currency/Gems/Tablets) so the overlay
+ * renders specialized danger checks, roll perfection bars, or bulk currency pricing cards.
+ */
+export function detectAppraisalItemSpecialty(
+  rawText: string,
+  item: ComparisonItemView | null,
+  marketRates?: MarketRatesPayload | null,
+  buildCtx?: {
+    state: Pob2BuildState;
+    report?: Pob2CalcReport | null;
+    preciseOutputs?: PobOutputs | null;
+  },
+): AppraisalSpecialtyView {
+  const normalized = itemCopyForParsing(rawText.replace(/\r\n/g, '\n').trim());
+  if (!normalized || !item) return { kind: 'equipment' };
+
+  // 1. Waystone (경로석) & Precursor Tablet (선구자 서판/석판) — enriched with build-specific hazards
+  const isTablet =
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:서판|석판|Tablets?)/im.test(normalized) ||
+    /선구자\s*(?:서판|석판)|Precursor Tablet/i.test(normalized);
+  const isWaystone =
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?)/im.test(normalized) ||
+    /(?:경로석 등급|Waystone Tier)\s*:\s*\d+/im.test(normalized) ||
+    /경로석|waystone/i.test(item.baseType);
+  if (isWaystone || isTablet) {
+    const wtParsed = parseWaystoneOrTablet(normalized, buildCtx);
+    const matchNum = (re: RegExp): number | null => {
+      const m = normalized.match(re);
+      if (!m) return null;
+      const n = Number(m[1]);
+      return Number.isFinite(n) ? n : null;
+    };
+    const tier = wtParsed?.tier ?? matchNum(/(?:경로석 등급|Waystone Tier)\s*:\s*(\d+)/im);
+    const dropChancePct =
+      (wtParsed && wtParsed.waystoneDropPct > 0 ? wtParsed.waystoneDropPct : null) ??
+      matchNum(/(?:경로석 발견 확률|Waystone Drop Chance)\s*:\s*\+?(\d+)%/im);
+    const quantityPct =
+      (wtParsed && wtParsed.itemQuantityPct > 0 ? wtParsed.itemQuantityPct : null) ??
+      matchNum(/(?:아이템 수량|Item Quantity)\s*:\s*\+?(\d+)%/im);
+    const rarityPct =
+      (wtParsed && wtParsed.itemRarityPct > 0 ? wtParsed.itemRarityPct : null) ??
+      matchNum(/(?:아이템 희귀도|Item Rarity)\s*:\s*\+?(\d+)%/im);
+    const packSizePct =
+      (wtParsed && wtParsed.packSizePct > 0 ? wtParsed.packSizePct : null) ??
+      matchNum(/(?:몬스터 무리 규모|Monster Pack Size)\s*:\s*\+?(\d+)%/im);
+
+    const dangers: WaystoneDangerMod[] = [];
+    const byLine = new Map<string, WaystoneDangerMod>();
+    for (const mod of item.mods) {
+      const key = mod.text.trim().toLowerCase();
+      if (byLine.has(key)) continue;
+      for (const rule of WAYSTONE_DANGER_RULES) {
+        if (rule.re.test(mod.text)) {
+          const entry: WaystoneDangerMod = { text: mod.text, tagKo: rule.tagKo, severity: rule.severity };
+          byLine.set(key, entry);
+          dangers.push(entry);
+          break;
+        }
+      }
+    }
+    for (const h of wtParsed?.hazards ?? []) {
+      const key = h.matchedLine.trim().toLowerCase();
+      const existing = byLine.get(key);
+      if (existing) {
+        if (h.buildSpecific) {
+          existing.buildSpecific = true;
+          existing.severity = 'critical';
+          existing.reasonKo = h.reasonKo;
+        } else if (!existing.reasonKo) {
+          existing.reasonKo = h.reasonKo;
+        }
+      } else {
+        const entry: WaystoneDangerMod = {
+          text: h.matchedLine,
+          tagKo: h.buildSpecific ? `내 빌드 치명 · ${h.labelKo}` : h.labelKo,
+          severity: h.severity === 'high' ? 'critical' : 'warn',
+          buildSpecific: h.buildSpecific,
+          reasonKo: h.reasonKo,
+        };
+        byLine.set(key, entry);
+        dangers.push(entry);
+      }
+    }
+    dangers.sort((a, b) => {
+      const aRank = (a.buildSpecific ? 4 : 0) + (a.severity === 'critical' ? 2 : 0);
+      const bRank = (b.buildSpecific ? 4 : 0) + (b.severity === 'critical' ? 2 : 0);
+      return bRank - aRank;
+    });
+    const buildCritCount = dangers.filter((d) => d.buildSpecific).length;
+    const critCount = dangers.filter((d) => d.severity === 'critical').length;
+    const safeSummaryKo = isTablet
+      ? wtParsed?.strategyTags.length
+        ? `전략 태그: ${wtParsed.strategyTags.join(' · ')}${wtParsed.remainingUses ? ` · 남은 ${wtParsed.remainingUses}회` : ''}`
+        : `선구자 서판${wtParsed?.remainingUses ? ` (남은 사용 ${wtParsed.remainingUses}회)` : ''} — 아틀라스 탑에 적용`
+      : buildCritCount > 0
+        ? `현재 빌드(${buildCtx?.state.buildName ?? '활성 빌드'}) 치명 옵션 ${buildCritCount}개 포함 — 재굴림/회피 강력 권장`
+        : critCount > 0
+          ? `치명 위험 옵션 ${critCount}개 포함 — 빌드 대응 불가 시 회피/재굴림 권장`
+          : dangers.length > 0
+            ? `주의 옵션 ${dangers.length}개 — 방어·저항 여유 확인 후 진입`
+            : '치명 위험 옵션 없음 — 안전하게 주회 가능한 경로석';
+    return {
+      kind: 'waystone',
+      isTablet,
+      tier,
+      dropChancePct,
+      quantityPct,
+      rarityPct,
+      packSizePct,
+      remainingUses: wtParsed?.remainingUses ?? null,
+      strategyTags: wtParsed?.strategyTags ?? [],
+      dangers,
+      safeSummaryKo,
+    };
+  }
+
+  // 2. Currency / Skill Gem / Rune / Soul Core
+  const isCurrencyClass =
+    item.rarity === 'Currency' ||
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:화폐|중첩 가능 화폐|스킬 젬|보조 젬|정신력 젬|룬|영혼 핵|Stackable Currency|Currency|Skill Gems?|Support Gems?|Spirit Gems?|Runes?|Soul Cores?)/im.test(
+      normalized,
+    );
+  if (isCurrencyClass) {
+    const stackMatch = normalized.match(/(?:중첩 크기|Stack Size)\s*:\s*(\d+)/im);
+    const stackSize = stackMatch ? Number(stackMatch[1]) : null;
+    const gemLvMatch = normalized.match(/^(?:레벨|Level)\s*:\s*(\d+)/im);
+    const gemLevel = gemLvMatch ? Number(gemLvMatch[1]) : null;
+    const gemQualMatch = normalized.match(/^(?:퀄리티|Quality)\s*:\s*\+?(\d+)%/im);
+    const gemQuality = gemQualMatch ? Number(gemQualMatch[1]) : null;
+
+    const lowerName = item.name.trim().toLowerCase();
+    const lowerBase = item.baseType.trim().toLowerCase();
+    const rateHit = marketRates?.items.find(
+      (r) =>
+        r.nameKo.trim().toLowerCase() === lowerName ||
+        (r.nameEn ?? '').trim().toLowerCase() === lowerName ||
+        r.nameKo.trim().toLowerCase() === lowerBase ||
+        (r.nameEn ?? '').trim().toLowerCase() === lowerBase,
+    );
+    const divRate = resolveCurrencyRateEx('divine', { marketRates }) ?? 110;
+    const unitEx = rateHit?.priceEx ?? null;
+    const stackEx = unitEx !== null && stackSize !== null && stackSize > 0 ? Math.round(unitEx * stackSize * 10) / 10 : null;
+    const stackDiv = stackEx !== null && divRate > 0 ? Math.round((stackEx / divRate) * 100) / 100 : null;
+    const perDivineCount =
+      unitEx !== null && unitEx > 0 && divRate > 0 && unitEx < divRate * 0.98
+        ? Math.round((divRate / unitEx) * 10) / 10
+        : null;
+    const subKindKo = /젬|gem/i.test(normalized)
+      ? '스킬/보조 젬'
+      : /룬|영혼 핵|rune|soul core/i.test(normalized)
+        ? '룬 · 영혼 핵'
+        : '화폐 · 제작 재료';
+
+    return {
+      kind: 'currency_or_gem',
+      subKindKo,
+      stackSize,
+      gemLevel,
+      gemQuality,
+      unitEx,
+      stackEx,
+      stackDiv,
+      perDivineCount,
+      change24h: typeof rateHit?.change24h === 'number' && Number.isFinite(rateHit.change24h) ? rateHit.change24h : null,
+      trendPoints: rateHit?.trend ?? [],
+    };
+  }
+
+  // 3. Unique item roll perfection & trend (extract ranges from original raw text BEFORE itemCopyForParsing strips them)
+  if (item.rarity === 'Unique') {
+    const rollEntries: UniqueRollEntry[] = [];
+    const rawLines = rawText.replace(/\r\n/g, '\n').split('\n');
+    for (const rawLine of rawLines) {
+      const trimmedLine = rawLine.trim();
+      if (
+        !trimmedLine ||
+        /^-{4,}$/.test(trimmedLine) ||
+        /^(?:Item Class|Rarity|Item Level|Quality|Sockets|Requirements|Level|Str|Dex|Int|Armour|Evasion|Energy Shield|아이템 종류|아이템 희귀도|아이템 레벨|퀄리티|홈|요구사항|요구 레벨)\s*:/i.test(
+          trimmedLine,
+        ) ||
+        trimmedLine.startsWith('{')
+      ) {
+        continue;
+      }
+      // Matches both actual PoE2 Alt-copy `72(50-75)%` and `76%(40-80)` formats
+      const bracketMatch = trimmedLine.match(
+        /([+-]?\d+(?:\.\d+)?)\s*%?\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*[-–~]\s*([+-]?\d+(?:\.\d+)?)\s*\)/,
+      );
+      if (bracketMatch) {
+        const value = Number(bracketMatch[1]);
+        const lo = Number(bracketMatch[2]);
+        const hi = Number(bracketMatch[3]);
+        const min = Math.min(lo, hi);
+        const max = Math.max(lo, hi);
+        if (Number.isFinite(value) && Number.isFinite(min) && Number.isFinite(max) && max > min) {
+          const pct = Math.min(100, Math.max(0, Math.round(((value - min) / (max - min)) * 100)));
+          const cleanRollText = stripAllModTags(trimmedLine)
+            .replace(/\(\s*[+-]?\d+(?:\.\d+)?\s*[-–~]\s*[+-]?\d+(?:\.\d+)?\s*\)/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          rollEntries.push({
+            text: cleanRollText,
+            shape: normalizeModAlignShape(cleanRollText),
+            value,
+            min,
+            max,
+            perfectionPct: pct,
+          });
+        }
+      }
+    }
+    const avgPerfectionPct =
+      rollEntries.length > 0
+        ? Math.round(rollEntries.reduce((s, r) => s + r.perfectionPct, 0) / rollEntries.length)
+        : null;
+    const lowerName = item.name.trim().toLowerCase();
+    const rateHit = marketRates?.items.find(
+      (r) =>
+        r.nameKo.trim().toLowerCase() === lowerName ||
+        (r.nameEn ?? '').trim().toLowerCase() === lowerName,
+    );
+    return {
+      kind: 'unique',
+      rollEntries,
+      avgPerfectionPct,
+      trendPoints: rateHit?.trend ?? [],
+    };
+  }
+
+  return { kind: 'equipment' };
+}
+
+/**
+ * Resolves the player's currently equipped item text for a given gear slot from `pob2State`
+ * using the active weapon set (`gearInWeaponSet`) and trusting `rawText` only when its
+ * `rawTextKey` signature still matches (`hasCurrentRawText`).
+ */
+export function resolveEquippedGearRawText(
+  pob2State: Pob2BuildState | null | undefined,
+  slotId: GearSlotId,
+): { name: string; rawText: string } | null {
+  if (!pob2State) return null;
+  const activeGear = gearInWeaponSet(pob2State, activeGearSet(pob2State));
+  const gear = activeGear?.[slotId];
+  if (!gear) return null;
+  const displayName = gear.nameKo || gear.baseType || '장착 장비';
+  const rawFromSlot =
+    hasCurrentRawText(gear) && typeof gear.rawText === 'string' && gear.rawText.trim().length > 8
+      ? gear.rawText.trim()
+      : '';
+  if (rawFromSlot) {
+    return { name: displayName, rawText: rawFromSlot };
+  }
+  if (!gear.nameKo && !gear.baseType) return null;
+  const rarityMap: Record<NonNullable<typeof gear.rarity>, string> = {
+    normal: 'Normal',
+    magic: 'Magic',
+    rare: 'Rare',
+    unique: 'Unique',
+  };
+  const rarityLabel = gear.rarity ? rarityMap[gear.rarity] : 'Rare';
+  const propLines: string[] = [];
+  if (gear.armour) propLines.push(`Armour: ${gear.armour}`);
+  if (gear.evasion) propLines.push(`Evasion Rating: ${gear.evasion}`);
+  if (gear.energyShield) propLines.push(`Energy Shield: ${gear.energyShield}`);
+  if (gear.physMin && gear.physMax) propLines.push(`Physical Damage: ${gear.physMin}-${gear.physMax}`);
+  if (gear.eleMin && gear.eleMax) propLines.push(`Elemental Damage: ${gear.eleMin}-${gear.eleMax}`);
+  if (gear.attacksPerSec) propLines.push(`Attacks per Second: ${gear.attacksPerSec}`);
+  if (gear.weaponCritPct) propLines.push(`Critical Hit Chance: ${gear.weaponCritPct}%`);
+  if (gear.maxSockets > 0) propLines.push(`Rune Sockets: ${gear.maxSockets}`);
+
+  const lines = [
+    ...(gear.itemClass ? [`Item Class: ${gear.itemClass}`] : []),
+    `Rarity: ${rarityLabel}`,
+    displayName,
+    ...(gear.baseType && gear.baseType !== displayName ? [gear.baseType] : []),
+    ...(propLines.length > 0 ? ['--------', ...propLines] : []),
+    ...(gear.itemLevel ? ['--------', `Item Level: ${gear.itemLevel}`] : []),
+    ...(gear.modLines.length > 0 ? ['--------', ...gear.modLines] : []),
+  ];
+  return { name: displayName, rawText: lines.join('\n') };
+}
+
 /**
  * Sample comparison scenarios strictly for offline/web preview exploration and visual QA.
  * Always labeled `예시 매물` in the UI — never presented as live Trade2 API results.
@@ -1121,7 +1695,7 @@ export const OVERLAY_SAMPLE_SCENARIOS: readonly OverlaySampleScenario[] = [
         securable: true,
         goldFee: 4200,
         accountName: 'SampleSellerA',
-        whisper: null,
+        whisper: '@SampleSellerA 안녕하세요, "밤의 장막 해적 외투" 11 divine에 구매하고 싶습니다.',
         pobRawText: [
           '아이템 종류: 갑옷',
           '아이템 희귀도: 희귀',
@@ -1163,7 +1737,7 @@ export const OVERLAY_SAMPLE_SCENARIOS: readonly OverlaySampleScenario[] = [
         securable: true,
         goldFee: 6800,
         accountName: 'SampleSellerB',
-        whisper: null,
+        whisper: '@SampleSellerB 안녕하세요, "증오의 장막 해적 외투" 55 divine에 구매하고 싶습니다.',
         pobRawText: [
           '아이템 종류: 갑옷',
           '아이템 희귀도: 희귀',
@@ -1210,7 +1784,7 @@ export const OVERLAY_SAMPLE_SCENARIOS: readonly OverlaySampleScenario[] = [
         securable: true,
         goldFee: 7100,
         accountName: 'SampleSellerC',
-        whisper: null,
+        whisper: '@SampleSellerC 안녕하세요, "폭풍의 껍질 해적 외투" 68 divine에 구매하고 싶습니다.',
         pobRawText: [
           '아이템 종류: 갑옷',
           '아이템 희귀도: 희귀',
@@ -1251,7 +1825,7 @@ export const OVERLAY_SAMPLE_SCENARIOS: readonly OverlaySampleScenario[] = [
         securable: true,
         goldFee: 7500,
         accountName: 'SampleSellerD',
-        whisper: null,
+        whisper: '@SampleSellerD 안녕하세요, "유령의 망토 해적 외투" 79 divine에 구매하고 싶습니다.',
         pobRawText: [
           '아이템 종류: 갑옷',
           '아이템 희귀도: 희귀',
@@ -1294,7 +1868,7 @@ export const OVERLAY_SAMPLE_SCENARIOS: readonly OverlaySampleScenario[] = [
         securable: true,
         goldFee: 8000,
         accountName: 'SampleSellerE',
-        whisper: null,
+        whisper: '@SampleSellerE 안녕하세요, "황혼의 외피 해적 외투" 99 divine에 구매하고 싶습니다.',
         pobRawText: [
           '아이템 종류: 갑옷',
           '아이템 희귀도: 희귀',
@@ -1318,5 +1892,50 @@ export const OVERLAY_SAMPLE_SCENARIOS: readonly OverlaySampleScenario[] = [
         ].join('\n'),
       },
     ],
+  },
+  {
+    id: 'sample-waystone-t15-ko',
+    labelKo: '경로석 위험 옵션 체크 예시 (15등급 경로석)',
+    slotHintKo: '경로석 · 치명/주의 위험 옵션 하이라이트 체험',
+    itemRawText: [
+      '아이템 종류: 경로석',
+      '아이템 희귀도: 희귀',
+      '파멸의 길',
+      '경로석 (15등급)',
+      '--------',
+      '경로석 등급: 15',
+      '경로석 발견 확률: +245%',
+      '아이템 수량: +38%',
+      '아이템 희귀도: +92%',
+      '몬스터 무리 규모: +26%',
+      '--------',
+      '아이템 레벨: 81',
+      '--------',
+      '몬스터가 원소 피해의 18% 반사',
+      '플레이어의 최대 원소 저항 -10%',
+      '몬스터가 번개 피해의 28% 추가 피해 획득',
+      '몬스터의 치명타 명중 확률 240% 증가',
+      '지역에 연소 지대 존재',
+    ].join('\n'),
+    sampleListings: [],
+  },
+  {
+    id: 'sample-unique-ingenuity-ko',
+    labelKo: '고유 아이템 롤 완벽도 예시 (기발함 · 보조 허리띠)',
+    slotHintKo: '고유 · 롤% 완벽도 바 & 참고 시세 체험',
+    itemRawText: [
+      '아이템 종류: 허리띠',
+      '아이템 희귀도: 고유',
+      '기발함',
+      '보조 허리띠',
+      '--------',
+      '아이템 레벨: 82',
+      '--------',
+      '플라스크 효과 지속시간 20% 증가 (implicit)',
+      '--------',
+      '장착한 반지에서 얻는 보너스 76%(40-80) 증가',
+      '호신부 충전량 18%(10-20) 증가',
+    ].join('\n'),
+    sampleListings: [],
   },
 ];

@@ -4,15 +4,29 @@ import { describe, expect, it } from 'vitest';
 import {
   OVERLAY_SAMPLE_SCENARIOS,
   alignComparisonItems,
+  computePriceDistribution,
+  detectAppraisalItemSpecialty,
   evaluateComparisonItem,
   extractListingMetrics,
   filterAndSortComparisonListings,
   formatCompactNumberKo,
   formatRelativeAgeKo,
   parseComparisonItem,
+  resolveEquippedGearRawText,
   resolveListingPrimaryDisplay,
 } from '../src/engine/itemComparisonEngine';
-import { parseItemForTradeQuery } from '../src/engine/tradeQueryBuilder';
+import { withRawText } from '../src/engine/pobItemText';
+import {
+  applySmartModPreset,
+  buildPoeStashPriceNote,
+  buildRelaxedQuerySteps,
+  countActiveDraftFilters,
+  parseItemForTradeQuery,
+  serializeTrade2QueryPayload,
+  togglePropertyFilter,
+  togglePseudoStat,
+  updateModBounds,
+} from '../src/engine/tradeQueryBuilder';
 import {
   clampOverlayOpacity,
   OVERLAY_SHORTCUT_PRESETS,
@@ -20,6 +34,10 @@ import {
   takePendingMainGuideHandoff,
   validateOverlayShortcutInput,
 } from '../src/services/craftOverlaySync';
+import {
+  clearTrade2QueryCacheForTests,
+  searchAndFetchTrade2Listings,
+} from '../src/services/trade2Client';
 import { DEFAULT_CRAFT_OVERLAY_STATUS, type CraftOverlayStatus } from '../src/services/nativeBridge';
 import { mergeReleaseCraftDb } from '../src/services/pob2DataLoader';
 import type { TradeStatDictionaryPayload } from '../src/services/tradeStatDictionary';
@@ -292,9 +310,263 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
         overlayClickThrough
         onUnlockOverlayClickThrough={() => {}}
         compact
+        useCompactSubTabs
       />,
     );
     expect(compactHtml).not.toContain('오버레이 숨기기');
     expect(compactHtml).not.toContain('오버레이 클릭 통과 해제');
+    expect(compactHtml).toContain('진단 · 천장');
+    expect(compactHtml).toContain('단계별 레시피');
+    expect(compactHtml).toContain('옵션 도감');
+    expect(compactHtml).toContain('가치 사다리');
+  });
+
+  it('supports P0 smart filter presets, inline min/max bounds, property/base/pseudo toggles, and price distribution outliers', () => {
+    const scenario = OVERLAY_SAMPLE_SCENARIOS[0];
+    const smartDraft = parseItemForTradeQuery(scenario.itemRawText, { defaultFilterPreset: 'smart' })!;
+    expect(smartDraft.mods.filter((m) => m.enabled).length).toBeLessThanOrEqual(3);
+
+    const allDraft = applySmartModPreset(smartDraft, 'all');
+    expect(allDraft.mods.filter((m) => m.enabled).length).toBeGreaterThanOrEqual(5);
+
+    const noneDraft = applySmartModPreset(allDraft, 'none');
+    expect(noneDraft.mods.filter((m) => m.enabled).length).toBe(0);
+
+    // Inline min/max bounds serialize cleanly to Trade2 stat filters
+    const firstMod = allDraft.mods.find((m) => m.matched && m.statId)!;
+    const bounded = updateModBounds(allDraft, firstMod.id, { minValue: 25, maxValue: 35 });
+    const withProps = togglePropertyFilter(
+      togglePropertyFilter(togglePropertyFilter(bounded, 'evasion'), 'sockets'),
+      'baseType',
+    );
+    const payload = serializeTrade2QueryPayload(withProps);
+    const statsGroup = (payload.query.stats as Array<{ filters: Array<{ id: string; value: { min?: number; max?: number } }> }>)[0];
+    const serializedFirst = statsGroup.filters.find((f) => f.id === firstMod.statId);
+    expect(serializedFirst?.value).toEqual({ min: 25, max: 35 });
+    expect(payload.query.type).toBe('해적 외투');
+    const eqFilters = (payload.query.filters as { equipment_filters?: { filters?: Record<string, unknown> } }).equipment_filters?.filters;
+    expect(eqFilters?.ev).toBeDefined();
+    expect(eqFilters?.rune_sockets).toEqual({ min: 2 });
+
+    // Enabling Pseudo Total Ele Res auto-disables individual elemental res mods,
+    // disabling it restores those exact mods, and 'all' preset clears pseudoTotals cleanly
+    const pseudoOn = togglePseudoStat(allDraft, 'pseudo-ele-res');
+    expect(pseudoOn.pseudoTotals.find((p) => p.id === 'pseudo-ele-res')?.enabled).toBe(true);
+    expect(pseudoOn.mods.find((m) => m.text.includes('번개 저항'))?.enabled).toBe(false);
+
+    const pseudoOff = togglePseudoStat(pseudoOn, 'pseudo-ele-res');
+    expect(pseudoOff.pseudoTotals.find((p) => p.id === 'pseudo-ele-res')?.enabled).toBe(false);
+    expect(pseudoOff.mods.find((m) => m.text.includes('번개 저항'))?.enabled).toBe(true);
+
+    const resetAllFromPseudo = applySmartModPreset(pseudoOn, 'all');
+    expect(resetAllFromPseudo.pseudoTotals.every((p) => !p.enabled)).toBe(true);
+    expect(resetAllFromPseudo.mods.find((m) => m.text.includes('번개 저항'))?.enabled).toBe(true);
+
+    // Price distribution histogram detects low price-fixer outlier (11 Div vs 55–99 Div cluster)
+    const dist = computePriceDistribution(scenario.sampleListings, 'divine', 112);
+    expect(dist).not.toBeNull();
+    expect(dist!.bins.length).toBeGreaterThanOrEqual(5);
+    expect(dist!.lowOutlierIds).toContain('sample-coat-1');
+    expect(dist!.bins.some((b) => b.containsMedian)).toBe(true);
+
+    // Numeric mod deltas & craft diff status computed accurately on aligned rows
+    const mine = parseComparisonItem(scenario.itemRawText, { db: DB, draft: allDraft })!;
+    const listing = parseComparisonItem(scenario.sampleListings[1].pobRawText, { db: DB })!;
+    const aligned = alignComparisonItems(mine, listing, allDraft);
+    const lightRow = aligned.mods.find((r) => r.left?.text.includes('번개 저항') && r.right?.text.includes('번개 저항'));
+    expect(lightRow?.valueDelta).toBe(4);
+    expect(lightRow?.deltaLabel).toBe('+4%');
+    expect(lightRow?.diffStatus).toBe('upgraded');
+  });
+
+  it('detects Waystone danger mods, Unique roll perfection, Currency rates, and PoB2 equipped gear text', () => {
+    const waystone = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === 'sample-waystone-t15-ko')!;
+    const wsView = parseComparisonItem(waystone.itemRawText, { db: DB })!;
+    const wsSpec = detectAppraisalItemSpecialty(waystone.itemRawText, wsView);
+    expect(wsSpec.kind).toBe('waystone');
+    if (wsSpec.kind === 'waystone') {
+      expect(wsSpec.tier).toBe(15);
+      expect(wsSpec.quantityPct).toBe(38);
+      expect(wsSpec.dangers.some((d) => d.severity === 'critical' && d.tagKo === '피해 반사')).toBe(true);
+      expect(wsSpec.dangers.some((d) => d.severity === 'critical' && d.tagKo === '최대 저항 감소')).toBe(true);
+    }
+
+    const uniq = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === 'sample-unique-ingenuity-ko')!;
+    const uniqView = parseComparisonItem(uniq.itemRawText, { db: DB })!;
+    const uniqSpec = detectAppraisalItemSpecialty(uniq.itemRawText, uniqView, makeStubStore().marketRates);
+    expect(uniqSpec.kind).toBe('unique');
+    if (uniqSpec.kind === 'unique') {
+      expect(uniqSpec.rollEntries.length).toBe(2);
+      expect(uniqSpec.rollEntries[0].perfectionPct).toBe(90);
+      expect(uniqSpec.avgPerfectionPct).toBe(85);
+    }
+
+    // Actual PoE2 Alt-copy format `72(50-75)%` must preserve roll ranges before itemCopyForParsing strips them
+    const altUniqueRaw = [
+      'Item Class: Body Armours',
+      'Rarity: Unique',
+      'Ghostwrithe',
+      'Tattered Robe',
+      '--------',
+      'Item Level: 80',
+      '--------',
+      '72(50-75)% increased Energy Shield',
+      '+115(100-120) to maximum Energy Shield',
+    ].join('\n');
+    const altUniqView = parseComparisonItem(altUniqueRaw, { db: DB })!;
+    const altUniqSpec = detectAppraisalItemSpecialty(altUniqueRaw, altUniqView);
+    expect(altUniqSpec.kind).toBe('unique');
+    if (altUniqSpec.kind === 'unique') {
+      expect(altUniqSpec.rollEntries.length).toBe(2);
+      expect(altUniqSpec.rollEntries[0]).toMatchObject({ value: 72, min: 50, max: 75, perfectionPct: 88 });
+      expect(altUniqSpec.rollEntries[1]).toMatchObject({ value: 115, min: 100, max: 120, perfectionPct: 75 });
+    }
+
+    const currencyRaw = '아이템 종류: 중첩 가능 화폐\n아이템 희귀도: 화폐\n신성한 오브\n--------\n중첩 크기: 5/20';
+    const currView = parseComparisonItem(currencyRaw, { db: DB })!;
+    const currSpec = detectAppraisalItemSpecialty(currencyRaw, currView, makeStubStore().marketRates);
+    expect(currSpec.kind).toBe('currency_or_gem');
+    if (currSpec.kind === 'currency_or_gem') {
+      expect(currSpec.unitEx).toBe(112);
+      expect(currSpec.stackEx).toBe(560);
+    }
+
+    // Equipped gear resolver respects active weapon set AND ignores stale rawText when rawTextKey mismatches
+    const stub = makeStubStore();
+    stub.pob2State.gear.body_armour = {
+      slotId: 'body_armour',
+      slotKo: '갑옷',
+      runeSlotKeys: ['armour', 'body_armour'],
+      nameKo: '최신 갑옷',
+      baseType: 'Vile Robe',
+      rarity: 'rare',
+      itemLevel: 82,
+      energyShield: 745,
+      maxSockets: 3,
+      socketedIds: [],
+      modLines: ['+90 to maximum Energy Shield'],
+      rawText: 'Rarity: Rare\n구버전 갑옷\nOld Robe\n--------\nEnergy Shield: 120',
+      rawTextKey: 'stale-signature-mismatch',
+    };
+    const equippedStale = resolveEquippedGearRawText(stub.pob2State, 'body_armour');
+    expect(equippedStale?.name).toBe('최신 갑옷');
+    expect(equippedStale?.rawText).toContain('Vile Robe');
+    expect(equippedStale?.rawText).toContain('Energy Shield: 745');
+    expect(equippedStale?.rawText).not.toContain('구버전 갑옷');
+
+    const matchingWeapon2 = withRawText(
+      {
+        slotId: 'weapon',
+        slotKo: '무기',
+        runeSlotKeys: ['weapon'],
+        nameKo: '2세트 지팡이',
+        baseType: 'Chiming Staff',
+        rarity: 'rare',
+        itemLevel: 80,
+        maxSockets: 1,
+        socketedIds: [],
+        modLines: ['+3 to Level of all Spell Skills'],
+      },
+      'Rarity: Rare\n2세트 지팡이\nChiming Staff\n--------\n+3 to Level of all Spell Skills',
+    );
+    stub.pob2State.activeWeaponSet = 2;
+    stub.pob2State.gear.weapon = {
+      ...matchingWeapon2,
+      nameKo: '1세트 마법봉',
+      baseType: 'Twisted Wand',
+      rawText: undefined,
+      rawTextKey: undefined,
+    };
+    stub.pob2State.weaponSet2 = {
+      weapon: matchingWeapon2,
+      offhand: stub.pob2State.gear.offhand,
+    };
+    const equippedSet2 = resolveEquippedGearRawText(stub.pob2State, 'weapon');
+    expect(equippedSet2?.name).toBe('2세트 지팡이');
+    expect(equippedSet2?.rawText).toContain('Chiming Staff');
+
+    // Query cache helper resets cleanly
+    clearTrade2QueryCacheForTests();
+    expect(typeof searchAndFetchTrade2Listings).toBe('function');
+  });
+
+  it('promotes armour EV / weapon DPS in smart preset, fixes non-equipment Trade2 categories, and generates 1-click relax steps', () => {
+    // 1. Evasion body armour smart preset promotes total EV and picks high-value secondary mods (never P7 local evasion or implicit)
+    const coat = OVERLAY_SAMPLE_SCENARIOS[0];
+    const smartCoat = parseItemForTradeQuery(coat.itemRawText, { defaultFilterPreset: 'smart' })!;
+    expect(smartCoat.equipmentFilters.evEnabled).toBe(true);
+    const enabledCoatTexts = smartCoat.mods.filter((m) => m.enabled).map((m) => m.text);
+    expect(enabledCoatTexts).toContain('카오스 저항 +27%');
+    expect(enabledCoatTexts).toContain('번개 저항 +33%');
+    expect(enabledCoatTexts).not.toContain('회피 39% 증가');
+    expect(enabledCoatTexts).not.toContain('이동 속도 5% 증가');
+    expect(countActiveDraftFilters(smartCoat)).toBeGreaterThanOrEqual(4);
+
+    // 2. Non-equipment specialties never fall back to category: 'weapon'
+    const ws = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === 'sample-waystone-t15-ko')!;
+    const wsDraft = parseItemForTradeQuery(ws.itemRawText, { defaultFilterPreset: 'smart' })!;
+    expect(wsDraft.specialtyKind).toBe('waystone');
+    expect(wsDraft.tradeCategory).toBe('map.waystone');
+    expect(wsDraft.ilvlMin).toBe(0);
+    expect(wsDraft.mods.every((m) => !m.enabled)).toBe(true);
+    const wsPayload = serializeTrade2QueryPayload(wsDraft);
+    const wsFilters = wsPayload.query.filters as {
+      type_filters?: { filters?: { category?: { option?: string } } };
+      map_filters?: { filters?: { map_tier?: { min?: number } } };
+    };
+    expect(wsFilters.type_filters?.filters?.category?.option).toBe('map.waystone');
+    expect(wsFilters.map_filters?.filters?.map_tier?.min).toBe(15);
+
+    const gemRaw = '아이템 종류: 스킬 젬\n아이템 희귀도: 젬\n번개 화살\n--------\n레벨: 20\n퀄리티: +20%\n홈: S S S S';
+    const gemDraft = parseItemForTradeQuery(gemRaw, { defaultFilterPreset: 'smart' })!;
+    expect(gemDraft.specialtyKind).toBe('gem');
+    expect(gemDraft.tradeCategory).toBe('gem');
+    const gemPayload = serializeTrade2QueryPayload(gemDraft);
+    expect(gemPayload.query.type).toBe('번개 화살');
+    const gemMisc = (gemPayload.query.filters as { misc_filters?: { filters?: Record<string, unknown> } }).misc_filters?.filters;
+    expect(gemMisc?.gem_level).toEqual({ min: 20 });
+    expect(gemMisc?.quality).toEqual({ min: 20 });
+
+    const currencyRaw = '아이템 종류: 중첩 가능 화폐\n아이템 희귀도: 화폐\n신성한 오브\n--------\n중첩 크기: 5/20';
+    const currDraft = parseItemForTradeQuery(currencyRaw, { defaultFilterPreset: 'smart' })!;
+    expect(currDraft.specialtyKind).toBe('currency');
+    const currPayload = serializeTrade2QueryPayload(currDraft);
+    expect(currPayload.query.type).toBe('신성한 오브');
+    expect((currPayload.query.filters as { type_filters?: unknown } | undefined)?.type_filters).toBeUndefined();
+
+    const jewelRaw = 'Item Class: Jewels\nRarity: Rare\nGale Shard\nEmerald\n--------\nItem Level: 81\n--------\n15% increased Critical Hit Chance\n10% increased Attack Speed';
+    const jewelDraft = parseItemForTradeQuery(jewelRaw, { defaultFilterPreset: 'smart' })!;
+    expect(jewelDraft.specialtyKind).toBe('jewel');
+    expect(jewelDraft.tradeCategory).toBe('jewel');
+
+    // 3. Unique smart check keeps base lookup clean (mods unchecked initially)
+    const uniq = OVERLAY_SAMPLE_SCENARIOS.find((s) => s.id === 'sample-unique-ingenuity-ko')!;
+    const uniqDraft = parseItemForTradeQuery(uniq.itemRawText, { defaultFilterPreset: 'smart' })!;
+    expect(uniqDraft.matchByName).toBe(true);
+    expect(uniqDraft.mods.every((m) => !m.enabled)).toBe(true);
+
+    // 4. 1-Click Relax Ladder steps cleanly from ilvl -> margin -> securable -> drop mod
+    const relaxSteps = buildRelaxedQuerySteps(smartCoat);
+    expect(relaxSteps.length).toBeGreaterThanOrEqual(3);
+    expect(relaxSteps[0].id).toBe('relax-ilvl');
+    const afterStep1 = relaxSteps[0].apply(smartCoat);
+    expect(afterStep1.ilvlMin).toBe(0);
+    const nextSteps = buildRelaxedQuerySteps(afterStep1);
+    expect(nextSteps.some((s) => s.id.startsWith('relax-margin'))).toBe(true);
+    expect(nextSteps.some((s) => s.id === 'relax-online')).toBe(true);
+
+    // 5. PoE2 stash buyout note formatting & multi-column listing sorting + gold fee
+    expect(buildPoeStashPriceNote(55.4, 'divine')).toBe('~b/o 55.4 divine');
+    expect(buildPoeStashPriceNote(120.2, 'exalted')).toBe('~b/o 120 exalted');
+    const byIlvlDesc = filterAndSortComparisonListings(coat.sampleListings, {
+      ageFilter: 'all',
+      specialFilter: 'all',
+      securableOnly: true,
+      sortBy: 'ilvl',
+      sortAsc: false,
+    });
+    expect(byIlvlDesc[0].ilvl).toBeGreaterThanOrEqual(byIlvlDesc[byIlvlDesc.length - 1].ilvl);
+    const metrics = extractListingMetrics(coat.sampleListings[0], makeStubStore().marketRates);
+    expect(metrics.goldFeeLabelKo).toBe('4.2k G');
   });
 });

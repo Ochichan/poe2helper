@@ -13,6 +13,34 @@ import { DEFAULT_CRAFT_OVERLAY_STATUS, type CraftOverlayStatus } from './nativeB
 export const CRAFT_OVERLAY_HANDOFF_KEY = 'wl.craftOverlay.handoff.v1';
 export const CRAFT_OVERLAY_MARKET_KEY = 'wl.craftOverlay.market.v1';
 export const CRAFT_OVERLAY_PREVIEW_KEY = 'wl.craftOverlay.webPreview.v1';
+export const CRAFT_OVERLAY_PREFS_KEY = 'wl.craftOverlay.prefs.v1';
+export const CRAFT_OVERLAY_HISTORY_KEY = 'wl.craftOverlay.history.v1';
+
+export type PersistedOverlayLayoutMode = 'compare' | 'split' | 'compact';
+export type PersistedOverlayRightTab = 'market' | 'craft' | 'build';
+export type PersistedOverlayCraftSubTab = 'diagnosis' | 'roadmap' | 'catalog' | 'ladder';
+export type PersistedOverlayCurrencyMode = 'divine' | 'exalted' | 'original';
+export type PersistedOverlayRealm = 'kakao' | 'global';
+
+export interface CraftOverlayUiPrefs {
+  layoutMode?: PersistedOverlayLayoutMode;
+  activeTab?: PersistedOverlayRightTab;
+  craftSubTab?: PersistedOverlayCraftSubTab;
+  currencyMode?: PersistedOverlayCurrencyMode;
+  realm?: PersistedOverlayRealm;
+  autoSearchOnPaste?: boolean;
+  excludeOutliers?: boolean;
+}
+
+export interface AppraisalHistoryItem {
+  id: string;
+  name: string;
+  baseType: string;
+  rarity: string;
+  rawText: string;
+  updatedAt: number;
+  lastEstimatedText?: string;
+}
 
 export interface CraftOverlayHandoff {
   selection: CraftSelection;
@@ -253,4 +281,141 @@ export function takePendingMainGuideHandoff(): string | null {
   const value = pendingMainGuideRawText;
   pendingMainGuideRawText = null;
   return value;
+}
+
+export function loadCraftOverlayUiPrefs(): CraftOverlayUiPrefs {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CRAFT_OVERLAY_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<CraftOverlayUiPrefs>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: CraftOverlayUiPrefs = {};
+    if (parsed.layoutMode === 'compare' || parsed.layoutMode === 'split' || parsed.layoutMode === 'compact') {
+      out.layoutMode = parsed.layoutMode;
+    }
+    if (parsed.activeTab === 'market' || parsed.activeTab === 'craft' || parsed.activeTab === 'build') {
+      out.activeTab = parsed.activeTab;
+    }
+    if (
+      parsed.craftSubTab === 'diagnosis' ||
+      parsed.craftSubTab === 'roadmap' ||
+      parsed.craftSubTab === 'catalog' ||
+      parsed.craftSubTab === 'ladder'
+    ) {
+      out.craftSubTab = parsed.craftSubTab;
+    }
+    if (parsed.currencyMode === 'divine' || parsed.currencyMode === 'exalted' || parsed.currencyMode === 'original') {
+      out.currencyMode = parsed.currencyMode;
+    }
+    if (parsed.realm === 'kakao' || parsed.realm === 'global') {
+      out.realm = parsed.realm;
+    }
+    if (typeof parsed.autoSearchOnPaste === 'boolean') {
+      out.autoSearchOnPaste = parsed.autoSearchOnPaste;
+    }
+    if (typeof parsed.excludeOutliers === 'boolean') {
+      out.excludeOutliers = parsed.excludeOutliers;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveCraftOverlayUiPrefs(patch: Partial<CraftOverlayUiPrefs>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const next = { ...loadCraftOverlayUiPrefs(), ...patch };
+    window.localStorage.setItem(CRAFT_OVERLAY_PREFS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors in restricted webviews.
+  }
+}
+
+const MAX_APPRAISAL_HISTORY = 8;
+
+export function loadAppraisalHistory(): AppraisalHistoryItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CRAFT_OVERLAY_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (entry): entry is AppraisalHistoryItem =>
+          Boolean(entry && typeof entry === 'object') &&
+          typeof (entry as AppraisalHistoryItem).rawText === 'string' &&
+          typeof (entry as AppraisalHistoryItem).name === 'string',
+      )
+      .slice(0, MAX_APPRAISAL_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+export function recordAppraisalHistory(entry: Omit<AppraisalHistoryItem, 'id' | 'updatedAt'>): AppraisalHistoryItem[] {
+  const normalized = entry.rawText.trim();
+  if (!normalized) return loadAppraisalHistory();
+  const existing = loadAppraisalHistory();
+  const identityKey = `${(entry.name || entry.baseType || '').trim().toLowerCase()}::${(entry.baseType || '').trim().toLowerCase()}`;
+  const prevMatch = existing.find((item) => item.rawText.trim() === normalized);
+  const deduped = existing.filter((item) => {
+    if (item.rawText.trim() === normalized) return false;
+    const itemKey = `${(item.name || item.baseType || '').trim().toLowerCase()}::${(item.baseType || '').trim().toLowerCase()}`;
+    return identityKey === '::' || itemKey !== identityKey;
+  });
+  const next: AppraisalHistoryItem[] = [
+    {
+      id: prevMatch?.id ?? `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: entry.name || entry.baseType || '아이템',
+      baseType: entry.baseType || '',
+      rarity: entry.rarity || 'Rare',
+      rawText: normalized,
+      updatedAt: Date.now(),
+      ...(entry.lastEstimatedText ?? prevMatch?.lastEstimatedText
+        ? { lastEstimatedText: entry.lastEstimatedText ?? prevMatch?.lastEstimatedText }
+        : {}),
+    },
+    ...deduped,
+  ].slice(0, MAX_APPRAISAL_HISTORY);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CRAFT_OVERLAY_HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }
+  return next;
+}
+
+export function updateAppraisalHistoryEstimate(rawText: string, estimatedText: string): AppraisalHistoryItem[] {
+  const normalized = rawText.trim();
+  if (!normalized || !estimatedText.trim()) return loadAppraisalHistory();
+  const existing = loadAppraisalHistory();
+  let changed = false;
+  const next = existing.map((item) => {
+    if (item.rawText.trim() !== normalized) return item;
+    if (item.lastEstimatedText === estimatedText) return item;
+    changed = true;
+    return { ...item, lastEstimatedText: estimatedText };
+  });
+  if (changed && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CRAFT_OVERLAY_HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }
+  return next;
+}
+
+export function clearAppraisalHistory(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CRAFT_OVERLAY_HISTORY_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
 }
