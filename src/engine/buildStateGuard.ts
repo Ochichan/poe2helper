@@ -1,5 +1,11 @@
 import { hasThirdWeaponSet } from './activeGear';
 import { POE2_ATLAS_NODES, resolveAtlasNodeId } from '../data/poe2AtlasTree';
+import {
+  isValidTimelessFamily,
+  isValidTimelessLeader,
+  isValidTimelessLegionNodeId,
+  isValidTimelessSeed,
+} from './timelessCatalog';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2';
 
 export const BUILD_NOTES_MAX_CHARS = 20000;
@@ -242,6 +248,37 @@ const isPassivePointBudget = (value: unknown): boolean =>
     (value.ordinaryPoints === undefined || isWholeInRange(value.ordinaryPoints, 0, 300)) &&
     (value.source === 'character' || value.source === 'manual' || value.source === 'assumed_endgame'));
 
+const isTimelessOverrides = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.keys(value).length <= 20 &&
+    Object.entries(value).every(([socketId, entry]) => {
+      if (!/^\d{1,10}$/.test(socketId) || !isRecord(entry)) return false;
+      if (!isValidTimelessFamily(entry.family)) return false;
+      if (!isValidTimelessSeed(entry.family, entry.seed)) return false;
+      if (!isValidTimelessLeader(entry.family, entry.leader)) return false;
+      if (
+        entry.desecrated !== undefined &&
+        (!Array.isArray(entry.desecrated) ||
+          entry.desecrated.length > 2 ||
+          !entry.desecrated.every((id) => isText(id) && /^abyss_notable_override_\d{1,2}$/.test(id)))
+      ) {
+        return false;
+      }
+      if (entry.tributeOverride !== undefined && !isWholeInRange(entry.tributeOverride, 0, 1000)) {
+        return false;
+      }
+      if (!isRecord(entry.conqueredNotables)) return false;
+      const notableEntries = Object.entries(entry.conqueredNotables);
+      return (
+        notableEntries.length <= 64 &&
+        notableEntries.every(
+          ([nodeId, legionId]) =>
+            /^\d{1,10}$/.test(nodeId) && isText(legionId) && isValidTimelessLegionNodeId(legionId),
+        )
+      );
+    }));
+
 const isTreeSpecs = (value: unknown): boolean =>
   value === undefined ||
   (Array.isArray(value) &&
@@ -260,6 +297,7 @@ const isTreeSpecs = (value: unknown): boolean =>
         Object.values(spec.socketedJewels).every(isText) &&
         isWeaponSetNodes(spec.weaponSetNodes) &&
         isJewelItems(spec.jewelItems) &&
+        isTimelessOverrides(spec.timelessOverrides) &&
         isAttributeNodeChoices(spec.attributeNodeChoices) &&
         isVariantOverrides(spec.variantOverrides) &&
         (spec.anointedNodeId === undefined || spec.anointedNodeId === null || isText(spec.anointedNodeId)),
@@ -286,6 +324,7 @@ const isPatchModeProfile = (value: unknown, mode: '0.5' | '1.0'): boolean =>
   (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
   validAtlasIds(value.atlasNodeIds) &&
   isJewelItems(value.jewelItems) &&
+  isTimelessOverrides(value.timelessOverrides) &&
   isAttributeNodeChoices(value.attributeNodeChoices) &&
   isVariantOverrides(value.variantOverrides) &&
   isPobConfig(value.pobConfig) &&
@@ -372,6 +411,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
     validAtlasIds(value.atlasNodeIds) &&
     isJewelItems(value.jewelItems) &&
+    isTimelessOverrides(value.timelessOverrides) &&
     isAttributeNodeChoices(value.attributeNodeChoices) &&
     isVariantOverrides(value.variantOverrides) &&
     isPobConfig(value.pobConfig) &&

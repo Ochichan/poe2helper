@@ -1,3 +1,5 @@
+import type { Pob2TimelessSocketOverride } from './timeless';
+
 export interface Pob2TreeNode {
   id: string;
   name: string;
@@ -514,6 +516,8 @@ export interface Pob2TreeSpec {
   /** PoB2 1.0 passive variant selection: passive node id -> effect id. */
   variantOverrides?: Record<string, string>;
   jewelItems?: Record<string, string>;
+  /** Per-socket Timeless Jewel configuration and conquered notable overrides. */
+  timelessOverrides?: Record<string, Pob2TimelessSocketOverride>;
 }
 
 export type Pob2PatchMode = '0.5' | '1.0';
@@ -538,6 +542,7 @@ export interface Pob2PatchModeProfile {
   attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
   variantOverrides?: Record<string, string>;
   jewelItems?: Record<string, string>;
+  timelessOverrides?: Record<string, Pob2TimelessSocketOverride>;
   customModifierBlocks?: PobCustomModifierBlock[];
   grantedSkills?: PobGrantedSkill[];
   activeGrantedSkillId?: string;
@@ -629,6 +634,8 @@ export interface Pob2BuildState {
   /** PoB2 1.0 passive variant selection: passive node id -> effect id. */
   variantOverrides?: Record<string, string>;
   jewelItems?: Record<string, string>;
+  /** Per-socket Timeless Jewel configuration and conquered notable overrides. */
+  timelessOverrides?: Record<string, Pob2TimelessSocketOverride>;
   customModifierBlocks?: PobCustomModifierBlock[];
   grantedSkills?: PobGrantedSkill[];
   activeGrantedSkillId?: string;

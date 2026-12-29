@@ -6,7 +6,9 @@ import {
 import { emptyGearSlot, gearSlotFromPobItemText } from './pobItemText';
 import { CONFIG_LIMITS } from './buildConfigEngine';
 import { guideEffectsByItem, primaryEffectForGuideItem } from './guideGemIdentity';
+import { parseTimelessJewelText } from './timelessItemParser';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
+import type { Pob2TimelessSocketOverride } from '../types/timeless';
 import type {
   EquippedGearSlot,
   GearSlotId,
@@ -601,12 +603,27 @@ export function importOfficialCharacter10(
   if (duplicateNodeIds.length > 0) limitations.push(`여러 무기 세트에 중복된 패시브 ${duplicateNodeIds.length}개의 원본 소속을 보존했으며 검산할 수 없습니다.`);
   const importedJewels = character.jewels as JsonRecord[];
   const jewelItems: Record<string, string> = {};
+  const timelessOverrides: Record<string, Pob2TimelessSocketOverride> = {};
   if (importedJewels.length > 0) {
     const allocatedSockets = allocatedNodeIds.filter((id) => bundle.tree.nodes[id]?.kind === 'jewel');
     importedJewels.forEach((jw, idx) => {
       const rawBlock = rawItemBlockText(jw);
       const sockId = allocatedSockets[idx] ?? `imported-jewel-${idx + 1}`;
       jewelItems[sockId] = rawBlock;
+      if (/^\d+$/.test(sockId)) {
+        const parsedTimeless = parseTimelessJewelText(rawBlock);
+        if (parsedTimeless) {
+          timelessOverrides[sockId] = {
+            family: parsedTimeless.family,
+            seed: parsedTimeless.seed,
+            leader: parsedTimeless.leader,
+            ...(parsedTimeless.desecratedIds.length > 0
+              ? { desecrated: parsedTimeless.desecratedIds }
+              : {}),
+            conqueredNotables: {},
+          };
+        }
+      }
     });
     if (allocatedSockets.length < importedJewels.length) {
       limitations.push(`공식 jewels ${importedJewels.length}개 중 배정된 소켓 ${allocatedSockets.length}개에 매핑하고 나머지는 원문(jewelItems)으로 보존했습니다.`);
@@ -659,6 +676,7 @@ export function importOfficialCharacter10(
       treeVersion: bundle.tree.version,
       ...(Object.keys(attributeNodeChoices).length > 0 ? { attributeNodeChoices } : {}),
       ...(Object.keys(jewelItems).length > 0 ? { jewelItems } : {}),
+      ...(Object.keys(timelessOverrides).length > 0 ? { timelessOverrides } : {}),
       ...(flasks.length > 0 ? { flasks } : {}),
       ...(charms.length > 0 ? { charms } : {}),
       ...(extraStash.length > 0 ? { itemStash: extraStash } : {}),

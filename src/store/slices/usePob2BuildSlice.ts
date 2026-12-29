@@ -33,6 +33,8 @@ import type { DeathDefenceNow } from '../../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../../engine/itemParser';
 import { normalizePassiveVariantChoices, selectPassiveClassAscendancy, setPassiveVariantChoice } from '../../engine/passiveVariantChoices';
 import { calculationVersionForTreeSpec, switchPob2TreeSpecState, validatePob2TreeSpec } from '../../engine/pob2TreeSpecs';
+import { normalizeTimelessSocketOverride } from '../../engine/timelessCatalog';
+import { formatTimelessItemText } from '../../engine/timelessItemParser';
 import {
   buildInitialAllocatedNodesForClass,
   calculatePob2Build,
@@ -61,6 +63,7 @@ import type {
   SkillLinkSetup,
 } from '../../types/pob2';
 import type { BuildReforgePreset, ViewId } from '../../types/poe2';
+import type { Pob2TimelessSocketOverride } from '../../types/timeless';
 import { usePobPrecise } from '../usePobPrecise';
 import { CHAOS_RES_CAP_PCT, DEFAULT_DISPLAY_PREFS, type DatasetPayload, type PushToastFn } from './storePersistence';
 
@@ -388,6 +391,7 @@ export function usePob2BuildSlice({
         allocatedNodeIds: init.allocatedNodeIds,
         socketedJewels: jewels,
         jewelItems: undefined,
+        timelessOverrides: undefined,
         weaponSetNodes: { ...normalizeWeaponSetNodes(prev.weaponSetNodes), set1: [], set2: [], set3: [] },
         attributeNodeChoices: {},
         variantOverrides: {},
@@ -441,6 +445,7 @@ export function usePob2BuildSlice({
         allocatedNodeIds: startIds,
         socketedJewels: {},
         jewelItems: undefined,
+        timelessOverrides: undefined,
         weaponSetNodes: { ...normalizeWeaponSetNodes(prev.weaponSetNodes), set1: [], set2: [], set3: [] },
         attributeNodeChoices: {},
         variantOverrides: {},
@@ -455,9 +460,77 @@ export function usePob2BuildSlice({
         const nextJewels = { ...prev.socketedJewels };
         if (!jewelId) delete nextJewels[socketNodeId];
         else nextJewels[socketNodeId] = jewelId;
-        return { ...prev, socketedJewels: nextJewels };
+        let nextTimeless = prev.timelessOverrides;
+        let nextJewelItems = prev.jewelItems;
+        if (prev.timelessOverrides?.[socketNodeId]) {
+          const rest = { ...prev.timelessOverrides };
+          delete rest[socketNodeId];
+          nextTimeless = Object.keys(rest).length > 0 ? rest : undefined;
+          if (prev.jewelItems?.[socketNodeId]) {
+            const restItems = { ...prev.jewelItems };
+            delete restItems[socketNodeId];
+            nextJewelItems = Object.keys(restItems).length > 0 ? restItems : undefined;
+          }
+        }
+        return {
+          ...prev,
+          socketedJewels: nextJewels,
+          ...(nextTimeless !== prev.timelessOverrides ? { timelessOverrides: nextTimeless } : {}),
+          ...(nextJewelItems !== prev.jewelItems ? { jewelItems: nextJewelItems } : {}),
+        };
       });
       pushToast('jade', jewelId ? '주얼 장착 완료' : '주얼 해제 완료', '트리 반경 효과와 DPS/EHP에 즉시 반영되었습니다.');
+    },
+    [pushToast, setPob2State],
+  );
+
+  const setPob2TimelessOverride = useCallback(
+    (socketNodeId: string, override: Pob2TimelessSocketOverride | null) => {
+      if (!override) {
+        if (!pob2StateRef.current.timelessOverrides?.[socketNodeId]) return;
+        setPob2State((prev) => {
+          if (!prev.timelessOverrides?.[socketNodeId]) return prev;
+          const nextTimeless = { ...prev.timelessOverrides };
+          delete nextTimeless[socketNodeId];
+          const nextJewelItems = prev.jewelItems ? { ...prev.jewelItems } : undefined;
+          if (nextJewelItems) delete nextJewelItems[socketNodeId];
+          return {
+            ...prev,
+            timelessOverrides: Object.keys(nextTimeless).length > 0 ? nextTimeless : undefined,
+            jewelItems: nextJewelItems && Object.keys(nextJewelItems).length > 0 ? nextJewelItems : undefined,
+          };
+        });
+        pushToast('jade', '군단 주얼 해제 완료', '소켓의 군단 주얼 설정을 제거했습니다.');
+        return;
+      }
+      const normalized = normalizeTimelessSocketOverride(override);
+      if (!normalized) return;
+      setPob2State((prev) => {
+        const nextJewels = { ...prev.socketedJewels };
+        delete nextJewels[socketNodeId];
+        return {
+          ...prev,
+          socketedJewels: nextJewels,
+          timelessOverrides: {
+            ...prev.timelessOverrides,
+            [socketNodeId]: normalized,
+          },
+          jewelItems: {
+            ...prev.jewelItems,
+            [socketNodeId]: formatTimelessItemText({
+              family: normalized.family,
+              seed: normalized.seed,
+              leader: normalized.leader,
+              desecratedIds: normalized.desecrated,
+            }),
+          },
+        };
+      });
+      pushToast(
+        'jade',
+        '군단 주얼 적용 완료',
+        `${normalized.family === 'heroic' ? '영웅적인 비극' : '죽지 않는 증오'} #${normalized.seed} (${normalized.leader}) 설정이 PoB2 계산에 반영됩니다.`,
+      );
     },
     [pushToast, setPob2State],
   );
@@ -912,6 +985,7 @@ export function usePob2BuildSlice({
           ...(prev.attributeNodeChoices ? { attributeNodeChoices: { ...prev.attributeNodeChoices } } : {}),
           ...(prev.variantOverrides ? { variantOverrides: { ...prev.variantOverrides } } : {}),
           ...(prev.jewelItems ? { jewelItems: { ...prev.jewelItems } } : {}),
+          ...(prev.timelessOverrides ? { timelessOverrides: structuredClone(prev.timelessOverrides) } : {}),
         };
         spec.formatDiagnostics = validatePob2TreeSpec(spec, pob2Bundle, prev.formatDiagnostics);
         return {
@@ -1502,6 +1576,7 @@ export function usePob2BuildSlice({
     unallocatePob2PassiveNode,
     resetPob2PassiveTree,
     socketPob2Jewel,
+    setPob2TimelessOverride,
     updatePob2SkillSetup,
     addPob2SkillSetup,
     duplicatePob2SkillSetup,

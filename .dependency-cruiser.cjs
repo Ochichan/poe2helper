@@ -26,7 +26,7 @@ module.exports = {
           // Imported only as types. This cruise does not follow type-only edges,
           // so these modules have no visible dependents.
           '^src/types/poe2\\.ts$',
-          '^src/types/(pob2|craftDb|craftSelection|pobPrecise)\\.ts$',
+          '^src/types/(pob2|craftDb|craftSelection|pobPrecise|timeless)\\.ts$',
           '^src/ai/a2ui/types\\.ts$',
         ],
       },

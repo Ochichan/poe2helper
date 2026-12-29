@@ -329,7 +329,8 @@ fn vm_boots_and_method_list_matches_lua() {
             "import_character.lua",
             "items.lua",
             "optimize.lua",
-            "power.lua"
+            "power.lua",
+            "timeless.lua",
         ]
     );
 }
@@ -1711,4 +1712,455 @@ fn bloodmarked_weapon_skill_crafting_and_damage_scaling() {
     );
     assert!(avg_plus3 > avg_base * 1.5);
     assert!(avg_supported > avg_plus3 * 1.6);
+}
+
+#[test]
+fn timeless_probe_heroic_and_hate_with_desecrated_overrides() {
+    let (engine, _guard) = shared_engine_guard();
+    // Connected 1.0 Witch path from start (54447) through jewel socket 28544,
+    // including in-radius notables 13542 (Loose Flesh), 33922 (Stripped Defences)
+    // and out-of-radius notable 2254 (Pure Energy).
+    let xml = r#"<PathOfBuilding2>
+	<Build level="90" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+	<Tree activeSpec="1">
+		<Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="54447,44871,56216,9485,60685,1826,39037,11672,40783,15358,10320,14548,3443,55180,28544,21540,27658,13542,24035,60741,33922,30346,29695,43736,2254"/>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Fireball" set1="true" set2="true" set3="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
+				<Gem nameSpec="Fireball" skillId="FireballPlayer" gemId="Metadata/Items/Gems/SkillGemFireball" level="20" quality="0" enabled="true" count="1"/>
+				<Gem nameSpec="Elemental Focus" skillId="SupportElementalFocusPlayer" gemId="Metadata/Items/Gems/SupportGemElementalFocus" level="20" quality="0" enabled="true" count="1"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="1">
+		<Item id="1">Rarity: RARE
+Test Vestment
+Vile Robe
+Energy Shield: 350
++100 to maximum Life
++35% to Fire Resistance
++35% to Cold Resistance
++35% to Lightning Resistance</Item>
+		<ItemSet id="1" title="Default">
+			<Slot name="Body Armour" itemId="1"/>
+		</ItemSet>
+	</Items>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyIsBoss" string="Pinnacle"/>
+		</ConfigSet>
+	</Config>
+</PathOfBuilding2>"#;
+
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild timeless probe"),
+    );
+    let before = ok_result(internal(engine, "outputs", json!({})).expect("outputs before probe"));
+    let before_dps = before["player"]["CombinedDPS"]
+        .as_f64()
+        .expect("CombinedDPS before");
+    let before_ehp = before["player"]["TotalEHP"]
+        .as_f64()
+        .expect("TotalEHP before");
+    assert!(before_dps > 0.0 && before_ehp > 0.0);
+
+    let heroic = ok_result(
+        internal(
+            engine,
+            "timelessProbe",
+            json!({
+                "family": "heroic",
+                "includeKeystones": true,
+                "lossNodeIds": [13542, 33922]
+            }),
+        )
+        .expect("timelessProbe heroic"),
+    );
+    let heroic_notables = heroic["notables"].as_array().expect("heroic notables");
+    let heroic_keystones = heroic["keystones"].as_array().expect("heroic keystones");
+    assert_eq!(heroic_notables.len(), 37);
+    assert_eq!(heroic_keystones.len(), 3);
+    assert_eq!(
+        heroic["desecrated"].as_array().expect("desecrated").len(),
+        0
+    );
+    let druidic = heroic_notables
+        .iter()
+        .find(|n| n["id"] == json!("kalguur_notable30"))
+        .expect("kalguur_notable30 Druidic Training");
+    assert_eq!(druidic["parsed"], json!(true));
+    assert!(
+        druidic["dpsDelta100"].as_i64().unwrap_or(0) > 0,
+        "expected Druidic Training (+40% Spell Dmg) positive DPS delta: {druidic}"
+    );
+    assert!(
+        heroic["lostDps100"]["13542"].is_i64() || heroic["lostEhp100"]["13542"].is_i64(),
+        "expected removal delta for allocated notable 13542: {}",
+        heroic["lostDps100"]
+    );
+
+    // Probing must be strictly read-only on build state.
+    let after = ok_result(internal(engine, "outputs", json!({})).expect("outputs after probe"));
+    assert_eq!(
+        before["player"]["CombinedDPS"],
+        after["player"]["CombinedDPS"]
+    );
+    assert_eq!(before["player"]["TotalEHP"], after["player"]["TotalEHP"]);
+
+    let hate = ok_result(
+        internal(
+            engine,
+            "timelessProbe",
+            json!({
+                "family": "hate",
+                "extraTribute": 100,
+                "includeAllDesecrated": true,
+                "includeKeystones": true
+            }),
+        )
+        .expect("timelessProbe hate"),
+    );
+    let hate_notables = hate["notables"].as_array().expect("hate notables");
+    let hate_desecrated = hate["desecrated"].as_array().expect("hate desecrated");
+    let hate_keystones = hate["keystones"].as_array().expect("hate keystones");
+    assert_eq!(hate_notables.len(), 29);
+    assert_eq!(hate_desecrated.len(), 25);
+    assert_eq!(hate_keystones.len(), 5);
+    assert!(
+        hate["probedTribute"].as_f64().unwrap_or(0.0)
+            >= hate["baseTribute"].as_f64().unwrap_or(0.0) + 100.0
+    );
+
+    let ephemeral = hate_desecrated
+        .iter()
+        .find(|n| n["id"] == json!("abyss_notable_override_1"))
+        .expect("Ephemeral Contact");
+    let calloused = hate_desecrated
+        .iter()
+        .find(|n| n["id"] == json!("abyss_notable_override_8"))
+        .expect("Calloused Marrow");
+    let kingslayer = hate_desecrated
+        .iter()
+        .find(|n| n["id"] == json!("abyss_notable_override_24"))
+        .expect("Kingslayer");
+    assert_eq!(ephemeral["parsed"], json!(true), "ephemeral={ephemeral}");
+    assert_eq!(calloused["parsed"], json!(true), "calloused={calloused}");
+    assert_eq!(kingslayer["parsed"], json!(true), "kingslayer={kingslayer}");
+    assert!(
+        calloused["ehpDelta100"].as_i64().unwrap_or(0) > 0,
+        "expected Calloused Marrow (+5% max Life at >=100 Tribute) positive EHP delta: {calloused}"
+    );
+    assert!(
+        kingslayer["dpsDelta100"].as_i64().unwrap_or(0) > 0,
+        "expected Kingslayer (+50% Hit Dmg vs Rare/Unique at >=100 Tribute) positive DPS delta: {kingslayer}"
+    );
+
+    eprintln!(
+        "[TIMELESS_PROBE_EVIDENCE] heroic: calcs={}, ms={:.1}, unparsed={}, druidic_dps_delta={:.2} | hate: calcs={}, ms={:.1}, probedTribute={}, unparsed={}, ephemeral_ehp={:?}, calloused_ehp={:?}, kingslayer_dps={:?}",
+        heroic["calcs"],
+        heroic["ms"].as_f64().unwrap_or(0.0),
+        heroic["unparsedNotables"],
+        druidic["dpsDelta100"].as_f64().unwrap_or(0.0) / 100.0,
+        hate["calcs"],
+        hate["ms"].as_f64().unwrap_or(0.0),
+        hate["probedTribute"],
+        hate["unparsedNotables"],
+        ephemeral["ehpDelta100"],
+        calloused["ehpDelta100"],
+        kingslayer["dpsDelta100"],
+    );
+}
+
+#[test]
+fn timeless_load_build_applies_conquered_notables_and_respects_radius_and_tribute() {
+    let (engine, _guard) = shared_engine_guard();
+    let make_xml = |jewel_raw: &str, overrides_xml: &str, custom_mods: &str| -> String {
+        format!(
+            r#"<PathOfBuilding2>
+	<Build level="90" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+	<Tree activeSpec="1">
+		<Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="54447,44871,56216,9485,60685,1826,39037,11672,40783,15358,10320,14548,3443,55180,28544,21540,27658,13542,24035,60741,33922,30346,29695,43736,2254">
+			<Sockets>
+				<Socket nodeId="28544" itemId="2"/>
+			</Sockets>
+			{overrides_xml}
+		</Spec>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Fireball" set1="true" set2="true" set3="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
+				<Gem nameSpec="Fireball" skillId="FireballPlayer" gemId="Metadata/Items/Gems/SkillGemFireball" level="20" quality="0" enabled="true" count="1"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="1">
+		<Item id="1">Rarity: RARE
+Test Vestment
+Vile Robe
+Energy Shield: 350
++100 to maximum Life</Item>
+		<Item id="2">{jewel_raw}</Item>
+		<ItemSet id="1" title="Default">
+			<Slot name="Body Armour" itemId="1"/>
+		</ItemSet>
+	</Items>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="customMods" string="{custom_mods}"/>
+		</ConfigSet>
+	</Config>
+</PathOfBuilding2>"#
+        )
+    };
+
+    // 1. Heroic Tragedy: in-radius 13542 -> Druidic Training (+40% Spell Dmg), out-of-radius 2254 ignored.
+    let heroic_jewel = "Rarity: UNIQUE\nHeroic Tragedy\nTimeless Jewel\nRadius: Very Large\nLimited to: 1 Historic\nRemembrancing 5112 songworthy deeds by the line of Vorana\nPassives in radius are Conquered by the Kalguur";
+    let heroic_base_xml = make_xml(heroic_jewel, "", "");
+    let heroic_ovr_xml = make_xml(
+        heroic_jewel,
+        r#"<WlTimelessOverrides version="1">
+				<TimelessSocket socketId="28544" family="heroic" seed="5112" leader="Vorana">
+					<Notable nodeId="13542" legionId="kalguur_notable30"/>
+					<Notable nodeId="2254" legionId="kalguur_notable1"/>
+				</TimelessSocket>
+			</WlTimelessOverrides>"#,
+        "",
+    );
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": heroic_base_xml })).expect("load heroic base"),
+    );
+    let heroic_base =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs heroic base"));
+    let base_dps = heroic_base["player"]["CombinedDPS"]
+        .as_f64()
+        .expect("heroic base dps");
+    assert!(heroic_base["timelessConquered"].is_null());
+
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": heroic_ovr_xml })).expect("load heroic ovr"),
+    );
+    let heroic_ovr = ok_result(internal(engine, "outputs", json!({})).expect("outputs heroic ovr"));
+    let ovr_dps = heroic_ovr["player"]["CombinedDPS"]
+        .as_f64()
+        .expect("heroic ovr dps");
+    assert_eq!(
+        heroic_ovr["timelessConquered"]["13542"]["id"],
+        json!("kalguur_notable30")
+    );
+    assert!(
+        heroic_ovr["timelessConquered"]["2254"].is_null(),
+        "out-of-radius notable 2254 must not be conquered: {}",
+        heroic_ovr["timelessConquered"]
+    );
+    assert!(
+        ovr_dps > base_dps,
+        "Druidic Training (+40% Spell Dmg) must increase CombinedDPS: base={base_dps}, ovr={ovr_dps}"
+    );
+
+    // 2. Undying Hate: 6 normal smalls in socket 28544 radius -> Tribute = 30.
+    //    13542 -> Ancient Bastion (4% inc max ES per 10 Tribute = +12% ES at 30 Tribute).
+    //    33922 -> Calloused Marrow (5% inc max Life if you have at least 100 Tribute).
+    let hate_jewel_clean = "Rarity: UNIQUE\nUndying Hate\nTimeless Jewel\nLimited to: 1 Historic\nRadius: Very Large\nImplicits: 0\nGlorifying the defilement of 12345 souls in tribute to Amanamu\nPassives in radius are Conquered by the Abyssals\nHistoric";
+    let hate_base_xml = make_xml(hate_jewel_clean, "", "");
+    let hate_ovr_xml = make_xml(
+        hate_jewel_clean,
+        r#"<WlTimelessOverrides version="1">
+				<TimelessSocket socketId="28544" family="hate" seed="12345" leader="Amanamu" desecrated="abyss_notable_override_8">
+					<Notable nodeId="13542" legionId="abyss_notable_25"/>
+					<Notable nodeId="33922" legionId="abyss_notable_override_8"/>
+				</TimelessSocket>
+			</WlTimelessOverrides>"#,
+        "",
+    );
+    let hate_ovr_100_xml = make_xml(
+        hate_jewel_clean,
+        r#"<WlTimelessOverrides version="1">
+				<TimelessSocket socketId="28544" family="hate" seed="12345" leader="Amanamu" desecrated="abyss_notable_override_8">
+					<Notable nodeId="13542" legionId="abyss_notable_25"/>
+					<Notable nodeId="33922" legionId="abyss_notable_override_8"/>
+				</TimelessSocket>
+			</WlTimelessOverrides>"#,
+        "+80 to Tribute",
+    );
+
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": hate_base_xml })).expect("load hate base"),
+    );
+    let hate_base = ok_result(internal(engine, "outputs", json!({})).expect("outputs hate base"));
+    let hate_tribute = hate_base["player"]["Tribute"]
+        .as_f64()
+        .expect("hate base Tribute");
+    let hate_base_es = hate_base["player"]["EnergyShield"]
+        .as_f64()
+        .expect("hate base ES");
+    let hate_base_life = hate_base["player"]["Life"]
+        .as_f64()
+        .expect("hate base Life");
+    assert_eq!(
+        hate_tribute, 30.0,
+        "expected 6 normal smalls * 5 Tribute = 30"
+    );
+
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": hate_ovr_xml })).expect("load hate ovr"),
+    );
+    let hate_ovr = ok_result(internal(engine, "outputs", json!({})).expect("outputs hate ovr"));
+    let hate_ovr_es = hate_ovr["player"]["EnergyShield"]
+        .as_f64()
+        .expect("hate ovr ES");
+    let hate_ovr_life = hate_ovr["player"]["Life"].as_f64().expect("hate ovr Life");
+    assert_eq!(
+        hate_ovr["timelessConquered"]["13542"]["id"],
+        json!("abyss_notable_25")
+    );
+    assert_eq!(
+        hate_ovr["timelessConquered"]["33922"]["id"],
+        json!("abyss_notable_override_8")
+    );
+    assert!(
+        hate_ovr_es > hate_base_es,
+        "Ancient Bastion (+4% ES per 10 Tribute) must raise ES at 30 Tribute: base={hate_base_es}, ovr={hate_ovr_es}"
+    );
+    assert_eq!(
+        hate_ovr_life, hate_base_life,
+        "Calloused Marrow (requires 100 Tribute) must NOT activate at 30 Tribute"
+    );
+
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": hate_ovr_100_xml }))
+            .expect("load hate ovr 110"),
+    );
+    let hate_ovr_100 =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs hate ovr 110"));
+    let hate_100_tribute = hate_ovr_100["player"]["Tribute"]
+        .as_f64()
+        .expect("Tribute 110");
+    let hate_100_life = hate_ovr_100["player"]["Life"].as_f64().expect("Life 110");
+    let hate_100_es = hate_ovr_100["player"]["EnergyShield"]
+        .as_f64()
+        .expect("ES 110");
+    assert_eq!(hate_100_tribute, 110.0);
+    assert!(
+        hate_100_life > hate_ovr_life,
+        "Calloused Marrow (+5% max Life at >=100 Tribute) must activate at 110 Tribute: at30={hate_ovr_life}, at110={hate_100_life}"
+    );
+    assert!(
+        hate_100_es > hate_ovr_es,
+        "Ancient Bastion must scale further at 110 Tribute vs 30 Tribute: at30={hate_ovr_es}, at110={hate_100_es}"
+    );
+
+    // 2b. Persisted tributeOverride on <TimelessSocket> must apply in runtime without customMods
+    //     (both above natural Tribute=30 and below natural Tribute=30).
+    let hate_tribute_ovr_110_xml = make_xml(
+        hate_jewel_clean,
+        r#"<WlTimelessOverrides version="1">
+				<TimelessSocket socketId="28544" family="hate" seed="12345" leader="Amanamu" desecrated="abyss_notable_override_8" tributeOverride="110">
+					<Notable nodeId="13542" legionId="abyss_notable_25"/>
+					<Notable nodeId="33922" legionId="abyss_notable_override_8"/>
+				</TimelessSocket>
+			</WlTimelessOverrides>"#,
+        "",
+    );
+    ok_result(
+        internal(
+            engine,
+            "loadBuild",
+            json!({ "xml": hate_tribute_ovr_110_xml }),
+        )
+        .expect("load hate tributeOverride 110"),
+    );
+    let hate_tribute_ovr_110 = ok_result(
+        internal(engine, "outputs", json!({})).expect("outputs hate tributeOverride 110"),
+    );
+    assert_eq!(
+        hate_tribute_ovr_110["player"]["Tribute"].as_f64(),
+        Some(110.0),
+        "persisted tributeOverride=110 must set player.Tribute to 110"
+    );
+    assert_eq!(
+        hate_tribute_ovr_110["player"]["Life"].as_f64(),
+        Some(hate_100_life),
+        "persisted tributeOverride=110 must activate Calloused Marrow identically to +80 Tribute"
+    );
+    assert_eq!(
+        hate_tribute_ovr_110["player"]["EnergyShield"].as_f64(),
+        Some(hate_100_es),
+        "persisted tributeOverride=110 must scale Ancient Bastion identically to +80 Tribute"
+    );
+
+    let hate_tribute_ovr_10_xml = make_xml(
+        hate_jewel_clean,
+        r#"<WlTimelessOverrides version="1">
+				<TimelessSocket socketId="28544" family="hate" seed="12345" leader="Amanamu" tributeOverride="10"/>
+			</WlTimelessOverrides>"#,
+        "",
+    );
+    ok_result(
+        internal(
+            engine,
+            "loadBuild",
+            json!({ "xml": hate_tribute_ovr_10_xml }),
+        )
+        .expect("load hate tributeOverride 10"),
+    );
+    let hate_tribute_ovr_10 =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs hate tributeOverride 10"));
+    assert_eq!(
+        hate_tribute_ovr_10["player"]["Tribute"].as_f64(),
+        Some(10.0),
+        "persisted tributeOverride=10 must lower Tribute below natural 30 even with no conqueredNotables"
+    );
+
+    // 3. Removal loss probes must evaluate against the same extraTribute-boosted baseline.
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": hate_ovr_xml })).expect("reload hate ovr 30"),
+    );
+    let loss_at_30 = ok_result(
+        internal(
+            engine,
+            "timelessProbe",
+            json!({
+                "family": "hate",
+                "extraTribute": 0,
+                "includeKeystones": false,
+                "lossNodeIds": [13542, 33922]
+            }),
+        )
+        .expect("timelessProbe loss at 30 tribute"),
+    );
+    let loss_at_110 = ok_result(
+        internal(
+            engine,
+            "timelessProbe",
+            json!({
+                "family": "hate",
+                "extraTribute": 80,
+                "includeKeystones": false,
+                "lossNodeIds": [13542, 33922]
+            }),
+        )
+        .expect("timelessProbe loss at 110 tribute"),
+    );
+    let calloused_loss_30 = loss_at_30["lostEhp100"]["33922"].as_i64().unwrap_or(-1);
+    let calloused_loss_110 = loss_at_110["lostEhp100"]["33922"].as_i64().unwrap_or(-1);
+    let bastion_loss_30 = loss_at_30["lostEhp100"]["13542"].as_i64().unwrap_or(-1);
+    let bastion_loss_110 = loss_at_110["lostEhp100"]["13542"].as_i64().unwrap_or(-1);
+    assert_eq!(
+        calloused_loss_30, 0,
+        "Calloused Marrow is dormant at 30 Tribute so removing it loses 0 EHP"
+    );
+    assert!(
+        calloused_loss_110 > 0,
+        "Calloused Marrow activates at 110 probedTribute so removing it must lose EHP: {calloused_loss_110}"
+    );
+    assert!(
+        bastion_loss_110 > bastion_loss_30,
+        "Ancient Bastion removal loss must grow with extraTribute: at30={bastion_loss_30}, at110={bastion_loss_110}"
+    );
+
+    eprintln!(
+        "[TIMELESS_LOAD_EVIDENCE] heroic DPS: {:.1} -> {:.1} | hate Tribute=30 ES: {:.0} -> {:.0}, Life={:.0} | hate Tribute=110 ES: {:.0}, Life: {:.0} -> {:.0} | lossEhp100 Calloused: {} -> {}, Bastion: {} -> {}",
+        base_dps, ovr_dps, hate_base_es, hate_ovr_es, hate_ovr_life, hate_100_es, hate_ovr_life, hate_100_life, calloused_loss_30, calloused_loss_110, bastion_loss_30, bastion_loss_110
+    );
 }

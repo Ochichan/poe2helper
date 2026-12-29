@@ -127,6 +127,8 @@ export function selectPassiveClassAscendancy(
   const socketedJewels = Object.fromEntries(
     Object.entries(state.socketedJewels).filter(([nodeId]) => keptIds.has(nodeId)),
   );
+  const jewelItemsEntries = Object.entries(state.jewelItems ?? {}).filter(([nodeId]) => keptIds.has(nodeId));
+  const timelessEntries = Object.entries(state.timelessOverrides ?? {}).filter(([nodeId]) => keptIds.has(nodeId));
   const attributeNodeChoices = Object.fromEntries(
     Object.entries(state.attributeNodeChoices ?? {}).filter(([nodeId]) => keptIds.has(nodeId)),
   );
@@ -137,6 +139,8 @@ export function selectPassiveClassAscendancy(
     allocatedNodeIds,
     weaponSetNodes: { ...currentSets, set1, set2, set3 },
     socketedJewels,
+    jewelItems: jewelItemsEntries.length > 0 ? Object.fromEntries(jewelItemsEntries) : undefined,
+    timelessOverrides: timelessEntries.length > 0 ? Object.fromEntries(timelessEntries) : undefined,
     attributeNodeChoices,
     variantOverrides: { ...state.variantOverrides },
   });

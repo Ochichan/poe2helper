@@ -3787,6 +3787,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   unallocatePob2PassiveNode: 'build.node.unallocate',
   resetPob2PassiveTree: 'build.tree.reset',
   socketPob2Jewel: 'build.jewel.socket',
+  setPob2TimelessOverride: { notExposed: 'Engine state action for PoE 2 Timeless Jewels; UI and CLI commands follow in PR 2.' },
   updatePob2SkillSetup: 'build.skill.update',
   addPob2SkillSetup: 'build.skill.add',
   duplicatePob2SkillSetup: 'build.skill.duplicate',

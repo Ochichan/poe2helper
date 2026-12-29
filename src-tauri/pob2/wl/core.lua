@@ -160,6 +160,9 @@ wl.collectWarnings = collect_warnings
 
 function M.newBuild()
 	wl.buildLoaded = false
+	if wl.timeless then
+		wl.timeless.active = nil
+	end
 	local err = blank_build()
 	if err then
 		error(err, 0)
@@ -243,9 +246,19 @@ function M.loadBuild(args)
 		end
 	end
 	wl.buildLoaded = false
+	if wl.timeless then
+		if args.timelessOverrides ~= nil then
+			wl.timeless.active = wl.timeless.normalizeOverrides(args.timelessOverrides)
+		else
+			wl.timeless.active = wl.timeless.extractFromDoc(doc)
+		end
+	end
 	local err = switch_to_build(args.name or "Unnamed build", xml)
 	local b = wl.build()
 	if err or __mainObject__.main.mode ~= "BUILD" or not b.calcsTab or not b.calcsTab.mainOutput then
+		if wl.timeless then
+			wl.timeless.active = nil
+		end
 		blank_build()
 		error("PoB2 could not load the build: " .. tostring(err or "build mode was closed"), 0)
 	end
@@ -467,6 +480,9 @@ function M.outputs()
 	local pact = wl.pactOutput()
 	if pact then
 		result.pact = pact
+	end
+	if b.spec and b.spec._wlTimelessApplied then
+		result.timelessConquered = b.spec._wlTimelessApplied
 	end
 	return result
 end

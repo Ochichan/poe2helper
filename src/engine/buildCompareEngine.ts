@@ -80,6 +80,7 @@ export function describeBuildChange(
       labels.push(added > 0 && removed > 0 ? `패시브 +${added} / -${removed}` : added > 0 ? `패시브 +${added}` : `패시브 -${removed}`);
     }
     if (!same(prev.socketedJewels, next.socketedJewels)) labels.push('주얼 변경');
+    if (!same(prev.timelessOverrides, next.timelessOverrides)) labels.push('군단주얼 변경');
   }
 
   const changedSlots = gearSlotIds(prev, next).filter((slot) => !same(prev.gear[slot], next.gear[slot]));

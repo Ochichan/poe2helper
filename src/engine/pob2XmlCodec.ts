@@ -56,6 +56,9 @@ import {
   socketableNames,
 } from './pobItemText';
 import type { SocketableNames } from './pobItemText';
+import type { Pob2TimelessSocketOverride } from '../types/timeless';
+import { normalizeTimelessSocketOverride } from './timelessCatalog';
+import { formatTimelessItemText } from './timelessItemParser';
 import { ownValue, translateModLineToPob } from './pobKoToEn';
 
 export { gearTextSignature };
@@ -418,6 +421,7 @@ interface SpecSnapshot {
   allocatedNodeIds: string[];
   socketedJewels: Record<string, string>;
   jewelItems: Record<string, string>;
+  timelessOverrides: Record<string, Pob2TimelessSocketOverride>;
   weaponSetNodes?: Pob2WeaponSetNodes;
   anointedNodeId?: string | null;
   attributeNodeChoices: Record<string, 'str' | 'dex' | 'int'>;
@@ -432,6 +436,7 @@ function snapshotOfActive(state: Pob2BuildState, title: string): SpecSnapshot {
     allocatedNodeIds: state.allocatedNodeIds,
     socketedJewels: state.socketedJewels,
     jewelItems: state.jewelItems ?? {},
+    timelessOverrides: state.timelessOverrides ?? {},
     weaponSetNodes: state.weaponSetNodes,
     anointedNodeId: state.anointedNodeId,
     attributeNodeChoices: state.attributeNodeChoices ?? {},
@@ -447,6 +452,7 @@ function snapshotOfSpec(spec: Pob2TreeSpec): SpecSnapshot {
     allocatedNodeIds: spec.allocatedNodeIds,
     socketedJewels: spec.socketedJewels,
     jewelItems: spec.jewelItems ?? {},
+    timelessOverrides: spec.timelessOverrides ?? {},
     weaponSetNodes: spec.weaponSetNodes,
     anointedNodeId: spec.anointedNodeId,
     attributeNodeChoices: spec.attributeNodeChoices ?? {},
@@ -759,13 +765,35 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   const { specs, activeIndex } = specsToWrite(state);
   const specJewelIds: Array<Array<[string, number]>> = specs.map((spec) => {
     const out: Array<[string, number]> = [];
-    const nodeIds = new Set([...Object.keys(spec.socketedJewels), ...Object.keys(spec.jewelItems)]);
+    const nodeIds = new Set([
+      ...Object.keys(spec.socketedJewels),
+      ...Object.keys(spec.jewelItems),
+      ...Object.keys(spec.timelessOverrides),
+    ]);
     for (const nodeId of nodeIds) {
       if (!/^\d+$/.test(nodeId)) continue;
       const text = spec.jewelItems[nodeId];
       if (text) {
         out.push([nodeId, addItem(text)]);
         continue;
+      }
+      const timeless = spec.timelessOverrides[nodeId];
+      if (timeless) {
+        const normalized = normalizeTimelessSocketOverride(timeless);
+        if (normalized) {
+          out.push([
+            nodeId,
+            addItem(
+              formatTimelessItemText({
+                family: normalized.family,
+                seed: normalized.seed,
+                leader: normalized.leader,
+                desecratedIds: normalized.desecrated,
+              }),
+            ),
+          ]);
+          continue;
+        }
       }
       const jewel = catalogueJewels.get(spec.socketedJewels[nodeId]);
       if (jewel) out.push([nodeId, addItem(jewelText(jewel))]);
@@ -853,6 +881,32 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
       }
       for (const [nodeId, effectId] of variants) w.leaf('VariantOverride', { nodeId, effectId });
       w.close('Overrides');
+    }
+    const timelessEntries = Object.entries(spec.timelessOverrides)
+      .filter(([socketId]) => isNodeIdText(socketId))
+      .map(([socketId, raw]) => [socketId, normalizeTimelessSocketOverride(raw)] as const)
+      .filter((entry): entry is readonly [string, Pob2TimelessSocketOverride] => entry[1] !== null);
+    if (timelessEntries.length > 0) {
+      w.open('WlTimelessOverrides');
+      for (const [socketId, entry] of timelessEntries) {
+        const notablePairs = Object.entries(entry.conqueredNotables).sort(([a], [b]) => Number(a) - Number(b));
+        const attrs = {
+          socketId,
+          family: entry.family,
+          seed: entry.seed,
+          leader: entry.leader,
+          desecrated: entry.desecrated?.length ? entry.desecrated.join(',') : undefined,
+          tributeOverride: entry.tributeOverride,
+        };
+        if (notablePairs.length > 0) {
+          w.open('TimelessSocket', attrs);
+          for (const [nodeId, legionId] of notablePairs) w.leaf('Notable', { nodeId, legionId });
+          w.close('TimelessSocket');
+        } else {
+          w.leaf('TimelessSocket', attrs);
+        }
+      }
+      w.close('WlTimelessOverrides');
     }
     w.close('Spec');
   });
@@ -1108,6 +1162,7 @@ interface ParsedSpec {
   jewelItemIds: Record<string, string>;
   attributeChoices: Record<string, 'str' | 'dex' | 'int'>;
   variantOverrides: Record<string, string>;
+  timelessOverrides: Record<string, Pob2TimelessSocketOverride>;
   anointedNode?: string;
 }
 
@@ -1161,6 +1216,32 @@ function readSpec(node: XmlNode, fallbackTreeVersion = POB2_TREE_VERSION): Parse
     const effectId = attr(override, 'effectId');
     if (nodeId && effectId && isNodeIdText(nodeId) && isNodeIdText(effectId)) variantOverrides[nodeId] = effectId;
   }
+  const timelessOverrides: Record<string, Pob2TimelessSocketOverride> = {};
+  for (const sock of childNodes(firstChild(node, 'WlTimelessOverrides'), 'TimelessSocket')) {
+    const socketId = attr(sock, 'socketId');
+    const family = attr(sock, 'family');
+    const seed = attrNumber(sock, 'seed');
+    const leader = attr(sock, 'leader');
+    if (!socketId || !isNodeIdText(socketId) || !family || seed === undefined || !leader) continue;
+    const desecratedRaw = attr(sock, 'desecrated');
+    const desecrated = desecratedRaw ? desecratedRaw.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+    const tributeOverride = attrNumber(sock, 'tributeOverride');
+    const conqueredNotables: Record<string, string> = {};
+    for (const notable of childNodes(sock, 'Notable')) {
+      const nodeId = attr(notable, 'nodeId');
+      const legionId = attr(notable, 'legionId');
+      if (nodeId && legionId && isNodeIdText(nodeId)) conqueredNotables[nodeId] = legionId;
+    }
+    const normalized = normalizeTimelessSocketOverride({
+      family: family as Pob2TimelessSocketOverride['family'],
+      seed,
+      leader: leader as Pob2TimelessSocketOverride['leader'],
+      ...(desecrated ? { desecrated } : {}),
+      conqueredNotables,
+      ...(tributeOverride !== undefined ? { tributeOverride } : {}),
+    });
+    if (normalized) timelessOverrides[socketId] = normalized;
+  }
 
   return {
     title: attr(node, 'title') ?? '',
@@ -1174,6 +1255,7 @@ function readSpec(node: XmlNode, fallbackTreeVersion = POB2_TREE_VERSION): Parse
     jewelItemIds,
     attributeChoices,
     variantOverrides,
+    timelessOverrides,
     anointedNode: attr(node, 'anointedNode'),
   };
 }
@@ -1306,7 +1388,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     warnings.push(`트리 스펙 ${specs.length}개 중 앞의 ${MAX_IMPORT_SPECS}개만 가져왔습니다.`);
     specs = specs.slice(0, MAX_IMPORT_SPECS);
   }
-  if (specs.length === 0) specs.push({ title: 'Default', treeVersion: selectedFallbackVersion, className: null, ascendancyName: null, nodes: [], weaponSet1: [], weaponSet2: [], weaponSet3: [], jewelItemIds: {}, attributeChoices: {}, variantOverrides: {} });
+  if (specs.length === 0) specs.push({ title: 'Default', treeVersion: selectedFallbackVersion, className: null, ascendancyName: null, nodes: [], weaponSet1: [], weaponSet2: [], weaponSet3: [], jewelItemIds: {}, attributeChoices: {}, variantOverrides: {}, timelessOverrides: {} });
   const activeSpecIndex = Math.min(specs.length - 1, treeSelection.activeIndex);
   const activeSpec = specs[activeSpecIndex];
 
@@ -1445,6 +1527,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     ws3: string[];
     socketedJewels: Record<string, string>;
     jewelItems: Record<string, string>;
+    timelessOverrides: Record<string, Pob2TimelessSocketOverride>;
     attributeChoices: Record<string, 'str' | 'dex' | 'int'>;
     variantOverrides: Record<string, string>;
   }> = specs.map((spec, specIdx) => {
@@ -1493,7 +1576,8 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       warnings.push(`트리 '${specLabel}'의 변형 선택 ${variantEntries.length}개 중 앞의 ${MAX_VARIANT_OVERRIDES}개만 가져왔습니다.`);
     }
     const variantOverrides = Object.fromEntries(variantEntries.slice(0, MAX_VARIANT_OVERRIDES));
-    return { allocated, ws1, ws2, ws3, socketedJewels, jewelItems, attributeChoices, variantOverrides };
+    const timelessOverrides = { ...spec.timelessOverrides };
+    return { allocated, ws1, ws2, ws3, socketedJewels, jewelItems, timelessOverrides, attributeChoices, variantOverrides };
   });
 
   const toSpec = (idx: number): Pob2TreeSpec => {
@@ -1514,6 +1598,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       ...(Object.keys(st.attributeChoices).length > 0 ? { attributeNodeChoices: st.attributeChoices } : {}),
       ...(Object.keys(st.variantOverrides).length > 0 ? { variantOverrides: st.variantOverrides } : {}),
       ...(Object.keys(st.jewelItems).length > 0 ? { jewelItems: st.jewelItems } : {}),
+      ...(Object.keys(st.timelessOverrides).length > 0 ? { timelessOverrides: st.timelessOverrides } : {}),
     };
     result.formatDiagnostics = validatePob2TreeSpec(result, bundle);
     return result;
@@ -1778,6 +1863,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     ...(Object.keys(activeSpecAttrs.attributeChoices).length > 0 ? { attributeNodeChoices: activeSpecAttrs.attributeChoices } : {}),
     ...(Object.keys(activeSpecAttrs.variantOverrides).length > 0 ? { variantOverrides: activeSpecAttrs.variantOverrides } : {}),
     ...(Object.keys(active.jewelItems).length > 0 ? { jewelItems: active.jewelItems } : {}),
+    ...(Object.keys(active.timelessOverrides).length > 0 ? { timelessOverrides: active.timelessOverrides } : {}),
     ...(Object.keys(pobConfig).length > 0 ? { pobConfig } : {}),
     ...(Object.keys(pobMappedAtImport).length > 0 ? { pobMappedAtImport } : {}),
     ...(weaponSet3 ? { weaponSet3 } : {}),
