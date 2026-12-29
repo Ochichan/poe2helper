@@ -83,6 +83,39 @@ function fmtSignedPct(v: number | null): string {
   return `${sign}${v.toFixed(1)}%`;
 }
 
+function isExactTimelessOverrideMatch(
+  equipped: Pob2TimelessSocketOverride | null,
+  current: {
+    family: TimelessFamily;
+    seed: number | null;
+    leader: TimelessLeader | null;
+    desecratedIds: readonly string[];
+    manualTribute: number | null;
+    conqueredNotables: Record<string, string>;
+  },
+): boolean {
+  if (!equipped || current.seed === null || current.leader === null) return false;
+  if (equipped.family !== current.family) return false;
+  if (equipped.seed !== current.seed) return false;
+  if (equipped.leader !== current.leader) return false;
+  const eqDesecrated = equipped.family === 'hate' ? (equipped.desecrated ?? []) : [];
+  const curDesecrated = current.family === 'hate' ? current.desecratedIds : [];
+  if (eqDesecrated.length !== curDesecrated.length) return false;
+  for (let i = 0; i < eqDesecrated.length; i += 1) {
+    if (eqDesecrated[i] !== curDesecrated[i]) return false;
+  }
+  const eqTribute = equipped.family === 'hate' ? (equipped.tributeOverride ?? null) : null;
+  const curTribute = current.family === 'hate' ? current.manualTribute : null;
+  if (eqTribute !== curTribute) return false;
+  const eqEntries = Object.entries(equipped.conqueredNotables);
+  const curKeys = Object.keys(current.conqueredNotables);
+  if (eqEntries.length !== curKeys.length) return false;
+  for (const [k, v] of eqEntries) {
+    if (current.conqueredNotables[k] !== v) return false;
+  }
+  return true;
+}
+
 export function TimelessJewelModal({
   open,
   onClose,
@@ -147,7 +180,7 @@ export function TimelessJewelModal({
     [catalog, bundle.tree, pob.allocatedNodeIds, equippedSocketIds],
   );
 
-  const [socketId, setSocketId] = useState<string>('');
+  const [socketId, setSocketId] = useState<string>(initialSocketId ?? '');
   const [family, setFamily] = useState<TimelessFamily>('heroic');
   const [mode, setMode] = useState<TimelessSearchMode>('best_dps');
   const [resultView, setResultView] = useState<'map' | 'list' | 'pool'>('map');
@@ -177,7 +210,7 @@ export function TimelessJewelModal({
 
   // Manual inspect / record state
   const [pasteText, setPasteText] = useState('');
-  const [inspectSeedInput, setInspectSeedInput] = useState('5112');
+  const [inspectSeedInput, setInspectSeedInput] = useState('');
   const [inspectNotables, setInspectNotables] = useState<Record<string, string>>({});
   const [focusedNotableId, setFocusedNotableId] = useState<string | null>(null);
 
@@ -187,7 +220,7 @@ export function TimelessJewelModal({
   const [probeError, setProbeError] = useState<string | null>(null);
   const [probeNonce, setProbeNonce] = useState(0);
 
-  // Initialize socket & equipped override when opening
+  // Initialize selected socket when opening the modal
   useEffect(() => {
     if (!open || sortedSockets.length === 0) return;
     const requested =
@@ -195,16 +228,6 @@ export function TimelessJewelModal({
         ? initialSocketId
         : sortedSockets[0].socket.socketId;
     setSocketId(requested);
-    const existing = pob.timelessOverrides?.[requested];
-    if (existing) {
-      setFamily(existing.family);
-      setLeader(existing.leader);
-      setDesecratedIds(existing.desecrated ? [...existing.desecrated] : []);
-      setManualTribute(existing.tributeOverride ?? null);
-      setInspectSeedInput(String(existing.seed));
-      setInspectNotables({ ...existing.conqueredNotables });
-      setSelectedSeed(existing.seed);
-    }
   }, [open, initialSocketId, sortedSockets.length]);
 
   const activeSocketChoice = useMemo(
@@ -217,9 +240,10 @@ export function TimelessJewelModal({
   const equippedInSocketRef = useRef<Pob2TimelessSocketOverride | null>(equippedInSocket);
   equippedInSocketRef.current = equippedInSocket;
 
-  // Reset counted in-radius nodes when socket changes
+  // Synchronize counted nodes and socket-specific jewel settings whenever modal opens or socket changes
   useEffect(() => {
-    if (!activeSocket) return;
+    if (!open || !activeSocket) return;
+    if (socketId && activeSocket.socketId !== socketId) return;
     inspectLookupGenRef.current += 1;
     const allocNotables = activeSocket.notableIds.filter((id) => allocatedSet.has(id));
     setCountedNotableIds(new Set(allocNotables.length > 0 ? allocNotables : activeSocket.notableIds.slice(0, 6)));
@@ -227,28 +251,47 @@ export function TimelessJewelModal({
       allocatedSet.has(id),
     );
     setCountedSmallIds(new Set(allocSmalls));
+    setSearchPage(0);
+    setPickedSeeds(new Set());
+    setPickConstraints({});
+    setExpandedGroupSig(null);
+    setFocusedNotableId(null);
+    setPasteText('');
+
     const existing = pob.timelessOverrides?.[activeSocket.socketId];
-    if (existing && existing.family === family) {
+    if (existing) {
+      setFamily(existing.family);
+      setLeader(existing.leader);
+      setDesecratedIds(existing.desecrated ? [...existing.desecrated] : []);
+      setManualTribute(existing.tributeOverride ?? null);
       setInspectSeedInput(String(existing.seed));
       setInspectNotables({ ...existing.conqueredNotables });
+      setSelectedSeed(existing.seed);
     } else {
+      setLeader(null);
+      setDesecratedIds([]);
+      setManualTribute(null);
       setInspectNotables({});
+      setSelectedSeed(null);
+      setInspectSeedInput('');
     }
-  }, [activeSocket?.socketId]);
+  }, [open, activeSocket?.socketId, socketId]);
 
-  // Reset leader / desecrated when switching family
+  // Reset leader / desecrated / manual tribute when switching family
   const handleChangeFamily = (nextFamily: TimelessFamily) => {
     if (nextFamily === family) return;
     inspectLookupGenRef.current += 1;
     setFamily(nextFamily);
     setLeader(null);
     setDesecratedIds([]);
+    setManualTribute(null);
     setPickConstraints({});
     setSearchPage(0);
     setPickedSeeds(new Set());
     setSelectedSeed(null);
+    setExpandedGroupSig(null);
     setInspectNotables({});
-    setInspectSeedInput(nextFamily === 'heroic' ? '5112' : '12345');
+    setInspectSeedInput('');
   };
 
   // Compute Undying Hate Tribute breakdown
@@ -258,10 +301,15 @@ export function TimelessJewelModal({
   }, [activeSocket, countedSmallIds]);
   const effectiveTribute = family === 'hate' ? (manualTribute ?? tributeBreakdown.total) : 0;
 
-  // Load socket seed table from CompositeTimelessSeedProvider
+  // Load socket seed table from CompositeTimelessSeedProvider (clearing stale table immediately on switch)
   useEffect(() => {
-    if (!open || !catalog || !activeSocket || !providerRef.current) return;
+    if (!open || !catalog || !activeSocket || !providerRef.current) {
+      setSeedTable(null);
+      return;
+    }
     let alive = true;
+    setSeedTable(null);
+    setSearchRes(null);
     void providerRef.current.composite
       .getSocketTable(treeVersion, activeSocket.socketId, family)
       .then((tbl) => {
@@ -277,7 +325,7 @@ export function TimelessJewelModal({
     };
   }, [open, catalog, treeVersion, activeSocket?.socketId, family, providerTick]);
 
-  // Run live PoB2 timelessProbe whenever modal opens or socket/family/tribute changes
+  // Run live PoB2 timelessProbe whenever modal opens or socket/family/tribute changes (clearing stale probe)
   useEffect(() => {
     if (!open || !activeSocket || initialProbe) return;
     const controller = new AbortController();
@@ -289,6 +337,7 @@ export function TimelessJewelModal({
       .map((id) => Number(id))
       .filter((n) => Number.isInteger(n));
 
+    setProbe(null);
     setProbing(true);
     setProbeError(null);
     void probeTimelessWithBuild(
@@ -310,6 +359,7 @@ export function TimelessJewelModal({
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
+        setProbe(null);
         setProbing(false);
         setProbeError(err instanceof Error ? err.message : 'PoB2 정밀 프로빙을 실행할 수 없습니다.');
       });
@@ -317,17 +367,19 @@ export function TimelessJewelModal({
     return () => controller.abort();
   }, [open, activeSocket?.socketId, family, effectiveTribute, probeNonce, initialProbe]);
 
+  const activeProbe = probe && probe.family === family ? probe : null;
+
   // Replaced small loss for Undying Hate
   const smallLosses = useMemo(() => {
-    if (family !== 'hate' || !probe) return { dps100: 0, ehp100: 0 };
+    if (family !== 'hate' || !activeProbe) return { dps100: 0, ehp100: 0 };
     let dps100 = 0;
     let ehp100 = 0;
     for (const sid of tributeBreakdown.replacedSmallIds) {
-      dps100 += probe.lostDps100[sid] ?? 0;
-      ehp100 += probe.lostEhp100[sid] ?? 0;
+      dps100 += activeProbe.lostDps100[sid] ?? 0;
+      ehp100 += activeProbe.lostEhp100[sid] ?? 0;
     }
     return { dps100, ehp100 };
-  }, [family, probe, tributeBreakdown.replacedSmallIds]);
+  }, [family, activeProbe, tributeBreakdown.replacedSmallIds]);
 
   const countedKeystoneNodeIds = useMemo(
     () => (activeSocket ? activeSocket.keystoneIds.filter((id) => allocatedSet.has(id)) : []),
@@ -335,9 +387,34 @@ export function TimelessJewelModal({
   );
   const countedKeystoneCount = countedKeystoneNodeIds.length;
 
+  // Reset pagination to page 0 whenever ranking filters/inputs change
+  useEffect(() => {
+    setSearchPage(0);
+  }, [
+    activeSocket?.socketId,
+    family,
+    mode,
+    countedNotableIds,
+    leader,
+    desecratedIds,
+    pickConstraints,
+    pickMinTotal,
+    effectiveTribute,
+    activeProbe,
+    seedTable,
+  ]);
+
   // Rank seeds via Web Worker whenever inputs change
   useEffect(() => {
-    if (!open || !seedTable || !activeSocket || mode === 'inspect') {
+    if (
+      !open ||
+      !seedTable ||
+      !activeSocket ||
+      mode === 'inspect' ||
+      seedTable.treeVersion !== treeVersion ||
+      seedTable.socketId !== activeSocket.socketId ||
+      seedTable.family !== family
+    ) {
       setSearchRes(null);
       return;
     }
@@ -352,11 +429,12 @@ export function TimelessJewelModal({
       family,
       socketId: activeSocket.socketId,
       selectedNodeIds: [...countedNotableIds],
-      probe,
+      probe: activeProbe,
       leader,
       countedKeystoneCount,
       countedKeystoneNodeIds,
       desecratedIds: family === 'hate' ? desecratedIds : undefined,
+      tribute: family === 'hate' ? effectiveTribute : undefined,
       replacedSmallLossDps100: smallLosses.dps100,
       replacedSmallLossEhp100: smallLosses.ehp100,
       pickStats,
@@ -366,10 +444,15 @@ export function TimelessJewelModal({
     }).then((res) => {
       if (!alive) return;
       setSearchRes(res);
+      if (res.page !== searchPage) {
+        setSearchPage(res.page);
+      }
       setSelectedSeed((cur) => {
         if (res.groups.length === 0) {
           const eq = equippedInSocketRef.current;
-          return eq && eq.family === family && cur === eq.seed ? cur : null;
+          return seedTable.seeds.length === 0 && eq && eq.family === family && cur === eq.seed
+            ? cur
+            : null;
         }
         if (
           cur !== null &&
@@ -387,15 +470,17 @@ export function TimelessJewelModal({
   }, [
     open,
     seedTable,
+    treeVersion,
     activeSocket?.socketId,
     mode,
     family,
     countedNotableIds,
-    probe,
+    activeProbe,
     leader,
     countedKeystoneCount,
     countedKeystoneNodeIds,
     desecratedIds,
+    effectiveTribute,
     smallLosses,
     pickConstraints,
     pickMinTotal,
@@ -406,9 +491,9 @@ export function TimelessJewelModal({
   const poolRankings = useMemo(
     () =>
       catalog
-        ? rankPoolNotablesForBuild(catalog, family, probe, mode === 'best_ehp' ? 'ehp' : 'dps')
+        ? rankPoolNotablesForBuild(catalog, family, activeProbe, mode === 'best_ehp' ? 'ehp' : 'dps')
         : { notables: [], desecrated: [], keystones: [] },
-    [catalog, family, probe, mode],
+    [catalog, family, activeProbe, mode],
   );
 
   // Active group or manual inspect data for the right-side readout & radius preview
@@ -431,12 +516,22 @@ export function TimelessJewelModal({
   }, [mode, inspectSeedInput, family, activeGroup, selectedSeed]);
 
   const resolvedSelectedMap = useMemo(() => {
-    if (mode === 'inspect' || activeGroup || selectedSeed === null || !seedTable) return null;
+    if (
+      mode === 'inspect' ||
+      activeGroup ||
+      selectedSeed === null ||
+      !seedTable ||
+      !activeSocket ||
+      seedTable.socketId !== activeSocket.socketId ||
+      seedTable.family !== family
+    ) {
+      return null;
+    }
     return resolveSeedFromTable(seedTable, selectedSeed, {
       desecratedIds: family === 'hate' ? desecratedIds : undefined,
       selectedNodeIds: countedNotableIds,
     });
-  }, [mode, activeGroup, selectedSeed, seedTable, family, desecratedIds, countedNotableIds]);
+  }, [mode, activeGroup, selectedSeed, seedTable, activeSocket, family, desecratedIds, countedNotableIds]);
 
   const activeConqueredMap = useMemo(() => {
     if (mode === 'inspect') return inspectNotables;
@@ -465,23 +560,26 @@ export function TimelessJewelModal({
     return computeTimelessNetImpact({
       conqueredNotables: activeConqueredMap,
       selectedNodeIds: [...countedNotableIds],
-      probe,
+      probe: activeProbe,
       leader,
       countedKeystoneCount,
       countedKeystoneNodeIds,
       replacedSmallLossDps100: smallLosses.dps100,
       replacedSmallLossEhp100: smallLosses.ehp100,
+      tribute: family === 'hate' ? effectiveTribute : undefined,
     });
   }, [
     mode,
     activeGroup,
     activeConqueredMap,
     countedNotableIds,
-    probe,
+    activeProbe,
     leader,
     countedKeystoneCount,
     countedKeystoneNodeIds,
     smallLosses,
+    family,
+    effectiveTribute,
   ]);
 
   const handleToggleNotable = useCallback((nid: string) => {
@@ -613,12 +711,18 @@ export function TimelessJewelModal({
 
   const handleEquipActiveSeed = () => {
     if (!activeSocket || !catalog) return;
-    const seedNum = activeSeedNumber ?? TIMELESS_SEED_BOUNDS[family].min;
-    const resolvedLeader = leader ?? catalog.families[family].leaders[0].nameEn;
+    if (activeSeedNumber === null || !isValidTimelessSeed(family, activeSeedNumber)) {
+      store.pushToast('crimson', '시드 미선택', '장착할 유효한 시드를 먼저 선택하거나 입력해 주세요.');
+      return;
+    }
+    if (!leader) {
+      store.pushToast('crimson', '정복자(키스톤) 미선택', '우측 상단 정복자 버튼에서 장착할 정복자를 먼저 선택해 주세요.');
+      return;
+    }
     const normalized = normalizeTimelessSocketOverride({
       family,
-      seed: seedNum,
-      leader: resolvedLeader,
+      seed: activeSeedNumber,
+      leader,
       ...(family === 'hate' && desecratedIds.length > 0 ? { desecrated: desecratedIds } : {}),
       ...(family === 'hate' && manualTribute !== null ? { tributeOverride: manualTribute } : {}),
       conqueredNotables: activeConqueredMap,
@@ -632,17 +736,23 @@ export function TimelessJewelModal({
 
   const handleCopyItemText = async () => {
     if (!catalog) return;
-    const seedNum = activeSeedNumber ?? TIMELESS_SEED_BOUNDS[family].min;
-    const resolvedLeader = leader ?? catalog.families[family].leaders[0].nameEn;
+    if (activeSeedNumber === null || !isValidTimelessSeed(family, activeSeedNumber)) {
+      store.pushToast('crimson', '시드 미선택', '복사할 유효한 시드를 먼저 선택하거나 입력해 주세요.');
+      return;
+    }
+    if (!leader) {
+      store.pushToast('crimson', '정복자(키스톤) 미선택', '아이템 텍스트를 생성할 정복자를 먼저 선택해 주세요.');
+      return;
+    }
     const text = formatTimelessItemText({
       family,
-      seed: seedNum,
-      leader: resolvedLeader,
+      seed: activeSeedNumber,
+      leader,
       desecratedIds: family === 'hate' ? desecratedIds : undefined,
       catalog,
     });
     await writeClipboard(text);
-    store.pushToast('jade', 'PoB2 아이템 텍스트 복사 완료', `${family === 'heroic' ? 'Heroic Tragedy' : 'Undying Hate'} #${seedNum} (${resolvedLeader})`);
+    store.pushToast('jade', 'PoB2 아이템 텍스트 복사 완료', `${family === 'heroic' ? 'Heroic Tragedy' : 'Undying Hate'} #${activeSeedNumber} (${leader})`);
   };
 
   const handleExportLedger = async () => {
@@ -734,11 +844,14 @@ export function TimelessJewelModal({
 
   if (!open) return null;
 
-  const isEquippedExact =
-    Boolean(equippedInSocket) &&
-    equippedInSocket?.family === family &&
-    activeSeedNumber !== null &&
-    equippedInSocket?.seed === activeSeedNumber;
+  const isEquippedExact = isExactTimelessOverrideMatch(equippedInSocket, {
+    family,
+    seed: activeSeedNumber,
+    leader,
+    desecratedIds,
+    manualTribute,
+    conqueredNotables: activeConqueredMap,
+  });
 
   const refUrls = buildTimelessReferenceUrls(family);
   const coverage = seedTable?.coverage;
@@ -841,14 +954,17 @@ export function TimelessJewelModal({
         {/* Subbar: PoB2 Probe status + Undying Hate Tribute & Desecrated controls */}
         <div className="tl-subbar">
           <div className="tl-probe-strip">
-            <span className={`tag ${probe ? 'tag-jade' : probing ? 'tag-gold' : 'tag-quiet'}`}>
+            <span
+              className={`tag ${probing ? 'tag-gold' : probeError ? 'tag-crimson' : activeProbe ? 'tag-jade' : 'tag-quiet'}`}
+              title={probeError ?? undefined}
+            >
               <Sparkles size={11} style={{ marginRight: 4 }} />
               {probing
                 ? 'PoB2 실측 프로빙 중…'
-                : probe
-                  ? `PoB2 실측 완료 (${probe.dpsMetric} · ${Math.round(probe.ms)}ms)`
-                  : probeError
-                    ? 'PoB2 엔진 미연결'
+                : probeError
+                  ? 'PoB2 실측 실패'
+                  : activeProbe
+                    ? `PoB2 실측 완료 (${activeProbe.dpsMetric} · ${Math.round(activeProbe.ms)}ms)`
                     : 'PoB2 실측 대기'}
             </span>
             <button
@@ -920,6 +1036,11 @@ export function TimelessJewelModal({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <strong style={{ fontSize: 12.5, color: '#e9d5ff' }}>
                       훼손(Desecrated) 주요 패시브 선택 (최대 2개 · 100/200 공물 조건)
+                      {effectiveTribute < 100 && (
+                        <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--gold)' }}>
+                          · 현재 공물 {effectiveTribute} (100 미만 시 보너스 비활성)
+                        </span>
+                      )}
                     </strong>
                     <div style={{ display: 'flex', gap: 6 }}>
                       {desecratedIds.length === 2 && (
@@ -1065,6 +1186,7 @@ export function TimelessJewelModal({
                         type="number"
                         className="tl-tribute-input num"
                         aria-label="시드 번호 입력"
+                        placeholder={family === 'heroic' ? '100~8000' : '79~30977'}
                         style={{ width: 92 }}
                         value={inspectSeedInput}
                         onChange={(e) => setInspectSeedInput(e.target.value)}
@@ -1492,10 +1614,34 @@ export function TimelessJewelModal({
                       {pickedSeeds.has(activeSeedNumber) ? '선택 해제' : '선택 (Pick)'}
                     </button>
                   )}
-                  <button type="button" className="btn btn-sm" onClick={() => void handleCopyItemText()}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={activeSeedNumber === null || !leader}
+                    title={
+                      activeSeedNumber === null
+                        ? '복사할 유효한 시드를 먼저 선택하세요'
+                        : !leader
+                          ? '정복자(키스톤)를 먼저 선택하세요'
+                          : undefined
+                    }
+                    onClick={() => void handleCopyItemText()}
+                  >
                     <ClipboardCopy size={12} /> 아이템 텍스트 복사
                   </button>
-                  <button type="button" className="btn btn-sm btn-primary" onClick={handleEquipActiveSeed}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={activeSeedNumber === null || !leader}
+                    title={
+                      activeSeedNumber === null
+                        ? '장착할 유효한 시드를 먼저 선택하세요'
+                        : !leader
+                          ? '정복자(키스톤)를 먼저 선택하세요'
+                          : undefined
+                    }
+                    onClick={handleEquipActiveSeed}
+                  >
                     + 빌드에 장착
                   </button>
                   {equippedInSocket && (

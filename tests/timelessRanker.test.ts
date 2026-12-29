@@ -372,16 +372,24 @@ describe('LocalLedgerProvider, OpenLutBinaryProvider & CompositeTimelessSeedProv
     corrupted[corrupted.length - 1] ^= 0xff;
     await expect(decodeOpenLutBinary(corrupted, catalog)).rejects.toThrow(/SHA-256/);
 
-    // Composite provider overlays LocalLedger on top of OpenLutBinaryProvider & keeps seeds strictly sorted
+    // Composite provider overlays LocalLedger on top of OpenLutBinaryProvider, replaces full row (clearing omitted notables), & keeps seeds sorted
+    const idx33922 = SOCKET_28544.notableIds.indexOf('33922');
+    expect(idx33922).toBeGreaterThanOrEqual(0);
+    const matrix2 = new Uint16Array(2 * colCount);
+    matrix2[idx13542] = 1; // seed 1000: 13542 -> kalguur_notable1
+    matrix2[colCount + idx13542] = 2; // seed 5112: 13542 -> kalguur_notable2
+    matrix2[colCount + idx33922] = 3; // seed 5112: 33922 -> kalguur_notable3 (must be cleared by local override!)
+    const bin2 = await encodeOpenLutBinary({ ...table, matrix: matrix2 }, 'Test Binary LUT');
+
     const lut = new OpenLutBinaryProvider();
-    await lut.loadBinary(bin, catalog);
+    await lut.loadBinary(bin2, catalog);
     const local = new LocalLedgerProvider(catalog, createMemoryVaultBackend());
     await local.saveSeed({
       treeVersion: '1_0',
       socketId: '28544',
       family: 'heroic',
       seed: 5112,
-      notables: { '13542': 'kalguur_notable30' }, // overrides LUT seed 5112
+      notables: { '13542': 'kalguur_notable30' }, // omits 33922 -> must clear LUT 33922 in merged table too!
     });
     await local.saveSeed({
       treeVersion: '1_0',
@@ -392,16 +400,113 @@ describe('LocalLedgerProvider, OpenLutBinaryProvider & CompositeTimelessSeedProv
     });
 
     const composite = new CompositeTimelessSeedProvider(local, lut);
-    expect((await composite.resolveSeed({ treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 5112 }))?.['13542']).toBe('kalguur_notable30');
+    expect(await composite.resolveSeed({ treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 5112 })).toEqual({
+      '13542': 'kalguur_notable30',
+    });
     expect((await composite.resolveSeed({ treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 1000 }))?.['13542']).toBe('kalguur_notable1');
 
     const merged = await composite.getSocketTable('1_0', '28544', 'heroic');
     expect(merged).not.toBeNull();
     expect(Array.from(merged!.seeds)).toEqual([500, 1000, 5112]);
-    // Binary search resolution works on every seed in the merged table (including off-page seeds)
-    expect(resolveSeedFromTable(merged!, 500)?.['13542']).toBe('kalguur_notable10');
-    expect(resolveSeedFromTable(merged!, 5112)?.['13542']).toBe('kalguur_notable30');
+    // Binary search resolution matches resolveSeed exactly (omitted notable 33922 is cleared, not stale from LUT)
+    expect(resolveSeedFromTable(merged!, 500)).toEqual({ '13542': 'kalguur_notable10' });
+    expect(resolveSeedFromTable(merged!, 5112)).toEqual({ '13542': 'kalguur_notable30' });
     expect(resolveSeedFromTable(merged!, 1234)).toBeNull();
+  });
+
+  it('skips removal loss on unmapped partial nodes, materializes Desecrated fallback consistently, gates <100 Tribute, and clamps out-of-range pages', () => {
+    const colCount = SOCKET_28544.notableIds.length;
+    const node0 = SOCKET_28544.notableIds[0];
+    const node1 = SOCKET_28544.notableIds[1];
+    const selected = [node0, node1];
+    const probe = makeProbe('hate');
+
+    // Partial local records: seed 200 maps only col 0 (pal 5 = +5000, lost0 = 800 -> net +4200);
+    // seed 201 maps only col 1 (pal 5 = +5000, lost1 = 600 -> net +4400).
+    // Unmapped columns must NOT incur original removal loss, and seeds 200/201 must stay separate groups.
+    const partialMatrix = new Uint16Array(2 * colCount);
+    partialMatrix[0] = 5;
+    partialMatrix[colCount + 1] = 5;
+    const partialTable: TimelessSeedTable = {
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'hate',
+      notableNodeIds: SOCKET_28544.notableIds,
+      notablePalette: HATE_PALETTE,
+      seeds: new Int32Array([200, 201]),
+      matrix: partialMatrix,
+      coverage: { knownSeeds: 2, totalSeeds: 30899, kind: 'crowd_local', labelKo: 'Partial' },
+    };
+
+    const partialRes = rankTimelessSeeds(partialTable, {
+      mode: 'best_dps',
+      family: 'hate',
+      socketId: '28544',
+      selectedNodeIds: selected,
+      probe,
+      page: 5, // out-of-range page must clamp to page 0 instead of returning empty groups
+      pageSize: 30,
+    });
+    expect(partialRes.page).toBe(0);
+    expect(partialRes.totalGroups).toBe(2);
+    expect(partialRes.groups[0].row.seed).toBe(201);
+    expect(partialRes.groups[0].row.dpsDelta).toBeCloseTo(44, 4); // 5000 - 600 (col 0 unmapped -> no -800 loss)
+    expect(partialRes.groups[1].row.seed).toBe(200);
+    expect(partialRes.groups[1].row.dpsDelta).toBeCloseTo(42, 4); // 5000 - 800 (col 1 unmapped -> no -600 loss)
+
+    // Without desecratedStrides, Desecrated fallback writes actual nodeId into conqueredNotables & desecratedApplied
+    const fullRowMatrix = new Uint16Array(colCount);
+    fullRowMatrix[0] = 5; // +5000 dps100
+    fullRowMatrix[1] = 1; // +1000 dps100 (lowest -> replaced by Kingslayer +25000)
+    const noStrideTable: TimelessSeedTable = {
+      ...partialTable,
+      seeds: new Int32Array([300]),
+      matrix: fullRowMatrix,
+      coverage: { knownSeeds: 1, totalSeeds: 30899, kind: 'crowd_local', labelKo: 'NoStrides' },
+    };
+
+    const withTribute = rankTimelessSeeds(noStrideTable, {
+      mode: 'best_dps',
+      family: 'hate',
+      socketId: '28544',
+      selectedNodeIds: selected,
+      probe,
+      desecratedIds: ['abyss_notable_override_24'],
+      tribute: 110,
+    });
+    const row110 = withTribute.groups[0].row;
+    // col 0: +5000 - 800 = 4200; col 1 (replaced by Kingslayer): +25000 - 600 = 24400 -> 286.0 DPS
+    expect(row110.conqueredNotables[node1]).toBe('abyss_notable_override_24');
+    expect(row110.desecratedApplied).toEqual([{ slot: 0, nodeId: node1, legionId: 'abyss_notable_override_24' }]);
+    expect(row110.dpsDelta).toBeCloseTo(286, 4);
+    const impact110 = computeTimelessNetImpact({
+      conqueredNotables: row110.conqueredNotables,
+      selectedNodeIds: selected,
+      probe,
+      tribute: 110,
+    });
+    expect(impact110.dpsDelta).toBeCloseTo(row110.dpsDelta, 4);
+
+    // Below 100 Tribute, Desecrated override bonus is inactive (0 gain, still replaces slot)
+    const lowTribute = rankTimelessSeeds(noStrideTable, {
+      mode: 'best_dps',
+      family: 'hate',
+      socketId: '28544',
+      selectedNodeIds: selected,
+      probe,
+      desecratedIds: ['abyss_notable_override_24'],
+      tribute: 60,
+    });
+    const row60 = lowTribute.groups[0].row;
+    // col 0: +5000 - 800 = 4200; col 1 (replaced by inactive Kingslayer): +0 - 600 = -600 -> 36.0 DPS
+    expect(row60.dpsDelta).toBeCloseTo(36, 4);
+    const impact60 = computeTimelessNetImpact({
+      conqueredNotables: row60.conqueredNotables,
+      selectedNodeIds: selected,
+      probe,
+      tribute: 60,
+    });
+    expect(impact60.dpsDelta).toBeCloseTo(36, 4);
   });
 
   it('enforces mandatory SHA-256 verification and strict header/payload validation in decodeOpenLutBinary', async () => {

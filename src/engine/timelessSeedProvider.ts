@@ -998,6 +998,9 @@ export class CompositeTimelessSeedProvider implements TimelessSeedProvider {
         desecratedStrides[dst * 2 + 1] = 255;
       }
       if (localRow >= 0) {
+        // Local record replaces the entire notable mapping for this seed (matching `resolveSeed`),
+        // while preserving any LUT `desecratedStrides` copied above.
+        matrix.fill(0, dst * colCount, (dst + 1) * colCount);
         writeLocalRow(dst, localRow);
       }
     }

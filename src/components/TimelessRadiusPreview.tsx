@@ -251,8 +251,11 @@ export function TimelessRadiusPreview({
                   onMouseEnter={() => setHoveredNodeId(id)}
                   onMouseLeave={() => setHoveredNodeId((cur) => (cur === id ? null : cur))}
                   onClick={() => {
-                    onToggleNotable(id);
-                    onFocusNotableEditor?.(id);
+                    if (onFocusNotableEditor) {
+                      onFocusNotableEditor(id);
+                    } else {
+                      onToggleNotable(id);
+                    }
                   }}
                 >
                   {conqueredId && (

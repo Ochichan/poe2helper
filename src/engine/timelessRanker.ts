@@ -107,6 +107,8 @@ export function computeTimelessNetImpact(input: {
   countedKeystoneNodeIds?: readonly string[];
   replacedSmallLossDps100?: number;
   replacedSmallLossEhp100?: number;
+  /** Effective Undying Hate Tribute; Desecrated override bonuses require >= 100 Tribute. */
+  tribute?: number;
 }): {
   dpsDelta: number;
   dpsPct: number | null;
@@ -118,6 +120,9 @@ export function computeTimelessNetImpact(input: {
   const entryById = new Map<string, TimelessProbeEntry>();
   for (const e of probe?.notables ?? []) entryById.set(e.id, e);
   for (const e of probe?.desecrated ?? []) entryById.set(e.id, e);
+
+  const effectiveTribute = input.tribute ?? probe?.probedTribute;
+  const desecratedBonusActive = effectiveTribute === undefined || effectiveTribute >= 100;
 
   const seenCount = new Map<string, number>();
   let totalDps100 = -(input.replacedSmallLossDps100 ?? 0);
@@ -149,18 +154,23 @@ export function computeTimelessNetImpact(input: {
   for (const nodeId of selectedNodeIds) {
     const legionId = conqueredNotables[nodeId];
     if (!legionId) continue;
+    const isDesecrated = legionId.startsWith('abyss_notable_override_');
     const prevSeen = seenCount.get(legionId) ?? 0;
     seenCount.set(legionId, prevSeen + 1);
 
     const entry = entryById.get(legionId);
     const gainDps100 =
-      prevSeen > 0 && entry?.repeatDpsDelta100 !== undefined && entry.repeatDpsDelta100 !== null
-        ? entry.repeatDpsDelta100
-        : (entry?.dpsDelta100 ?? 0);
+      isDesecrated && !desecratedBonusActive
+        ? 0
+        : prevSeen > 0 && entry?.repeatDpsDelta100 !== undefined && entry.repeatDpsDelta100 !== null
+          ? entry.repeatDpsDelta100
+          : (entry?.dpsDelta100 ?? 0);
     const gainEhp100 =
-      prevSeen > 0 && entry?.repeatEhpDelta100 !== undefined && entry.repeatEhpDelta100 !== null
-        ? entry.repeatEhpDelta100
-        : (entry?.ehpDelta100 ?? 0);
+      isDesecrated && !desecratedBonusActive
+        ? 0
+        : prevSeen > 0 && entry?.repeatEhpDelta100 !== undefined && entry.repeatEhpDelta100 !== null
+          ? entry.repeatEhpDelta100
+          : (entry?.ehpDelta100 ?? 0);
     const lostDps100 = probe?.lostDps100[nodeId] ?? 0;
     const lostEhp100 = probe?.lostEhp100[nodeId] ?? 0;
 
@@ -172,7 +182,7 @@ export function computeTimelessNetImpact(input: {
     nodeImpacts.push({
       nodeId,
       legionId,
-      isDesecrated: legionId.startsWith('abyss_notable_override_'),
+      isDesecrated,
       dpsDelta,
       dpsPct: pctOf(dpsDelta, probe?.baseDps ?? null),
       ehpDelta,
@@ -283,11 +293,13 @@ export function rankTimelessSeeds(
     }
   }
 
-  // Undying Hate Desecrated overrides (max 2)
+  // Undying Hate Desecrated overrides (max 2); stat bonuses require >= 100 Tribute.
   const desecratedIds = request.family === 'hate' ? (request.desecratedIds ?? []).slice(0, 2) : [];
+  const effectiveTribute = request.family === 'hate' ? (request.tribute ?? probe?.probedTribute) : undefined;
+  const desecratedBonusActive = effectiveTribute === undefined || effectiveTribute >= 100;
   const desecratedDps100 = [0, 0];
   const desecratedEhp100 = [0, 0];
-  if (probe && desecratedIds.length > 0) {
+  if (probe && desecratedIds.length > 0 && desecratedBonusActive) {
     for (let i = 0; i < desecratedIds.length; i += 1) {
       const found = probe.desecrated.find((d) => d.id === desecratedIds[i]);
       if (found) {
@@ -298,7 +310,18 @@ export function rankTimelessSeeds(
   }
   const hasStrides = Boolean(table.desecratedStrides && table.desecratedStrides.length === rowCount * 2);
 
-  // Constant loss for currently allocated selected notables + replaced Undying Hate small passives + keystone delta.
+  // Per-selected-column original notable losses (only subtracted when that column is actually mapped/replaced).
+  const selLostDps100 = new Int32Array(selLen);
+  const selLostEhp100 = new Int32Array(selLen);
+  if (probe) {
+    for (let i = 0; i < selLen; i += 1) {
+      const nid = table.notableNodeIds[selectedCols[i]];
+      selLostDps100[i] = probe.lostDps100[nid] ?? 0;
+      selLostEhp100[i] = probe.lostEhp100[nid] ?? 0;
+    }
+  }
+
+  // Constant loss for replaced Undying Hate small passives + conquered keystone loss/gain.
   let fixedDeltaDps100 = -(request.replacedSmallLossDps100 ?? 0);
   let fixedDeltaEhp100 = -(request.replacedSmallLossEhp100 ?? 0);
   const uniqueKeystoneIds = request.countedKeystoneNodeIds
@@ -309,11 +332,6 @@ export function rankTimelessSeeds(
     : (request.countedKeystoneCount ?? 0);
 
   if (probe) {
-    for (let i = 0; i < selLen; i += 1) {
-      const nid = table.notableNodeIds[selectedCols[i]];
-      fixedDeltaDps100 -= probe.lostDps100[nid] ?? 0;
-      fixedDeltaEhp100 -= probe.lostEhp100[nid] ?? 0;
-    }
     for (const kid of uniqueKeystoneIds) {
       fixedDeltaDps100 -= probe.lostDps100[kid] ?? 0;
       fixedDeltaEhp100 -= probe.lostEhp100[kid] ?? 0;
@@ -377,19 +395,21 @@ export function rankTimelessSeeds(
       const col = selectedCols[i];
       if (col === dCol0) {
         rowVals[i] = 0;
-        dps100 += desecratedDps100[0];
-        ehp100 += desecratedEhp100[0];
+        dps100 += desecratedDps100[0] - selLostDps100[i];
+        ehp100 += desecratedEhp100[0] - selLostEhp100[i];
         continue;
       }
       if (col === dCol1) {
         rowVals[i] = 0;
-        dps100 += desecratedDps100[1];
-        ehp100 += desecratedEhp100[1];
+        dps100 += desecratedDps100[1] - selLostDps100[i];
+        ehp100 += desecratedEhp100[1] - selLostEhp100[i];
         continue;
       }
       const pal = matrix[base + col];
       rowVals[i] = pal;
       if (pal === 0) continue;
+      dps100 -= selLostDps100[i];
+      ehp100 -= selLostEhp100[i];
       const prev = counts[pal];
       if (prev === 0) {
         touched[touchedLen] = pal;
@@ -407,7 +427,8 @@ export function rankTimelessSeeds(
     }
 
     // Fallback when Desecrated overrides are selected but stride table is absent:
-    // replace the lowest-value counted notable(s) by primary metric as an upper-bound estimate.
+    // replace the lowest-value counted notable(s) by primary metric and record their actual columns
+    // into dCol0/dCol1 so `materialize`, preview, nodeImpacts, and equip agree identically with the score.
     if (desecratedIds.length > 0 && !hasStrides && selLen > 0) {
       const replaceCount = Math.min(desecratedIds.length, selLen);
       let firstMinIdx = -1;
@@ -437,7 +458,14 @@ export function rankTimelessSeeds(
           dps100 -= curCount > 1 && hasRepeat[oldPal] === 1 ? repeatDps100[oldPal] : firstDps100[oldPal];
           ehp100 -= curCount > 1 && hasRepeat[oldPal] === 1 ? repeatEhp100[oldPal] : firstEhp100[oldPal];
           counts[oldPal] = curCount - 1;
+        } else {
+          // Previously unmapped node is now conquered by the Desecrated override, so subtract its original loss.
+          dps100 -= selLostDps100[idx];
+          ehp100 -= selLostEhp100[idx];
         }
+        rowVals[idx] = 0;
+        if (di === 0) dCol0 = selectedCols[idx];
+        else dCol1 = selectedCols[idx];
         dps100 += desecratedDps100[di];
         ehp100 += desecratedEhp100[di];
       }
@@ -470,7 +498,7 @@ export function rankTimelessSeeds(
 
     if (passes) {
       totalMatchedSeeds += 1;
-      // Build canonical equivalence signature (sorted multiset + optional pinned targets + stride slots).
+      // Build canonical equivalence signature (sorted multiset + optional pinned targets + unmapped mask + stride slots).
       let sig = '';
       if (hasPinnedTarget) {
         for (let i = 0; i < selLen; i += 1) {
@@ -491,6 +519,17 @@ export function rankTimelessSeeds(
           const pal = touched[i];
           const c = counts[pal];
           if (c > 0) sig += `${sig ? ',' : ''}${pal}x${c}`;
+        }
+        // On partial local records, include unmapped selected columns so rows with different removal losses do not merge.
+        let unmappedMask = '';
+        for (let i = 0; i < selLen; i += 1) {
+          const col = selectedCols[i];
+          if (rowVals[i] === 0 && col !== dCol0 && col !== dCol1) {
+            unmappedMask += `${unmappedMask ? ',' : ''}${col}`;
+          }
+        }
+        if (unmappedMask) {
+          sig += `|u:${unmappedMask}`;
         }
       }
       if (desecratedIds.length > 0) {
@@ -575,12 +614,6 @@ export function rankTimelessSeeds(
       }
     }
 
-    if (desecratedIds.length > 0 && !hasStrides) {
-      for (let i = 0; i < desecratedIds.length; i += 1) {
-        desecratedApplied.push({ slot: i as 0 | 1, nodeId: null, legionId: desecratedIds[i] });
-      }
-    }
-
     const impact = computeTimelessNetImpact({
       conqueredNotables,
       selectedNodeIds: request.selectedNodeIds,
@@ -590,6 +623,7 @@ export function rankTimelessSeeds(
       countedKeystoneNodeIds: request.countedKeystoneNodeIds,
       replacedSmallLossDps100: request.replacedSmallLossDps100,
       replacedSmallLossEhp100: request.replacedSmallLossEhp100,
+      tribute: effectiveTribute,
     });
 
     const dpsDelta = best.dps100 / 100;
@@ -615,7 +649,9 @@ export function rankTimelessSeeds(
     };
   };
 
-  const pageStart = page * pageSize;
+  const maxPage = allGroups.length > 0 ? Math.floor((allGroups.length - 1) / pageSize) : 0;
+  const effectivePage = Math.min(page, maxPage);
+  const pageStart = effectivePage * pageSize;
   const pageGroups = allGroups.slice(pageStart, pageStart + pageSize).map(materialize);
 
   const scatterLimit = Math.min(allGroups.length, MAX_SCATTER_POINTS);
@@ -647,7 +683,7 @@ export function rankTimelessSeeds(
   return {
     totalMatchedSeeds,
     totalGroups: allGroups.length,
-    page,
+    page: effectivePage,
     pageSize,
     groups: pageGroups,
     scatterPoints,
