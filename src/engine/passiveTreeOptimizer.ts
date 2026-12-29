@@ -771,18 +771,17 @@ export function runDeepPassiveTreeOptimization(
     allowed[u] = 1;
   }
 
-  // Lock jewel sockets & weapon-set branch attachment points & user locks
+  // Lock occupied jewel sockets always (fast model keeps socketed jewel & radius stats in baseline)
+  // and lock empty jewel sockets when protectJewelSockets is enabled, plus weapon-set branch attachment points & user locks.
   for (let i = 0; i < baseEditableCount; i++) {
     const u = model.baseEditableMainIndices[i];
     const id = model.i2id[u];
-    if (explicitLockSet.has(id)) locked[u] = 1;
-    if (
-      protectJewelSockets &&
-      (model.kind[u] === 4 ||
-        Boolean(baseState.socketedJewels[id]) ||
-        Boolean(baseState.jewelItems?.[id]) ||
-        Boolean(baseState.timelessOverrides?.[id]))
-    ) {
+    const hasEquippedJewel = Boolean(
+      baseState.socketedJewels[id] ||
+      baseState.jewelItems?.[id] ||
+      baseState.timelessOverrides?.[id],
+    );
+    if (explicitLockSet.has(id) || hasEquippedJewel || (protectJewelSockets && model.kind[u] === 4)) {
       locked[u] = 1;
     }
     // Keep any shared node that touches an allocated weapon-set node locked so weapon-set trees stay connected
@@ -1681,14 +1680,11 @@ export function runDeepPassiveTreeOptimization(
     const finalInc = createIncStateFromNodes(model, polished.nodes, chMap, isBaseEditable, baseEditableCount, defaultAttr);
     model.evaluateLogBuf(finalInc.logBuf, scratchMetrics);
 
-    // Merge exact full-report defense/attribute numbers with calibrated offenseScore
+    // Merge exact full-report defense/attribute numbers with consistent DPS & gain%
+    const useExactReportDps = !model.calibratedToPob2 && model.baseReport.effectiveDps > 0 && afterReport.effectiveDps > 0;
     const mergedMetrics: PassiveOptMetricsSnapshot = {
       ...snapshotMetrics(scratchMetrics),
-      effectiveDps: model.calibratedToPob2
-        ? scratchMetrics.effectiveDps
-        : afterReport.effectiveDps > 0
-          ? afterReport.effectiveDps
-          : scratchMetrics.effectiveDps,
+      effectiveDps: useExactReportDps ? afterReport.effectiveDps : scratchMetrics.effectiveDps,
       overallEhp: afterReport.overallEhp,
       totalLife: afterReport.totalLife,
       totalEs: afterReport.totalEs,
@@ -1724,7 +1720,9 @@ export function runDeepPassiveTreeOptimization(
       .filter((nd): nd is Pob2TreeNode => Boolean(nd && (nd.kind === 'notable' || nd.kind === 'keystone' || nd.kind === 'jewel')))
       .map(describeNotable);
 
-    const dpsGainPct = pctGain(mergedMetrics.offenseScore, baseSnapMetrics.offenseScore);
+    const dpsGainPct = useExactReportDps
+      ? pctGain(afterReport.effectiveDps, model.baseReport.effectiveDps)
+      : pctGain(mergedMetrics.offenseScore, baseSnapMetrics.offenseScore);
     const ehpGainPct = pctGain(mergedMetrics.overallEhp, baseSnapMetrics.overallEhp);
     const minMaxHitGainPct = pctGain(mergedMetrics.minMaxHit, baseSnapMetrics.minMaxHit);
     const lifeDelta = mergedMetrics.totalLife - baseSnapMetrics.totalLife;
@@ -1834,9 +1832,14 @@ export function runDeepPassiveTreeOptimization(
   const elapsedMs = Math.round(performance.now() - startedAt);
   emitProgress('verifying', `최적화 완료 (${evaluatedCount.toLocaleString()}개 트리 · ${(elapsedMs / 1000).toFixed(2)}초)`);
 
+  const resolvedBaseMetrics: PassiveOptMetricsSnapshot =
+    !model.calibratedToPob2 && model.baseReport.effectiveDps > 0
+      ? { ...baseSnapMetrics, effectiveDps: model.baseReport.effectiveDps }
+      : baseSnapMetrics;
+
   return {
     request,
-    baseMetrics: baseSnapMetrics,
+    baseMetrics: resolvedBaseMetrics,
     baseReport: model.baseReport,
     candidates,
     recommendedId: candidates[0].id,

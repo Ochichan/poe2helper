@@ -382,6 +382,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         : null,
     [store.aiProposals, store.previewAiProposalId],
   );
+  useEffect(() => {
+    setSimTreePreview((prev) => (prev && prev.sourceBase === pob ? prev : null));
+  }, [pob]);
+
   const proposalTreePreview = useMemo(() => {
     if (!bundle || !activePreviewProposal) return null;
     return previewProposalOnState(bundle, pob, activePreviewProposal);
@@ -421,7 +425,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const proposalAddedNodeSet = proposalOwnershipDiff.added;
   const proposalRemovedNodeSet = proposalOwnershipDiff.removed;
   const proposalMovedNodeSet = proposalOwnershipDiff.moved;
-  const treeReport = proposalTreePreview?.afterReport ?? report;
+  const treeReport = proposalTreePreview?.afterReport ?? simTreePreview?.afterReport ?? report;
   const treeAnoint = previewTree.anointedNodeId ? bundle?.tree.nodes[previewTree.anointedNodeId] : null;
   const hasPassivePathOp = activePreviewProposal?.operations.some(
     (op) => op.kind === 'allocate_node_path' || op.kind === 'unallocate_node' || op.kind === 'respec_tree',
@@ -2165,7 +2169,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   <h2 className="panel-title">전체 패시브 트리</h2>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <span className="panel-hint num">
-                      {Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · {proposalTreePreview && '제안 기준 · '}일반 {treeReport.allocatedPassiveCount}P · 전직 {treeReport.allocatedAscendancyCount}P · 주얼 {treeReport.socketedJewelCount}장
+                      {Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · {proposalTreePreview ? '제안 기준 · ' : simTreePreview ? '시뮬레이터 기준 · ' : ''}일반 {treeReport.allocatedPassiveCount}P · 전직 {treeReport.allocatedAscendancyCount}P · 주얼 {treeReport.socketedJewelCount}장
                       {treeAnoint && ` · 성유: ${localizePoe2NodeNameKo(treeAnoint)}`}
                     </span>
                     <button
@@ -2194,8 +2198,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   ascendancyId={pob.ascendancyId}
                   allocatedNodeIds={pob.allocatedNodeIds}
                   socketedJewels={previewTree.socketedJewels}
-                  jewelItems={pob.jewelItems}
-                  timelessOverrides={pob.timelessOverrides}
+                  jewelItems={previewTree.jewelItems}
+                  timelessOverrides={previewTree.timelessOverrides}
                   timelessCatalog={timelessCatalog}
                   searchQuery={treeSearch}
                   focusMode={treeFocus}

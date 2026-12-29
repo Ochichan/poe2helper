@@ -244,14 +244,15 @@ export function rankAllAnoints(
   const limit = Math.max(10, Math.min(80, options.limit ?? 30));
   const tree = resolveClassTree(bundle.tree, baseState.classId, baseState.ascendancyId);
 
-  // Measure against a clean no-anoint baseline inside ONE model so the current anoint and all
-  // ~400 alternatives share the exact same offense scale with zero calibration drift.
+  // Measure against a clean no-anoint baseline inside ONE model WITHOUT radius-jewel bonuses
+  // (anointing an unallocated notable never grants in-radius jewel effects!).
   const unanointedState: Pob2BuildState = baseState.anointedNodeId
     ? { ...baseState, anointedNodeId: null }
     : baseState;
 
   const model = createFastTreeMathModel(tree, bundle.gems, bundle.socketables, unanointedState, {
     skillTagFilter: true,
+    includeJewelRadiusBonuses: false,
     calibratedCritChancePct: options.calibration?.calibratedCritChancePct,
     calibratedCritMultiPct: options.calibration?.calibratedCritMultiPct,
   });
@@ -323,7 +324,13 @@ export function rankAllAnoints(
   raw.sort((a, b) => b.score - a.score || b.dpsGainPct - a.dpsGainPct || b.ehpGainPct - a.ehpGainPct);
   const top = raw.slice(0, limit);
 
-  // Full calculatePob2Build verification on top entries so complex derived mods (dTier=3) are exact too!
+  // Full calculatePob2Build + exact model verification on top entries so complex derived mods (dTier=3) are exact too!
+  const refFullModel = createFastTreeMathModel(tree, bundle.gems, bundle.socketables, baseState, {
+    skillTagFilter: true,
+    includeJewelRadiusBonuses: false,
+    overrideCritBasePct: model.intrinsicCritBasePct,
+    overrideCritMultiBasePct: model.intrinsicCritMultiBasePct,
+  });
   const rankings: AnointSimEntry[] = top.map((item) => {
     const nd = tree.nodes[item.nodeId];
     const nextState: Pob2BuildState = { ...baseState, anointedNodeId: item.nodeId };
@@ -332,7 +339,18 @@ export function rankAllAnoints(
     const baseMinHit = Math.min(currentBaseReport.physMaxHit, currentBaseReport.eleMaxHit, currentBaseReport.chaosMaxHit);
     const afterMinHit = Math.min(afterRep.physMaxHit, afterRep.eleMaxHit, afterRep.chaosMaxHit);
     const hitPct = pctGain(afterMinHit, baseMinHit);
-    const dpsPct = item.dpsGainPct;
+    let dpsPct = item.dpsGainPct;
+    if (currentBaseReport.effectiveDps > 0 && afterRep.effectiveDps > 0) {
+      dpsPct = pctGain(afterRep.effectiveDps, currentBaseReport.effectiveDps);
+    } else if (model.isComplex[item.u] === 1) {
+      const afterFullModel = createFastTreeMathModel(tree, bundle.gems, bundle.socketables, nextState, {
+        skillTagFilter: true,
+        includeJewelRadiusBonuses: false,
+        overrideCritBasePct: model.intrinsicCritBasePct,
+        overrideCritMultiBasePct: model.intrinsicCritMultiBasePct,
+      });
+      dpsPct = pctGain(afterFullModel.baseMetrics.offenseScore, refFullModel.baseMetrics.offenseScore);
+    }
     const sc = round1(objectiveScore(dpsPct, ehpPct, hitPct, objective) * 10) / 10;
 
     return {
@@ -521,6 +539,25 @@ export function simulateSupportGemPlan(
 }
 
 /**
+ * Resolves the exact support slot target used identically by both PoB2 `gemSwapPower` probing
+ * and 1-click support gem application: appends when open slots remain, replaces the last support
+ * slot when sockets are full, and blocks 0/1-link skills that have zero support sockets.
+ */
+export function resolveSupportApplyTarget(
+  linkSockets: number,
+  currentSupportCount: number,
+): { maxSlots: number; canApply: boolean; replaceZeroIdx: number; isReplacing: boolean } {
+  const maxSlots = Math.max(0, Math.floor(linkSockets) - 1);
+  if (maxSlots === 0) {
+    return { maxSlots: 0, canApply: false, replaceZeroIdx: -1, isReplacing: false };
+  }
+  if (currentSupportCount < maxSlots) {
+    return { maxSlots, canApply: true, replaceZeroIdx: currentSupportCount, isReplacing: false };
+  }
+  return { maxSlots, canApply: true, replaceZeroIdx: maxSlots - 1, isReplacing: true };
+}
+
+/**
  * Uses the embedded PoB2 LuaJIT/WASM `gemSwapPower` RPC to measure exact 1.0 DPS & mana impact
  * for top compatible support gems on the active skill!
  */
@@ -534,6 +571,10 @@ export async function probeSupportGemsWithPob2(
   const toProbe = candidates.filter((c) => !c.isEquipped).slice(0, maxProbes);
   if (toProbe.length === 0) return [...candidates];
 
+  const setup = baseState.skills.find((s) => s.id === baseState.activeSkillSetupId) ?? baseState.skills[0];
+  const slotPlan = setup ? resolveSupportApplyTarget(setup.linkSockets, setup.supportIds.length) : null;
+  if (slotPlan && !slotPlan.canApply) return [...candidates];
+
   const accept = (warning: string) => !isFatalPobLoadWarning(warning);
 
   return withPobBuildState(
@@ -546,9 +587,16 @@ export async function probeSupportGemsWithPob2(
       const group = outputs.socketGroups.find((g) => g.index === socketGroup);
       if (!group) return [...candidates];
 
+      // Match the exact gem slot that applySupportGem will write into:
+      // PoB2 gemIndex 1 is the active skill; support slot k (0-based) is gemIndex 2 + k.
+      const defaultGemIndex = slotPlan
+        ? slotPlan.isReplacing
+          ? Math.min(group.gems.length, Math.max(2, 2 + slotPlan.replaceZeroIdx))
+          : group.gems.length + 1
+        : group.gems.length + 1;
       const gemIndex = options.replaceIndex !== undefined
         ? Math.max(2, Math.min(group.gems.length + 1, options.replaceIndex))
-        : group.gems.length + 1;
+        : defaultGemIndex;
 
       const measured = new Map<string, { dpsPct: number | null; mana: number | null }>();
       for (const cand of toProbe) {
@@ -639,7 +687,8 @@ export function simulateUniqueParetoUpgrades(
   const divineRateEx = Math.max(1, Math.round(options.divineRateEx ?? 150));
   const tree = resolveClassTree(bundle.tree, baseState.classId, baseState.ascendancyId);
 
-  // Use uncalibrated raw offense index across base & every unique swap so DPS ratios are exact!
+  // Derive intrinsic crit constants ONCE from baseModel and pass them to every candidate swap
+  // so crit upgrades on uniques are NEVER cancelled out by re-anchoring!
   const baseModel = createFastTreeMathModel(tree, bundle.gems, bundle.socketables, baseState, {
     skillTagFilter: true,
     calibratedCritChancePct: options.calibration?.calibratedCritChancePct,
@@ -662,8 +711,8 @@ export function simulateUniqueParetoUpgrades(
 
       const nextModel = createFastTreeMathModel(tree, bundle.gems, bundle.socketables, nextState, {
         skillTagFilter: true,
-        calibratedCritChancePct: options.calibration?.calibratedCritChancePct,
-        calibratedCritMultiPct: options.calibration?.calibratedCritMultiPct,
+        overrideCritBasePct: baseModel.intrinsicCritBasePct,
+        overrideCritMultiBasePct: baseModel.intrinsicCritMultiBasePct,
       });
       // Keep scale relative to base raw offense so DPS% reflects true gear upgrade ratio!
       const dpsGainPct = pctGain(nextModel.baseMetrics.offenseScore, baseM.offenseScore);
@@ -688,9 +737,33 @@ export function simulateUniqueParetoUpgrades(
     }
   }
 
+  // Strictly honor zero budget: 0 Exalt means no paid uniques can be purchased.
+  if (budgetEx <= 0) {
+    return {
+      evaluatedCount,
+      budgetEx: 0,
+      divineRateEx,
+      shortlist: [],
+      bundle: {
+        items: [],
+        totalCostEx: 0,
+        remainingBudgetEx: 0,
+        combinedDpsGainPct: 0,
+        combinedEhpGainPct: 0,
+        combinedMaxHitGainPct: 0,
+      },
+      bundleItems: [],
+      bundleNextState: null,
+      bundleActualDpsGainPct: 0,
+      bundleActualEhpGainPct: 0,
+      bundleActualMaxHitGainPct: 0,
+      elapsedMs: Math.round(performance.now() - startedAt),
+    };
+  }
+
   const pareto = extractParetoShortlist(rawCandidates, {
     maxShortlist: 30,
-    maxBudgetEx: budgetEx > 0 ? budgetEx : null,
+    maxBudgetEx: budgetEx,
   });
 
   const shortlist: UniqueUpgradeEntry[] = pareto.map((p) => {
@@ -706,12 +779,12 @@ export function simulateUniqueParetoUpgrades(
     };
   });
 
-  const multiBundle = buildOptimalMultiSlotBundle(pareto, budgetEx > 0 ? budgetEx : 100_000);
+  const multiBundle = buildOptimalMultiSlotBundle(pareto, budgetEx);
   const bundleItems = multiBundle.items
     .map((item) => shortlist.find((s) => s.id === item.id))
     .filter((x): x is UniqueUpgradeEntry => Boolean(x));
 
-  // Re-evaluate combined multi-slot bundle with exact nonlinear interaction (not just sum!)
+  // Re-evaluate combined multi-slot bundle with exact nonlinear interaction (reusing baseline crit constants!)
   let bundleNextState: Pob2BuildState | null = null;
   let bundleActualDpsGainPct = 0;
   let bundleActualEhpGainPct = 0;
@@ -724,8 +797,8 @@ export function simulateUniqueParetoUpgrades(
     }
     const bundleModel = createFastTreeMathModel(tree, bundle.gems, bundle.socketables, combinedState, {
       skillTagFilter: true,
-      calibratedCritChancePct: options.calibration?.calibratedCritChancePct,
-      calibratedCritMultiPct: options.calibration?.calibratedCritMultiPct,
+      overrideCritBasePct: baseModel.intrinsicCritBasePct,
+      overrideCritMultiBasePct: baseModel.intrinsicCritMultiBasePct,
     });
     bundleNextState = combinedState;
     bundleActualDpsGainPct = pctGain(bundleModel.baseMetrics.offenseScore, baseM.offenseScore);
@@ -861,10 +934,11 @@ export function simulateCustomItemOrStats(
     };
   }
 
+  // Reuse baseline intrinsic crit constants on rawAfterModel so crit upgrades on pasted items/sandbox are preserved!
   const rawAfterModel = createFastTreeMathModel(tree, bundle.gems, bundle.socketables, nextState, {
     skillTagFilter: true,
-    calibratedCritChancePct: options.calibration?.calibratedCritChancePct,
-    calibratedCritMultiPct: options.calibration?.calibratedCritMultiPct,
+    overrideCritBasePct: rawBaseModel.intrinsicCritBasePct,
+    overrideCritMultiBasePct: rawBaseModel.intrinsicCritMultiBasePct,
   });
 
   const dpsRatio = rawBaseModel.baseMetrics.offenseScore > 0

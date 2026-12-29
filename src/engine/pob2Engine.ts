@@ -2253,12 +2253,18 @@ export interface BuildStatSensitivity {
 export interface FastTreeMathModelOptions {
   /** Filter passive offensive mods against active skill/weapon tags so optimizers do not pick off-archetype damage. Default: true. */
   skillTagFilter?: boolean;
+  /** Include radius-jewel per-allocated-node bonuses inside nodeVec. Set false for unallocated amulet anoints. Default: true. */
+  includeJewelRadiusBonuses?: boolean;
   /** Optional PoB2 LuaJIT/WASM live CombinedDPS anchor for exact absolute DPS calibration on 1.0 builds. */
   calibratedBaseDps?: number | null;
   /** Optional PoB2 live effective CritChance % for more faithful crit scaling on 1.0 builds. */
   calibratedCritChancePct?: number | null;
   /** Optional PoB2 live CritMultiplier % (e.g. 240) for faithful crit scaling on 1.0 builds. */
   calibratedCritMultiPct?: number | null;
+  /** Reuse pre-derived intrinsic base crit chance % from a baseline model across equipment comparisons. */
+  overrideCritBasePct?: number | null;
+  /** Reuse pre-derived intrinsic base crit multiplier % from a baseline model across equipment comparisons. */
+  overrideCritMultiBasePct?: number | null;
 }
 
 export interface FastTreeMathModel {
@@ -2290,6 +2296,8 @@ export interface FastTreeMathModel {
   readonly baseReport: Pob2CalcReport;
   readonly baseMetrics: FastTreeEvalMetrics;
   readonly calibratedToPob2: boolean;
+  readonly intrinsicCritBasePct: number;
+  readonly intrinsicCritMultiBasePct: number;
   readonly hasActiveSkill: boolean;
   readonly skillNameKo: string;
   readonly isAttackSkill: boolean;
@@ -2431,8 +2439,22 @@ const WEAPON_TAG_CHECKS: ReadonlyArray<[RegExp, string]> = [
   [/\b(?:with\s+)?staves\b|\bstaff\s+(?:damage|skills?)/i, 'staff'],
 ];
 
-function isOffenseLineCompatible(rawLine: string, p: SkillDamageProfile): boolean {
-  const lower = rawLine.toLowerCase();
+function isOffenseLineCompatible(rawLine: string, p: SkillDamageProfile, nodeHeaderContext = ''): boolean {
+  const lower = nodeHeaderContext ? `${nodeHeaderContext} ${rawLine}`.toLowerCase() : rawLine.toLowerCase();
+
+  // Exclude narrow situational / conditional / monster-type-specific lines that PoB2 defaults leave OFF
+  if (
+    /\b(?:if\s+you(?:'ve|\s+have)\s+|if\s+on\s+low\s+|while\s+on\s+low\s+|against\s+(?:heavy\s+stunned|demons|undead|beasts|constructs|immobilised|pinned|blighted|burning|chilled|frozen|shocked|ignited|poisoned|bleeding)|recently\b)/i.test(
+      lower,
+    )
+  ) {
+    return false;
+  }
+
+  // Exclude niche skill-family headers (e.g. "Storm and Plant Spells:") unless matching tags
+  if (/\b(?:storm\s+and\s+plant|plant\s+skills?|hazard|banner|offering|companion|shapeshift|bear|wolf|wyvern)\b/i.test(lower)) {
+    return false;
+  }
 
   // Weapon-specific lines: allow if ANY mentioned weapon matches equipped/skill weapons.
   let mentionedWeapon = false;
@@ -2523,9 +2545,11 @@ export function createFastTreeMathModel(
   const isTot = resolvedCAct?.tot ?? false;
   // In PoE 2 1.0 (where gemsData.calculation is present), real PoB2 counts passive tree crit chance.
   const skipC = Boolean(baseState.rule10ZeroTreeCrit && !gemsData.calculation);
-  const cMask = c.cMask;
+  const cMask = encodeConditionsMask(c.cfg.conditions, true);
+  const execCMask = c.cMask;
   const smMult = c.smMult;
   const useSkillFilter = options.skillTagFilter !== false;
+  const includeRadius = options.includeJewelRadiusBonuses !== false;
   const profile = buildSkillDamageProfile(resolvedSk, resolvedCAct, c.gear, c.shield, c.unarmed);
 
   const walkableMain = new Uint8Array(N);
@@ -2557,21 +2581,40 @@ export function createFastTreeMathModel(
     if (u !== c.anointIdx) {
       const lines = nodeLines(ti, u);
       const scale = kc === 1 && isA === 0 && smMult !== 1 ? smMult : 1;
+      const headerCtx = nd.stats.filter((s) => s.trim().endsWith(':')).join(' ');
       MULT_PAIR[0] = MULT_PAIR[1] = 1;
       for (let j = 0; j < lines.length; j++) {
         const cl = lines[j];
         if (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1])) continue;
-        if (useSkillFilter && cl.pEnd < cl.ops.length && !isOffenseLineCompatible(cl.raw, profile)) {
-          // Still apply defensive ops (0..pEnd) even if offense ops on the same line are off-archetype.
-          if (cl.pEnd > 0) {
-            const ops = cl.ops;
-            for (let k = 0; k < cl.pEnd; k += 2) {
-              const op = ops[k], v = ops[k + 1];
-              if (op === 50) MULT_PAIR[0] = clampMult(MULT_PAIR[0] * v);
-              else tmpBuf[op] += v * scale;
+        if (useSkillFilter && cl.pEnd < cl.ops.length) {
+          // Route "X% increased Critical Spell/Attack/... Damage Bonus" to critMulti (slot 31) rather than generic incDmg (slot 24)
+          // without altering the frozen legacy compileStatLine parser.
+          const critBonusMatch = cl.raw.match(/\+?(-?\d+)%\s+(?:to|increased)\s+critical\s+(spell|attack|melee|projectile|bow|quarterstaff)\s+damage\s+bonus/i);
+          if (critBonusMatch) {
+            if (isOffenseLineCompatible(cl.raw, profile, headerCtx)) {
+              const kindTag = critBonusMatch[2].toLowerCase();
+              const okKind =
+                (kindTag === 'spell' && !isAtk) ||
+                (kindTag === 'attack' && isAtk) ||
+                (kindTag === 'melee' && profile.isMelee) ||
+                (kindTag === 'projectile' && profile.isProjectile) ||
+                profile.weapons.has(kindTag);
+              if (okKind) tmpBuf[31] += safeModNum(critBonusMatch[1], 10_000) * scale;
             }
+            continue;
           }
-          continue;
+          if (!isOffenseLineCompatible(cl.raw, profile, headerCtx)) {
+            // Still apply defensive ops (0..pEnd) even if offense ops on the same line are off-archetype.
+            if (cl.pEnd > 0) {
+              const ops = cl.ops;
+              for (let k = 0; k < cl.pEnd; k += 2) {
+                const op = ops[k], v = ops[k + 1];
+                if (op === 50) MULT_PAIR[0] = clampMult(MULT_PAIR[0] * v);
+                else tmpBuf[op] += v * scale;
+              }
+            }
+            continue;
+          }
         }
         applyLineToBuf(cl, tmpBuf, 0, scale, skipC, isAtk, isMin, isTot, MULT_PAIR);
       }
@@ -2597,7 +2640,7 @@ export function createFastTreeMathModel(
       }
     }
 
-    if ((kc === 1 || kc === 2) && c.radJewels) {
+    if (includeRadius && (kc === 1 || kc === 2) && c.radJewels) {
       const ux = ti.x[u], uy = ti.y[u];
       for (let j = 0; j < c.radJewels.length; j++) {
         const rj = c.radJewels[j];
@@ -2655,28 +2698,99 @@ export function createFastTreeMathModel(
     }
   };
 
-  // Build exact baseFullLogBuf (from c.buf) and baseEmptyMainLogBuf (subtracting editable main nodes).
-  // When skillTagFilter is ON, we compute unfiltered node delta for subtraction only if needed so base matches c.buf;
-  // simpler and strictly consistent: subtract each editable node's `nodeVec` from baseFullLogBuf so adding them back ALWAYS reproduces c.buf identically!
-  const baseFullLogBuf = new Float64Array(STRIDE);
+  // Subtract each initially allocated main node's EXACT unfiltered executePob2Build contribution from c.buf
+  // so baseEmptyMainLogBuf never retains phantom off-archetype stats from removed nodes.
+  const execIsAtk = c.cAct?.sk.isAttack ?? false;
+  const execIsMin = c.cAct?.min ?? false;
+  const execIsTot = c.cAct?.tot ?? false;
+  const execSkipC = baseState.rule10ZeroTreeCrit;
+  const baseEmptyMainLogBuf = new Float64Array(STRIDE);
   for (let s = 0; s < STRIDE; s++) {
     if (s === 8 || s === 25 || s === 27 || s === 29) {
-      baseFullLogBuf[s] = Math.log(clampMult(c.buf[s]));
+      baseEmptyMainLogBuf[s] = Math.log(clampMult(c.buf[s]));
     } else {
-      baseFullLogBuf[s] = c.buf[s];
+      baseEmptyMainLogBuf[s] = c.buf[s];
     }
   }
-  const baseEmptyMainLogBuf = baseFullLogBuf.slice();
+  const attrStatLines = [
+    compileStatLine('+5 to Strength'),
+    compileStatLine('+5 to Dexterity'),
+    compileStatLine('+5 to Intelligence'),
+  ] as const;
   for (let i = 0; i < baseEditableMainIndices.length; i++) {
     const u = baseEditableMainIndices[i];
-    addNodeToLogBuf(baseEmptyMainLogBuf, u, baseAttrChoices[u], -1);
+    const kc = ti.kind[u];
+    initBuf(tmpBuf, 0);
+    if (u !== c.anointIdx) {
+      const ch = isTravelAttr[u] === 1 ? baseAttrChoices[u] : -1;
+      const lines = ch >= 0 && ch <= 2 ? [attrStatLines[ch]] : nodeLines(ti, u);
+      const scale = kc === 1 && smMult !== 1 ? smMult : 1;
+      if (scale !== 1) {
+        applyScaledNodeLines(lines, tmpBuf, 0, scale, execSkipC, execIsAtk, execIsMin, execIsTot, execCMask);
+      } else {
+        for (let j = 0; j < lines.length; j++) {
+          if (execCMask === null || isConditionMaskActive(lines[j].cond, execCMask[0], execCMask[1])) {
+            applyLineToBuf(lines[j], tmpBuf, 0, 1, execSkipC, execIsAtk, execIsMin, execIsTot);
+          }
+        }
+      }
+      if (ti.dTier[u] === 1 || ti.dTier[u] === 2) {
+        for (let j = 0; j < lines.length; j++) {
+          const dOps = lines[j].dOps;
+          if (!dOps || (execCMask !== null && !isConditionMaskActive(lines[j].cond, execCMask[0], execCMask[1]))) continue;
+          for (let k = 0; k < dOps.length; ) {
+            switch (dOps[k++]) {
+              case 25: { const v = dOps[k++], skN = dOps[k++]; if (!(execCMask === null && skN)) tmpBuf[37] += v; break; }
+              case 26: tmpBuf[38] += dOps[k++]; break;
+              case 23: { const v = dOps[k++], skN = dOps[k++]; if (!(execCMask === null && skN)) tmpBuf[39] += v; break; }
+              case 24: k += 3; break;
+              case 9: break;
+              case 28: applySlotRule(true, dOps[k++], dOps[k++], dOps[k++], 0, 0, c.gear, tmpBuf, 0); break;
+              case 29: applySlotRule(false, dOps[k++], dOps[k++], dOps[k++], dOps[k++], dOps[k++], c.gear, tmpBuf, 0); break;
+            }
+          }
+        }
+      }
+    }
+    if ((kc === 1 || kc === 2) && c.radJewels) {
+      const ux = ti.x[u], uy = ti.y[u];
+      for (let j = 0; j < c.radJewels.length; j++) {
+        const rj = c.radJewels[j];
+        if (u === rj.si) continue;
+        const dx = ux - rj.sx, dy = uy - rj.sy;
+        if (dx * dx + dy * dy <= rj.r2) {
+          const bl = kc === 1 ? rj.pS : rj.pN;
+          if (bl) applyLineToBuf(bl, tmpBuf, 0, 1, false, execIsAtk, execIsMin, execIsTot);
+        }
+      }
+    }
+    for (let s = 0; s < STRIDE; s++) {
+      if (s === 8 || s === 25 || s === 27 || s === 29) {
+        if (tmpBuf[s] !== 1) baseEmptyMainLogBuf[s] -= Math.log(clampMult(tmpBuf[s]));
+      } else if (tmpBuf[s] !== 0) {
+        baseEmptyMainLogBuf[s] -= tmpBuf[s];
+      }
+    }
+  }
+
+  // Reconstruct baseFullLogBuf from clean baseEmptyMainLogBuf + filtered nodeVec so add/remove is strictly lossless.
+  const baseFullLogBuf = baseEmptyMainLogBuf.slice();
+  for (let i = 0; i < baseEditableMainIndices.length; i++) {
+    const u = baseEditableMainIndices[i];
+    addNodeToLogBuf(baseFullLogBuf, u, baseAttrChoices[u], 1);
+  }
+  const baseFullLinearBuf = new Float64Array(STRIDE);
+  for (let s = 0; s < STRIDE; s++) baseFullLinearBuf[s] = baseFullLogBuf[s];
+  for (let k = 0; k < LOG_SLOTS.length; k++) {
+    const slot = LOG_SLOTS[k];
+    baseFullLinearBuf[slot] = clampMult(Math.exp(baseFullLogBuf[slot]));
   }
 
   const hasSk = Boolean(resolvedCAct && resolvedSetup);
   const baseSB = new Float64Array(7);
   const tmpSB = new Float64Array(7);
   if (resolvedCAct && resolvedSetup) {
-    calcSkillBaseInto(baseSB, resolvedCAct.sk, resolvedSetup, c.buf[36], c.buf[34], c.buf[35], c.gear.weapon, c.unarmed, c.cfg.enemyDamageTakenIncPct);
+    calcSkillBaseInto(baseSB, resolvedCAct.sk, resolvedSetup, baseFullLinearBuf[36], baseFullLinearBuf[34], baseFullLinearBuf[35], c.gear.weapon, c.unarmed, c.cfg.enemyDamageTakenIncPct);
   }
   const syntheticOffenseMode = hasSk && (baseSB[2] <= 0 || Boolean(gemsData.calculation));
   if (syntheticOffenseMode && resolvedCAct && resolvedSetup) {
@@ -2687,9 +2801,27 @@ export function createFastTreeMathModel(
     if (baseSB[6] <= 0) baseSB[6] = 1 + Math.max(-90, c.cfg.enemyDamageTakenIncPct) / 100;
   }
 
-  const bLvl = c.buf[36], bMin = c.buf[34], bMax = c.buf[35];
+  const bLvl = baseFullLinearBuf[36], bMin = baseFullLinearBuf[34], bMax = baseFullLinearBuf[35];
   const sv = c.supV;
   const evalBufScratch = new Float64Array(STRIDE);
+
+  // Derive intrinsic base crit constants ONCE (accounting for flat crit buf[30]!), or reuse overridden baseline constants.
+  const intrinsicCritBasePct =
+    options.overrideCritBasePct !== undefined && options.overrideCritBasePct !== null && Number.isFinite(options.overrideCritBasePct)
+      ? Math.max(0, options.overrideCritBasePct)
+      : options.calibratedCritChancePct && options.calibratedCritChancePct > 0 && syntheticOffenseMode
+        ? Math.max(
+            0,
+            (options.calibratedCritChancePct / Math.max(0.1, clampMult(baseFullLinearBuf[29] * sv[5], 0.1, 1000)) - baseFullLinearBuf[30]) /
+              Math.max(0.2, 1 + (baseFullLinearBuf[28] + sv[4]) / 100),
+          )
+        : baseSB[4];
+  const intrinsicCritMultiBasePct =
+    options.overrideCritMultiBasePct !== undefined && options.overrideCritMultiBasePct !== null && Number.isFinite(options.overrideCritMultiBasePct)
+      ? options.overrideCritMultiBasePct
+      : options.calibratedCritMultiPct && options.calibratedCritMultiPct >= 100 && syntheticOffenseMode
+        ? options.calibratedCritMultiPct - (baseFullLinearBuf[31] + sv[6])
+        : 200;
 
   const evalRawOffense = (buf: Float64Array, incD: number): number => {
     if (!hasSk || !resolvedCAct || !resolvedSetup) return 0;
@@ -2705,16 +2837,12 @@ export function createFastTreeMathModel(
       const flatFactor = flatDelta === 0 ? 1 : Math.max(0.2, 1 + flatDelta / Math.max(40, baseSB[2]));
       rAvg = baseSB[2] * lvlFactor * flatFactor;
     }
-    const effRes = Math.max(-50, Math.min(75, safeFinite(baseState.enemyResPct) - safeFinite(buf[32] + sv[7])));
+    // PoE 2 1.0 penetration cannot reduce enemy resistance below 0% (unlike PoE 1).
+    const penFloor = gemsData.calculation ? 0 : -50;
+    const effRes = Math.max(penFloor, Math.min(75, safeFinite(baseState.enemyResPct) - safeFinite(buf[32] + sv[7])));
     const resM = Math.max(0.25, 1 - effRes / 100);
-    const critBase = options.calibratedCritChancePct && options.calibratedCritChancePct > 0 && syntheticOffenseMode
-      ? options.calibratedCritChancePct / Math.max(0.2, (1 + (c.buf[28] + sv[4]) / 100) * clampMult(c.buf[29] * sv[5]))
-      : baseSB[4];
-    const critBaseMulti = options.calibratedCritMultiPct && options.calibratedCritMultiPct >= 100 && syntheticOffenseMode
-      ? options.calibratedCritMultiPct - (c.buf[31] + sv[6])
-      : 200;
-    const cCh = c.sNoCrit ? 0 : Math.min(100, Math.max(0, safeFinite((critBase * Math.max(0, 1 + (buf[28] + sv[4]) / 100) + buf[30]) * clampMult(buf[29] * sv[5], 0, 1000))));
-    const cAvg = 1 + (cCh / 100) * (Math.max(100, safeFinite(critBaseMulti + buf[31] + sv[6], 200)) / 100 - 1);
+    const cCh = c.sNoCrit ? 0 : Math.min(100, Math.max(0, safeFinite((intrinsicCritBasePct * Math.max(0, 1 + (buf[28] + sv[4]) / 100) + buf[30]) * clampMult(buf[29] * sv[5], 0, 1000))));
+    const cAvg = 1 + (cCh / 100) * (Math.max(100, safeFinite(intrinsicCritMultiBasePct + buf[31] + sv[6], 200)) / 100 - 1);
     const aps = Math.max(0.2, safeFinite(baseSB[3] * Math.max(0.1, 1 + (buf[26] + sv[3]) / 100) * clampMult(buf[27] * sv[2], 0.1, 1000), 0.2));
     const hit = Math.max(0, safeFinite(
       Math.max(0, safeFinite(rAvg)) *
@@ -2727,9 +2855,8 @@ export function createFastTreeMathModel(
   };
 
   // Calibrate scaling factor if PoB2 live DPS was provided
-  const rawBaseBuf = c.buf;
-  finalizeDerived(rawBaseBuf, 0, c.d, isAtk, c.dmgStr, c.dmgLow);
-  const rawBaseOffense = evalRawOffense(rawBaseBuf, FIN_OUT[3]);
+  finalizeDerived(baseFullLinearBuf, 0, c.d, isAtk, c.dmgStr, c.dmgLow);
+  const rawBaseOffense = evalRawOffense(baseFullLinearBuf, FIN_OUT[3]);
   const calibratedBaseDps = options.calibratedBaseDps && Number.isFinite(options.calibratedBaseDps) && options.calibratedBaseDps > 0
     ? options.calibratedBaseDps
     : null;
@@ -2853,6 +2980,8 @@ export function createFastTreeMathModel(
     baseReport,
     baseMetrics,
     calibratedToPob2,
+    intrinsicCritBasePct,
+    intrinsicCritMultiBasePct,
     hasActiveSkill: hasSk,
     skillNameKo: resolvedCAct?.sk.nameKo ?? baseState.skills[0]?.nameKo ?? '주력 스킬 없음',
     isAttackSkill: isAtk,

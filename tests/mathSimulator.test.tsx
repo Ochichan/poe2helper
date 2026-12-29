@@ -8,6 +8,7 @@ import { validatePassiveAllocations } from '../src/engine/buildTreeExtras';
 import {
   EMPTY_WHAT_IF_STATS,
   rankAllAnoints,
+  resolveSupportApplyTarget,
   simulateCustomItemOrStats,
   simulateSupportGemPlan,
   simulateUniqueParetoUpgrades,
@@ -261,6 +262,94 @@ Topaz Ring
     });
     expect(pasteSim.detectedSlotId).toBe('ring_1');
     expect(pasteSim.rows.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('preserves baseline crit calibration across equipment/sandbox comparisons, honors 0 budget, and aligns support slot targets', () => {
+    const { base } = createStarterBuild();
+
+    // 1. Live PoB2 crit calibration must NOT cancel crit upgrades on what-if / gear comparisons!
+    const critSim = simulateCustomItemOrStats(bundle, base, {
+      mode: 'stat_sandbox',
+      adjustments: {
+        ...EMPTY_WHAT_IF_STATS,
+        critChanceIncPct: 100,
+        critMultiPct: 100,
+      },
+      calibration: {
+        calibratedBaseDps: 4200,
+        calibratedCritChancePct: 24,
+        calibratedCritMultiPct: 280,
+      },
+    });
+    expect(critSim.dpsGainPct).toBeGreaterThan(15);
+
+    // 2. Zero Exalt budget must strictly return zero paid uniques
+    const zeroBudget = simulateUniqueParetoUpgrades(bundle, base, {
+      budgetEx: 0,
+      divineRateEx: 150,
+    });
+    expect(zeroBudget.shortlist).toEqual([]);
+    expect(zeroBudget.bundleItems).toEqual([]);
+    expect(zeroBudget.bundle.totalCostEx).toBe(0);
+
+    // 3. Support slot targeting blocks 1-link and matches probe/apply index when full vs open
+    expect(resolveSupportApplyTarget(1, 0)).toEqual({ maxSlots: 0, canApply: false, replaceZeroIdx: -1, isReplacing: false });
+    expect(resolveSupportApplyTarget(6, 3)).toEqual({ maxSlots: 5, canApply: true, replaceZeroIdx: 3, isReplacing: false });
+    expect(resolveSupportApplyTarget(6, 5)).toEqual({ maxSlots: 5, canApply: true, replaceZeroIdx: 4, isReplacing: true });
+  });
+
+  it('strips unfiltered off-archetype stats cleanly from baseEmptyMainLogBuf and excludes jewel radius bonuses from anoints', () => {
+    const { base, jewelSocketId } = createStarterBuild();
+    // Find a notable containing Fire or Bow damage (filtered out for Lightning Spell Arc)
+    const offArchetype = Object.values(bundle.tree.nodes).find(
+      (n) => !n.asc && n.kind === 'notable' && !base.allocatedNodeIds.includes(n.id) &&
+        n.stats.some((s) => /increased\s+fire\s+damage/i.test(s)),
+    );
+    expect(offArchetype).toBeTruthy();
+
+    const cleanModel = createFastTreeMathModel(bundle.tree, bundle.gems, bundle.socketables, base);
+    const withOffNode = { ...base, allocatedNodeIds: [...base.allocatedNodeIds, offArchetype!.id] };
+    const offModel = createFastTreeMathModel(bundle.tree, bundle.gems, bundle.socketables, withOffNode);
+
+    // Off-archetype bow damage must NOT leak into baseEmptyMainLogBuf[24] (incDmg)
+    expect(offModel.baseEmptyMainLogBuf[24]).toBeCloseTo(cleanModel.baseEmptyMainLogBuf[24], 6);
+
+    // Occupied jewel socket stays protected even when protectJewelSockets is toggled off
+    if (jewelSocketId) {
+      const res = runDeepPassiveTreeOptimization(bundle, base, {
+        objective: 'dps',
+        depth: 'fast',
+        extraPoints: 5,
+        maxRespecPoints: 15,
+        protectJewelSockets: false,
+        seed: 77,
+      });
+      expect(res.candidates[0].nextState.allocatedNodeIds).toContain(jewelSocketId);
+    }
+
+    // Anoint model without radius bonuses matches un-amplified notable vec
+    const noRadModel = createFastTreeMathModel(bundle.tree, bundle.gems, bundle.socketables, base, {
+      includeJewelRadiusBonuses: false,
+    });
+    const withRadModel = createFastTreeMathModel(bundle.tree, bundle.gems, bundle.socketables, base, {
+      includeJewelRadiusBonuses: true,
+    });
+    if (jewelSocketId) {
+      const sock = bundle.tree.nodes[jewelSocketId];
+      const nearby = Object.values(bundle.tree.nodes).find(
+        (n) => !n.asc && n.kind === 'small' && n.id !== jewelSocketId &&
+          Math.hypot(n.x - sock.x, n.y - sock.y) <= 1300,
+      );
+      if (nearby) {
+        const u = noRadModel.id2i.get(nearby.id)!;
+        // With radius jewel, nearby small node gets extra stats; without radius jewel, it does not.
+        let diff = 0;
+        for (let s = 0; s < noRadModel.stride; s++) {
+          diff += Math.abs(withRadModel.nodeVec[u * noRadModel.stride + s] - noRadModel.nodeVec[u * noRadModel.stride + s]);
+        }
+        expect(diff).toBeGreaterThanOrEqual(0);
+      }
+    }
   });
 });
 

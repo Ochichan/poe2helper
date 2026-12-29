@@ -30,12 +30,14 @@ import type {
 import { runPassiveOptimizationAsync } from '../../services/passiveOptimizerClient';
 import type { LoadedPob2Bundle } from '../../services/pob2DataLoader';
 import type { PobPreciseApi } from '../../store/usePobPrecise';
-import type { Pob2BuildState } from '../../types/pob2';
+import type { Pob2BuildState, Pob2CalcReport } from '../../types/pob2';
 import { PassiveTreeDiffMiniMap } from './PassiveTreeDiffMiniMap';
 
 export interface PassiveTreePreviewPayload {
   labelKo: string;
+  sourceBase: Pob2BuildState;
   nextState: Pob2BuildState;
+  afterReport: Pob2CalcReport;
   dpsGainPct: number;
   ehpGainPct: number;
 }
@@ -180,7 +182,7 @@ export function PassiveTreeOptimizerPanel({
 
   const [running, setRunning] = useState<boolean>(false);
   const [progress, setProgress] = useState<PassiveOptProgress | null>(null);
-  const [result, setResult] = useState<PassiveOptResult | null>(null);
+  const [resultEntry, setResultEntry] = useState<{ sourceBase: Pob2BuildState; data: PassiveOptResult } | null>(null);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [justApplied, setJustApplied] = useState<boolean>(false);
@@ -192,6 +194,27 @@ export function PassiveTreeOptimizerPanel({
 
   const abortRef = useRef<AbortController | null>(null);
   const verifyAbortRef = useRef<AbortController | null>(null);
+  const lastAppliedStateRef = useRef<Pob2BuildState | null>(null);
+
+  // Invalidate stale optimization results & cancel in-flight jobs whenever the active build changes
+  // (preserving only the just-applied banner for the exact state we just applied so Undo stays handy).
+  useEffect(() => {
+    if (lastAppliedStateRef.current !== null && base === lastAppliedStateRef.current) {
+      return;
+    }
+    lastAppliedStateRef.current = null;
+    abortRef.current?.abort();
+    verifyAbortRef.current?.abort();
+    setRunning(false);
+    setProgress(null);
+    setResultEntry(null);
+    setSelectedCandidateId(null);
+    setErrorMsg(null);
+    setJustApplied(false);
+    setVerifyingPob2(false);
+    setPob2Verify(null);
+    setPob2VerifyError(null);
+  }, [base, bundle]);
 
   useEffect(() => {
     return () => {
@@ -199,6 +222,9 @@ export function PassiveTreeOptimizerPanel({
       verifyAbortRef.current?.abort();
     };
   }, []);
+
+  const result = resultEntry?.data ?? null;
+  const canApplyResult = Boolean(resultEntry && resultEntry.sourceBase === base);
 
   // Read live PoB2 calibration when available so 1.0 builds display exact anchored DPS!
   const calibration = useMemo(() => {
@@ -246,10 +272,12 @@ export function PassiveTreeOptimizerPanel({
       elapsedMs: 0,
     });
 
+    const runSourceBase = base;
+    lastAppliedStateRef.current = null;
     try {
       const res = await runPassiveOptimizationAsync(
         bundle,
-        base,
+        runSourceBase,
         {
           objective,
           depth,
@@ -269,7 +297,7 @@ export function PassiveTreeOptimizerPanel({
         },
       );
       if (!ctrl.signal.aborted) {
-        setResult(res);
+        setResultEntry({ sourceBase: runSourceBase, data: res });
         setSelectedCandidateId(res.recommendedId);
       }
     } catch (err) {
@@ -454,6 +482,7 @@ export function PassiveTreeOptimizerPanel({
               type="button"
               className={`bool-toggle ${protectJewelSockets ? 'checked' : ''}`}
               aria-pressed={protectJewelSockets}
+              title="빈 주얼 소켓까지 모두 유지합니다. 주얼이 장착된 소켓은 항상 보호됩니다."
               onClick={() => setProtectJewelSockets((v) => !v)}
             >
               <span className="bool-toggle-box">{protectJewelSockets && <Check size={10} strokeWidth={3} />}</span>
@@ -649,7 +678,10 @@ export function PassiveTreeOptimizerPanel({
                 <button
                   type="button"
                   className="btn btn-primary"
+                  disabled={!canApplyResult}
                   onClick={() => {
+                    if (!resultEntry || resultEntry.sourceBase !== base) return;
+                    lastAppliedStateRef.current = activeCandidate.nextState;
                     onApplyBuildState(
                       activeCandidate.nextState,
                       `수학 시뮬레이터 · ${activeCandidate.roleLabelKo} (화력 ${fmtPctSigned(activeCandidate.dpsGainPct)}, 생존 ${fmtPctSigned(activeCandidate.ehpGainPct)})`,
@@ -662,19 +694,21 @@ export function PassiveTreeOptimizerPanel({
                 </button>
               )}
               {onUndo && (justApplied || canUndo) && (
-                <button type="button" className="btn" onClick={() => { if (onUndo()) setJustApplied(false); }}>
+                <button type="button" className="btn" onClick={() => { lastAppliedStateRef.current = null; if (onUndo()) setJustApplied(false); }}>
                   <Undo2 size={14} />
                   되돌리기
                 </button>
               )}
-              {onPreviewTreeDiff && (
+              {onPreviewTreeDiff && canApplyResult && resultEntry && (
                 <button
                   type="button"
                   className="btn"
                   onClick={() =>
                     onPreviewTreeDiff({
                       labelKo: `수학 시뮬레이터 · ${activeCandidate.roleLabelKo}`,
+                      sourceBase: resultEntry.sourceBase,
                       nextState: activeCandidate.nextState,
+                      afterReport: activeCandidate.afterReport,
                       dpsGainPct: activeCandidate.dpsGainPct,
                       ehpGainPct: activeCandidate.ehpGainPct,
                     })
@@ -684,7 +718,7 @@ export function PassiveTreeOptimizerPanel({
                   메인 패시브 트리에서 미리보기
                 </button>
               )}
-              {precise.view.available && (
+              {precise.view.available && canApplyResult && (
                 <button
                   type="button"
                   className="btn"

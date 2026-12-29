@@ -17,6 +17,7 @@ import {
   EMPTY_WHAT_IF_STATS,
   probeSupportGemsWithPob2,
   rankAllAnoints,
+  resolveSupportApplyTarget,
   simulateCustomItemOrStats,
   simulateSupportGemPlan,
   simulateUniqueParetoUpgrades,
@@ -104,6 +105,18 @@ export function EquipmentMathSimulatorPanel({
   const [customPob2, setCustomPob2] = useState<Pob2VerificationComparison | null>(null);
   const [customPob2Err, setCustomPob2Err] = useState<string | null>(null);
   const verifyAbortRef = useRef<AbortController | null>(null);
+
+  // Clear stale PoB2 probe/verification snapshots whenever the underlying build or data bundle changes.
+  useEffect(() => {
+    supAbortRef.current?.abort();
+    verifyAbortRef.current?.abort();
+    setProbingSups(false);
+    setProbedSups(null);
+    setProbeSupErr(null);
+    setVerifyingCustom(false);
+    setCustomPob2(null);
+    setCustomPob2Err(null);
+  }, [base, bundle]);
 
   useEffect(() => {
     return () => {
@@ -228,18 +241,30 @@ export function EquipmentMathSimulatorPanel({
     }
   };
 
+  const activeSkillSetup = useMemo(
+    () => (supportPlan?.setupId ? base.skills.find((s) => s.id === supportPlan.setupId) ?? null : null),
+    [base.skills, supportPlan],
+  );
+  const supportSlotTarget = useMemo(
+    () =>
+      activeSkillSetup
+        ? resolveSupportApplyTarget(activeSkillSetup.linkSockets, activeSkillSetup.supportIds.length)
+        : { maxSlots: 0, canApply: false, replaceZeroIdx: -1, isReplacing: false },
+    [activeSkillSetup],
+  );
+
   const applySupportGem = (gemId: string, gemNameKo: string) => {
-    if (!onApplyBuildState || !supportPlan?.setupId) return;
-    const setup = base.skills.find((s) => s.id === supportPlan.setupId);
-    if (!setup) return;
-    const maxSlots = Math.max(1, setup.linkSockets - 1);
-    const nextIds = [...setup.supportIds];
+    if (!onApplyBuildState || !activeSkillSetup || !supportSlotTarget.canApply) return;
+    const nextIds = activeSkillSetup.supportIds.slice(0, supportSlotTarget.maxSlots);
     if (nextIds.includes(gemId)) return;
-    if (nextIds.length < maxSlots) nextIds.push(gemId);
-    else nextIds[maxSlots - 1] = gemId;
+    if (supportSlotTarget.isReplacing) {
+      nextIds[supportSlotTarget.replaceZeroIdx] = gemId;
+    } else {
+      nextIds.push(gemId);
+    }
     const nextState: Pob2BuildState = {
       ...base,
-      skills: base.skills.map((s) => (s.id === setup.id ? { ...s, supportIds: nextIds } : s)),
+      skills: base.skills.map((s) => (s.id === activeSkillSetup.id ? { ...s, supportIds: nextIds } : s)),
     };
     onApplyBuildState(nextState, `보조 젬 장착 · ${gemNameKo}`);
   };
@@ -411,11 +436,16 @@ export function EquipmentMathSimulatorPanel({
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
-                  disabled={probingSups}
+                  disabled={probingSups || !supportSlotTarget.canApply}
+                  title={!supportSlotTarget.canApply ? '2링크 이상에서 보조 젬을 비교할 수 있습니다.' : undefined}
                   onClick={() => void handleProbeSupports()}
                 >
                   <FlaskConical size={13} />
-                  {probingSups ? 'PoB2 실측 계산 중...' : 'PoB2 엔진으로 상위 보조 젬 실측 계산'}
+                  {probingSups
+                    ? 'PoB2 실측 계산 중...'
+                    : supportSlotTarget.isReplacing
+                      ? 'PoB2 엔진으로 마지막 슬롯 교체 실측'
+                      : 'PoB2 엔진으로 빈 홈 장착 실측'}
                 </button>
               )}
             </div>
@@ -495,10 +525,11 @@ export function EquipmentMathSimulatorPanel({
                             <button
                               type="button"
                               className="btn btn-sm"
-                              disabled={c.isEquipped}
+                              disabled={c.isEquipped || !supportSlotTarget.canApply}
+                              title={!supportSlotTarget.canApply ? '2링크 이상에서 보조 젬을 장착할 수 있습니다.' : undefined}
                               onClick={() => applySupportGem(c.gem.id, c.gem.nameKo)}
                             >
-                              {c.isEquipped ? '장착됨' : '장착'}
+                              {c.isEquipped ? '장착됨' : supportSlotTarget.isReplacing ? '마지막 슬롯 교체' : '장착'}
                             </button>
                           )}
                         </td>
