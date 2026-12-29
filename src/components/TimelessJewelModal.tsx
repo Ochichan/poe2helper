@@ -29,6 +29,7 @@ import {
   CompositeTimelessSeedProvider,
   LocalLedgerProvider,
   OpenLutBinaryProvider,
+  resolveSeedFromTable,
 } from '../engine/timelessSeedProvider';
 import { buildTimelessReferenceUrls } from '../engine/timelessTrade';
 import { openAllowedExternalUrl } from '../services/aiBridge';
@@ -95,6 +96,7 @@ export function TimelessJewelModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const lutFileInputRef = useRef<HTMLInputElement | null>(null);
   const ledgerFileInputRef = useRef<HTMLInputElement | null>(null);
+  const inspectLookupGenRef = useRef(0);
 
   useDismiss(open, onClose, null);
   useModalFocus(open, dialogRef);
@@ -212,10 +214,13 @@ export function TimelessJewelModal({
   const activeSocket = activeSocketChoice?.socket ?? null;
   const equippedInSocket: Pob2TimelessSocketOverride | null =
     activeSocket ? pob.timelessOverrides?.[activeSocket.socketId] ?? null : null;
+  const equippedInSocketRef = useRef<Pob2TimelessSocketOverride | null>(equippedInSocket);
+  equippedInSocketRef.current = equippedInSocket;
 
   // Reset counted in-radius nodes when socket changes
   useEffect(() => {
     if (!activeSocket) return;
+    inspectLookupGenRef.current += 1;
     const allocNotables = activeSocket.notableIds.filter((id) => allocatedSet.has(id));
     setCountedNotableIds(new Set(allocNotables.length > 0 ? allocNotables : activeSocket.notableIds.slice(0, 6)));
     const allocSmalls = [...activeSocket.smallIds, ...activeSocket.attributeSmallIds].filter((id) =>
@@ -234,6 +239,7 @@ export function TimelessJewelModal({
   // Reset leader / desecrated when switching family
   const handleChangeFamily = (nextFamily: TimelessFamily) => {
     if (nextFamily === family) return;
+    inspectLookupGenRef.current += 1;
     setFamily(nextFamily);
     setLeader(null);
     setDesecratedIds([]);
@@ -323,10 +329,11 @@ export function TimelessJewelModal({
     return { dps100, ehp100 };
   }, [family, probe, tributeBreakdown.replacedSmallIds]);
 
-  const countedKeystoneCount = useMemo(
-    () => (activeSocket ? activeSocket.keystoneIds.filter((id) => allocatedSet.has(id)).length : 0),
+  const countedKeystoneNodeIds = useMemo(
+    () => (activeSocket ? activeSocket.keystoneIds.filter((id) => allocatedSet.has(id)) : []),
     [activeSocket, allocatedSet],
   );
+  const countedKeystoneCount = countedKeystoneNodeIds.length;
 
   // Rank seeds via Web Worker whenever inputs change
   useEffect(() => {
@@ -348,6 +355,7 @@ export function TimelessJewelModal({
       probe,
       leader,
       countedKeystoneCount,
+      countedKeystoneNodeIds,
       desecratedIds: family === 'hate' ? desecratedIds : undefined,
       replacedSmallLossDps100: smallLosses.dps100,
       replacedSmallLossEhp100: smallLosses.ehp100,
@@ -358,9 +366,19 @@ export function TimelessJewelModal({
     }).then((res) => {
       if (!alive) return;
       setSearchRes(res);
-      if (res.groups.length > 0 && (selectedSeed === null || !res.groups.some((g) => g.row.seed === selectedSeed))) {
-        setSelectedSeed(res.groups[0].row.seed);
-      }
+      setSelectedSeed((cur) => {
+        if (res.groups.length === 0) {
+          const eq = equippedInSocketRef.current;
+          return eq && eq.family === family && cur === eq.seed ? cur : null;
+        }
+        if (
+          cur !== null &&
+          (res.groups.some((g) => g.row.seed === cur) || res.scatterPoints.some((p) => p.seed === cur))
+        ) {
+          return cur;
+        }
+        return res.groups[0].row.seed;
+      });
     });
 
     return () => {
@@ -376,6 +394,7 @@ export function TimelessJewelModal({
     probe,
     leader,
     countedKeystoneCount,
+    countedKeystoneNodeIds,
     desecratedIds,
     smallLosses,
     pickConstraints,
@@ -398,6 +417,11 @@ export function TimelessJewelModal({
     return searchRes.groups.find((g) => g.row.seed === selectedSeed) ?? null;
   }, [searchRes, selectedSeed]);
 
+  const activeScatterPoint = useMemo(() => {
+    if (!searchRes || selectedSeed === null) return null;
+    return searchRes.scatterPoints.find((p) => p.seed === selectedSeed) ?? null;
+  }, [searchRes, selectedSeed]);
+
   const activeSeedNumber = useMemo(() => {
     if (mode === 'inspect') {
       const n = Number(inspectSeedInput);
@@ -406,12 +430,27 @@ export function TimelessJewelModal({
     return activeGroup?.row.seed ?? selectedSeed;
   }, [mode, inspectSeedInput, family, activeGroup, selectedSeed]);
 
+  const resolvedSelectedMap = useMemo(() => {
+    if (mode === 'inspect' || activeGroup || selectedSeed === null || !seedTable) return null;
+    return resolveSeedFromTable(seedTable, selectedSeed, {
+      desecratedIds: family === 'hate' ? desecratedIds : undefined,
+      selectedNodeIds: countedNotableIds,
+    });
+  }, [mode, activeGroup, selectedSeed, seedTable, family, desecratedIds, countedNotableIds]);
+
   const activeConqueredMap = useMemo(() => {
     if (mode === 'inspect') return inspectNotables;
     if (activeGroup) return activeGroup.row.conqueredNotables;
-    if (equippedInSocket && equippedInSocket.family === family) return equippedInSocket.conqueredNotables;
+    if (resolvedSelectedMap) return resolvedSelectedMap;
+    if (
+      equippedInSocket &&
+      equippedInSocket.family === family &&
+      (selectedSeed === null || equippedInSocket.seed === selectedSeed)
+    ) {
+      return equippedInSocket.conqueredNotables;
+    }
     return {};
-  }, [mode, inspectNotables, activeGroup, equippedInSocket, family]);
+  }, [mode, inspectNotables, activeGroup, resolvedSelectedMap, equippedInSocket, family, selectedSeed]);
 
   const activeImpact = useMemo(() => {
     if (mode !== 'inspect' && activeGroup) {
@@ -429,6 +468,7 @@ export function TimelessJewelModal({
       probe,
       leader,
       countedKeystoneCount,
+      countedKeystoneNodeIds,
       replacedSmallLossDps100: smallLosses.dps100,
       replacedSmallLossEhp100: smallLosses.ehp100,
     });
@@ -440,6 +480,7 @@ export function TimelessJewelModal({
     probe,
     leader,
     countedKeystoneCount,
+    countedKeystoneNodeIds,
     smallLosses,
   ]);
 
@@ -488,11 +529,13 @@ export function TimelessJewelModal({
       store.pushToast('crimson', '군단주얼 파싱 실패', '한글/영문 영웅적인 비극 또는 죽지 않는 증오 아이템 원문을 붙여넣어 주세요.');
       return;
     }
+    const gen = ++inspectLookupGenRef.current;
     setFamily(parsed.family);
     setLeader(parsed.leader);
     setDesecratedIds(parsed.desecratedIds);
     setInspectSeedInput(String(parsed.seed));
     setSelectedSeed(parsed.seed);
+    setInspectNotables({});
     setMode('inspect');
     if (activeSocket && providerRef.current) {
       const resolved = await providerRef.current.composite.resolveSeed({
@@ -501,7 +544,8 @@ export function TimelessJewelModal({
         family: parsed.family,
         seed: parsed.seed,
       });
-      if (resolved) setInspectNotables(resolved);
+      if (inspectLookupGenRef.current !== gen) return;
+      setInspectNotables(resolved ?? {});
     }
     store.pushToast(
       'jade',
@@ -518,17 +562,21 @@ export function TimelessJewelModal({
       store.pushToast('crimson', '시드 범위 오류', `${b.min} ~ ${b.max} 사이의 정수를 입력해 주세요.`);
       return;
     }
+    const gen = ++inspectLookupGenRef.current;
+    setSelectedSeed(seedNum);
+    setInspectNotables({});
     const found = await providerRef.current.composite.resolveSeed({
       treeVersion,
       socketId: activeSocket.socketId,
       family,
       seed: seedNum,
     });
+    if (inspectLookupGenRef.current !== gen) return;
     if (found) {
       setInspectNotables(found);
-      setSelectedSeed(seedNum);
       store.pushToast('jade', `시드 #${seedNum} 불러옴`, `정복 주요 노드 ${Object.keys(found).length}개를 불러왔습니다.`);
     } else {
+      setInspectNotables({});
       store.pushToast('gold', `미등록 시드 #${seedNum}`, '아래 목록에서 인게임 확인 결과를 선택해 로컬 장부에 저장할 수 있습니다.');
     }
   };
@@ -633,7 +681,7 @@ export function TimelessJewelModal({
     try {
       if (file.name.toLowerCase().endsWith('.bin')) {
         const buf = await file.arrayBuffer();
-        const tbl = await providerRef.current.lut.loadBinary(buf);
+        const tbl = await providerRef.current.lut.loadBinary(buf, catalog);
         setProviderTick((t) => t + 1);
         store.pushToast('jade', '오픈 LUT (.bin) 로드 완료', `소켓 #${tbl.socketId} · ${tbl.seeds.length.toLocaleString()}개 시드 활성화`);
       } else {
@@ -656,13 +704,29 @@ export function TimelessJewelModal({
     });
   };
 
+  const handleSelectSearchSeed = useCallback(
+    (seed: number) => {
+      setSelectedSeed(seed);
+      if (searchRes && !searchRes.groups.some((g) => g.row.seed === seed)) {
+        const scatterIdx = searchRes.scatterPoints.findIndex((p) => p.seed === seed);
+        if (scatterIdx >= 0) {
+          const targetPage = Math.floor(scatterIdx / searchRes.pageSize);
+          if (targetPage !== searchPage) {
+            setSearchPage(targetPage);
+          }
+        }
+      }
+    },
+    [searchRes, searchPage],
+  );
+
   const handleBoxPickSeeds = (seeds: number[], additive: boolean) => {
     setPickedSeeds((prev) => {
       const next = additive ? new Set(prev) : new Set<number>();
       for (const s of seeds) next.add(s);
       return next;
     });
-    if (seeds.length > 0) setSelectedSeed(seeds[0]);
+    if (seeds.length > 0) handleSelectSearchSeed(seeds[0]);
   };
 
   const pageSeeds = useMemo(() => (searchRes ? searchRes.groups.map((g) => g.row.seed) : []), [searchRes]);
@@ -1042,6 +1106,7 @@ export function TimelessJewelModal({
                             aria-label={`${localizePoe2NodeNameKo(treeNode)} 변환 노드`}
                             value={chosen}
                             onChange={(e) => {
+                              inspectLookupGenRef.current += 1;
                               const val = e.target.value;
                               setInspectNotables((prev) => {
                                 const next = { ...prev };
@@ -1211,7 +1276,7 @@ export function TimelessJewelModal({
                       catalog={catalog}
                       selectedSeed={activeSeedNumber}
                       pickedSeeds={pickedSeeds}
-                      onSelectSeed={(s) => setSelectedSeed(s)}
+                      onSelectSeed={handleSelectSearchSeed}
                       onBoxPickSeeds={handleBoxPickSeeds}
                     />
                   )}
@@ -1478,7 +1543,7 @@ export function TimelessJewelModal({
             pageSeeds={pageSeeds}
             pickedSeeds={[...pickedSeeds]}
             activeSeed={activeSeedNumber}
-            activeAlternativeSeeds={activeGroup?.alternatives ?? []}
+            activeAlternativeSeeds={activeGroup?.alternatives ?? activeScatterPoint?.alternatives ?? []}
             onNotify={store.pushToast}
           />
         )}

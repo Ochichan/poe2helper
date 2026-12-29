@@ -104,6 +104,7 @@ export function computeTimelessNetImpact(input: {
   probe: TimelessProbeResult | null;
   leader?: TimelessLeader | null;
   countedKeystoneCount?: number;
+  countedKeystoneNodeIds?: readonly string[];
   replacedSmallLossDps100?: number;
   replacedSmallLossEhp100?: number;
 }): {
@@ -122,11 +123,25 @@ export function computeTimelessNetImpact(input: {
   let totalDps100 = -(input.replacedSmallLossDps100 ?? 0);
   let totalEhp100 = -(input.replacedSmallLossEhp100 ?? 0);
 
-  if (input.leader && (input.countedKeystoneCount ?? 0) > 0 && probe) {
+  const uniqueKeystoneIds = input.countedKeystoneNodeIds
+    ? [...new Set(input.countedKeystoneNodeIds)]
+    : [];
+  const keystoneCount = input.countedKeystoneNodeIds
+    ? uniqueKeystoneIds.length
+    : (input.countedKeystoneCount ?? 0);
+
+  if (probe && uniqueKeystoneIds.length > 0) {
+    for (const kid of uniqueKeystoneIds) {
+      totalDps100 -= probe.lostDps100[kid] ?? 0;
+      totalEhp100 -= probe.lostEhp100[kid] ?? 0;
+    }
+  }
+
+  if (input.leader && keystoneCount > 0 && probe) {
     const ks = probe.keystones.find((k) => k.leader === input.leader);
     if (ks) {
-      totalDps100 += (ks.dpsDelta100 ?? 0) * (input.countedKeystoneCount ?? 0);
-      totalEhp100 += (ks.ehpDelta100 ?? 0) * (input.countedKeystoneCount ?? 0);
+      totalDps100 += (ks.dpsDelta100 ?? 0) * keystoneCount;
+      totalEhp100 += (ks.ehpDelta100 ?? 0) * keystoneCount;
     }
   }
 
@@ -286,17 +301,28 @@ export function rankTimelessSeeds(
   // Constant loss for currently allocated selected notables + replaced Undying Hate small passives + keystone delta.
   let fixedDeltaDps100 = -(request.replacedSmallLossDps100 ?? 0);
   let fixedDeltaEhp100 = -(request.replacedSmallLossEhp100 ?? 0);
+  const uniqueKeystoneIds = request.countedKeystoneNodeIds
+    ? [...new Set(request.countedKeystoneNodeIds)]
+    : [];
+  const keystoneCount = request.countedKeystoneNodeIds
+    ? uniqueKeystoneIds.length
+    : (request.countedKeystoneCount ?? 0);
+
   if (probe) {
     for (let i = 0; i < selLen; i += 1) {
       const nid = table.notableNodeIds[selectedCols[i]];
       fixedDeltaDps100 -= probe.lostDps100[nid] ?? 0;
       fixedDeltaEhp100 -= probe.lostEhp100[nid] ?? 0;
     }
-    if (request.leader && (request.countedKeystoneCount ?? 0) > 0) {
+    for (const kid of uniqueKeystoneIds) {
+      fixedDeltaDps100 -= probe.lostDps100[kid] ?? 0;
+      fixedDeltaEhp100 -= probe.lostEhp100[kid] ?? 0;
+    }
+    if (request.leader && keystoneCount > 0) {
       const ks = probe.keystones.find((k) => k.leader === request.leader);
       if (ks) {
-        fixedDeltaDps100 += (ks.dpsDelta100 ?? 0) * (request.countedKeystoneCount ?? 0);
-        fixedDeltaEhp100 += (ks.ehpDelta100 ?? 0) * (request.countedKeystoneCount ?? 0);
+        fixedDeltaDps100 += (ks.dpsDelta100 ?? 0) * keystoneCount;
+        fixedDeltaEhp100 += (ks.ehpDelta100 ?? 0) * keystoneCount;
       }
     }
   }
@@ -561,6 +587,7 @@ export function rankTimelessSeeds(
       probe,
       leader: request.leader,
       countedKeystoneCount: request.countedKeystoneCount,
+      countedKeystoneNodeIds: request.countedKeystoneNodeIds,
       replacedSmallLossDps100: request.replacedSmallLossDps100,
       replacedSmallLossEhp100: request.replacedSmallLossEhp100,
     });

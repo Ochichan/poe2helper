@@ -211,6 +211,8 @@ export interface TimelessSearchRequest {
   probe: TimelessProbeResult | null;
   leader?: TimelessLeader | null;
   countedKeystoneCount?: number;
+  /** Allocated keystone node IDs inside the jewel radius whose original removal losses must be subtracted. */
+  countedKeystoneNodeIds?: string[];
   desecratedIds?: string[];
   replacedSmallLossDps100?: number;
   replacedSmallLossEhp100?: number;

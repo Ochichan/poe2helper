@@ -365,6 +365,10 @@ export class LocalLedgerProvider implements TimelessSeedProvider {
 
 export const OPEN_LUT_BINARY_MAGIC = 'WLLUT1\0\0';
 
+const MAX_LUT_COLUMNS = 128;
+const MAX_LUT_PALETTE = 256;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
 export interface OpenLutBinaryHeader {
   schemaVersion: 1;
   treeVersion: '1_0' | '0_5';
@@ -375,7 +379,120 @@ export interface OpenLutBinaryHeader {
   seedCount: number;
   hasStrides: boolean;
   labelKo?: string;
-  payloadSha256?: string;
+  payloadSha256: string;
+}
+
+/**
+ * Resolves a single seed synchronously from a sorted `TimelessSeedTable` via binary search.
+ * Optionally applies Undying Hate Desecrated stride overrides when stride data is present.
+ */
+export function resolveSeedFromTable(
+  table: TimelessSeedTable,
+  seed: number,
+  options?: {
+    desecratedIds?: readonly string[];
+    selectedNodeIds?: ReadonlySet<string>;
+  },
+): Record<string, string> | null {
+  let lo = 0;
+  let hi = table.seeds.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const cur = table.seeds[mid];
+    if (cur === seed) {
+      const out: Record<string, string> = {};
+      const colCount = table.notableNodeIds.length;
+      const base = mid * colCount;
+      for (let c = 0; c < colCount; c += 1) {
+        const pal = table.matrix[base + c];
+        if (pal > 0 && pal <= table.notablePalette.length) {
+          out[table.notableNodeIds[c]] = table.notablePalette[pal - 1];
+        }
+      }
+      const desecratedIds = table.family === 'hate' ? (options?.desecratedIds ?? []).slice(0, 2) : [];
+      if (
+        desecratedIds.length > 0 &&
+        table.desecratedStrides &&
+        mid * 2 + 1 < table.desecratedStrides.length
+      ) {
+        const selected = options?.selectedNodeIds;
+        const s0 = table.desecratedStrides[mid * 2];
+        const s1 = table.desecratedStrides[mid * 2 + 1];
+        let applied0 = -1;
+        if (s0 < colCount) {
+          const nid0 = table.notableNodeIds[s0];
+          if (!selected || selected.has(nid0)) {
+            out[nid0] = desecratedIds[0];
+            applied0 = s0;
+          }
+        }
+        if (desecratedIds.length > 1 && s1 < colCount && s1 !== applied0) {
+          const nid1 = table.notableNodeIds[s1];
+          if (!selected || selected.has(nid1)) {
+            out[nid1] = desecratedIds[1];
+          }
+        }
+      }
+      return out;
+    }
+    if (cur < seed) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return null;
+}
+
+function validateLutColumnsAndPalette(
+  family: TimelessFamily,
+  treeVersion: '1_0' | '0_5',
+  socketId: string,
+  notableNodeIds: unknown,
+  notablePalette: unknown,
+  catalog?: TimelessCatalog,
+): { notableNodeIds: string[]; notablePalette: string[] } {
+  if (!Array.isArray(notableNodeIds) || notableNodeIds.length > MAX_LUT_COLUMNS) {
+    throw new Error('LUT `notableNodeIds` 필드가 유효한 배열이 아닙니다.');
+  }
+  if (!Array.isArray(notablePalette) || notablePalette.length > MAX_LUT_PALETTE) {
+    throw new Error('LUT `notablePalette` 필드가 유효한 배열이 아닙니다.');
+  }
+
+  let allowedSocketNodes: Set<string> | null = null;
+  let allowedCatalogPalette: Set<string> | null = null;
+  if (catalog) {
+    const socket = catalog.sockets[treeVersion]?.[socketId];
+    if (!socket) {
+      throw new Error(`LUT 소켓 #${socketId}이(가) ${treeVersion} 트리에 없습니다.`);
+    }
+    allowedSocketNodes = new Set(socket.notableIds);
+    allowedCatalogPalette = new Set(catalog.families[family].notables.map((n) => n.id));
+  }
+
+  const seenNodes = new Set<string>();
+  const cleanNodeIds: string[] = [];
+  for (const nid of notableNodeIds) {
+    if (typeof nid !== 'string' || !/^\d{1,10}$/.test(nid) || seenNodes.has(nid)) {
+      throw new Error(`LUT 소켓 #${socketId}의 노드 ID(${String(nid)})가 유효하지 않거나 중복되었습니다.`);
+    }
+    if (allowedSocketNodes && !allowedSocketNodes.has(nid)) {
+      throw new Error(`LUT 노드 ID(${nid})가 소켓 #${socketId} 반경 내에 존재하지 않습니다.`);
+    }
+    seenNodes.add(nid);
+    cleanNodeIds.push(nid);
+  }
+
+  const prefix = family === 'heroic' ? 'kalguur_' : 'abyss_';
+  const cleanPalette: string[] = [];
+  for (const lid of notablePalette) {
+    if (typeof lid !== 'string' || !isValidTimelessLegionNodeId(lid) || !lid.startsWith(prefix)) {
+      throw new Error(`LUT 팔레트 항목(${String(lid)})이 ${family} 패밀리에 유효하지 않습니다.`);
+    }
+    if (allowedCatalogPalette && !allowedCatalogPalette.has(lid)) {
+      throw new Error(`LUT 팔레트 항목(${lid})이 카탈로그의 ${family} 주요 노드 목록에 없습니다.`);
+    }
+    cleanPalette.push(lid);
+  }
+
+  return { notableNodeIds: cleanNodeIds, notablePalette: cleanPalette };
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
@@ -413,7 +530,10 @@ export async function encodeOpenLutBinary(
     payload.set(table.desecratedStrides, off);
   }
 
-  const payloadSha256 = (await sha256Hex(payload)) ?? undefined;
+  const payloadSha256 = await sha256Hex(payload);
+  if (!payloadSha256) {
+    throw new Error('WebCrypto SHA-256을 사용할 수 없어 LUT 무결성 해시를 생성할 수 없습니다.');
+  }
   const header: OpenLutBinaryHeader = {
     schemaVersion: 1,
     treeVersion: table.treeVersion,
@@ -424,7 +544,7 @@ export async function encodeOpenLutBinary(
     seedCount,
     hasStrides,
     labelKo,
-    ...(payloadSha256 ? { payloadSha256 } : {}),
+    payloadSha256,
   };
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
   const out = new Uint8Array(8 + 4 + headerBytes.byteLength + payload.byteLength);
@@ -436,7 +556,10 @@ export async function encodeOpenLutBinary(
 }
 
 /** Decodes and verifies a `WLLUT1` binary LUT buffer into a `TimelessSeedTable`. */
-export async function decodeOpenLutBinary(buffer: ArrayBuffer | Uint8Array): Promise<TimelessSeedTable> {
+export async function decodeOpenLutBinary(
+  buffer: ArrayBuffer | Uint8Array,
+  catalog?: TimelessCatalog,
+): Promise<TimelessSeedTable> {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   if (bytes.byteLength < 12) {
     throw new Error('LUT 바이너리 파일이 너무 짧습니다.');
@@ -452,57 +575,125 @@ export async function decodeOpenLutBinary(buffer: ArrayBuffer | Uint8Array): Pro
     throw new Error('LUT 헤더 길이가 손상되었습니다.');
   }
   const headerText = new TextDecoder().decode(bytes.subarray(12, 12 + headerLen));
-  const header = JSON.parse(headerText) as OpenLutBinaryHeader;
-  if (header.schemaVersion !== 1 || !isValidTimelessFamily(header.family)) {
+  let rawHeader: unknown;
+  try {
+    rawHeader = JSON.parse(headerText);
+  } catch {
+    throw new Error('LUT 헤더 JSON 파싱에 실패했습니다.');
+  }
+  if (!rawHeader || typeof rawHeader !== 'object' || Array.isArray(rawHeader)) {
+    throw new Error('LUT 헤더 객체가 유효하지 않습니다.');
+  }
+  const h = rawHeader as Record<string, unknown>;
+  if (h.schemaVersion !== 1 || !isValidTimelessFamily(h.family)) {
     throw new Error('지원하지 않는 LUT 스키마 버전 또는 주얼 패밀리입니다.');
   }
-  const colCount = header.notableNodeIds.length;
-  const seedCount = header.seedCount;
-  const expectedPayload = seedCount * 4 + seedCount * colCount * 2 + (header.hasStrides ? seedCount * 2 : 0);
+  const treeVersion = h.treeVersion === '0_5' ? '0_5' : h.treeVersion === '1_0' ? '1_0' : null;
+  const socketId = typeof h.socketId === 'string' && /^\d{1,10}$/.test(h.socketId) ? h.socketId : null;
+  if (!treeVersion || !socketId) {
+    throw new Error('LUT 헤더의 트리 버전 또는 소켓 ID가 유효하지 않습니다.');
+  }
+  if (typeof h.hasStrides !== 'boolean') {
+    throw new Error('LUT 헤더의 `hasStrides` 필드가 유효하지 않습니다.');
+  }
+  const family = h.family;
+  const totalSeeds = totalSeedsForFamily(family);
+  if (
+    typeof h.seedCount !== 'number' ||
+    !Number.isInteger(h.seedCount) ||
+    h.seedCount < 0 ||
+    h.seedCount > totalSeeds
+  ) {
+    throw new Error(`LUT 헤더의 시드 개수(${String(h.seedCount)})가 유효 범위(0..${totalSeeds})를 벗어났습니다.`);
+  }
+  if (typeof h.payloadSha256 !== 'string' || !SHA256_HEX_RE.test(h.payloadSha256)) {
+    throw new Error('LUT 헤더에 유효한 SHA-256 무결성 해시(`payloadSha256`)가 없습니다.');
+  }
+
+  const { notableNodeIds, notablePalette } = validateLutColumnsAndPalette(
+    family,
+    treeVersion,
+    socketId,
+    h.notableNodeIds,
+    h.notablePalette,
+    catalog,
+  );
+  const colCount = notableNodeIds.length;
+  const paletteLen = notablePalette.length;
+  const rawSeedCount = h.seedCount;
+  const hasStrides = h.hasStrides;
+
+  const expectedPayload = rawSeedCount * 4 + rawSeedCount * colCount * 2 + (hasStrides ? rawSeedCount * 2 : 0);
   const payload = bytes.subarray(12 + headerLen);
   if (payload.byteLength !== expectedPayload) {
     throw new Error(`LUT 페이로드 크기 불일치 (기대 ${expectedPayload}B, 실제 ${payload.byteLength}B).`);
   }
-  if (header.payloadSha256) {
-    const actual = await sha256Hex(payload);
-    if (actual && actual !== header.payloadSha256) {
-      throw new Error('LUT SHA-256 무결성 검증에 실패했습니다.');
-    }
+
+  const actualSha = await sha256Hex(payload);
+  if (!actualSha) {
+    throw new Error('WebCrypto SHA-256을 사용할 수 없어 LUT 무결성을 검증할 수 없습니다.');
+  }
+  if (actualSha.toLowerCase() !== h.payloadSha256.toLowerCase()) {
+    throw new Error('LUT SHA-256 무결성 검증에 실패했습니다.');
   }
 
   const pv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-  let off = 0;
-  const seeds = new Int32Array(seedCount);
-  for (let i = 0; i < seedCount; i += 1) {
-    seeds[i] = pv.getInt32(off, true);
-    off += 4;
-  }
-  const matrix = new Uint16Array(seedCount * colCount);
-  for (let i = 0; i < seedCount * colCount; i += 1) {
-    matrix[i] = pv.getUint16(off, true);
-    off += 2;
-  }
-  let desecratedStrides: Uint8Array | undefined;
-  if (header.hasStrides) {
-    desecratedStrides = new Uint8Array(seedCount * 2);
-    desecratedStrides.set(payload.subarray(off, off + seedCount * 2));
+  const matrixByteOffset = rawSeedCount * 4;
+  const stridesByteOffset = matrixByteOffset + rawSeedCount * colCount * 2;
+
+  // Filter out-of-range seeds, deduplicate (last valid row wins), and validate matrix palette indices.
+  const rowBySeed = new Map<number, number>();
+  for (let r = 0; r < rawSeedCount; r += 1) {
+    const seed = pv.getInt32(r * 4, true);
+    if (!isValidTimelessSeed(family, seed)) continue;
+    const rowMatrixByte = matrixByteOffset + r * colCount * 2;
+    for (let c = 0; c < colCount; c += 1) {
+      const pal = pv.getUint16(rowMatrixByte + c * 2, true);
+      if (pal > paletteLen) {
+        throw new Error(`LUT 시드 #${seed}의 팔레트 인덱스(${pal})가 유효 범위(0..${paletteLen})를 벗어났습니다.`);
+      }
+    }
+    rowBySeed.set(seed, r);
   }
 
-  const totalSeeds = totalSeedsForFamily(header.family);
+  const sortedSeeds = [...rowBySeed.keys()].sort((a, b) => a - b);
+  const validCount = sortedSeeds.length;
+  const seeds = new Int32Array(validCount);
+  const matrix = new Uint16Array(validCount * colCount);
+  const desecratedStrides = hasStrides ? new Uint8Array(validCount * 2) : undefined;
+
+  for (let dst = 0; dst < validCount; dst += 1) {
+    const seed = sortedSeeds[dst];
+    const src = rowBySeed.get(seed)!;
+    seeds[dst] = seed;
+    const srcMatrixByte = matrixByteOffset + src * colCount * 2;
+    const dstBase = dst * colCount;
+    for (let c = 0; c < colCount; c += 1) {
+      matrix[dstBase + c] = pv.getUint16(srcMatrixByte + c * 2, true);
+    }
+    if (desecratedStrides) {
+      const s0 = payload[stridesByteOffset + src * 2];
+      const s1 = payload[stridesByteOffset + src * 2 + 1];
+      desecratedStrides[dst * 2] = s0 < colCount ? s0 : 255;
+      desecratedStrides[dst * 2 + 1] = s1 < colCount ? s1 : 255;
+    }
+  }
+
+  const labelKo = typeof h.labelKo === 'string' && h.labelKo.trim() ? h.labelKo : '오픈 LUT (.bin)';
   return {
-    treeVersion: header.treeVersion,
-    socketId: header.socketId,
-    family: header.family,
-    notableNodeIds: header.notableNodeIds,
-    notablePalette: header.notablePalette,
+    treeVersion,
+    socketId,
+    family,
+    notableNodeIds,
+    notablePalette,
     seeds,
     matrix,
     ...(desecratedStrides ? { desecratedStrides } : {}),
     coverage: {
-      knownSeeds: seedCount,
+      knownSeeds: validCount,
       totalSeeds,
-      kind: seedCount >= totalSeeds ? 'full_lut' : 'crowd_local',
-      labelKo: header.labelKo ?? '오픈 LUT (.bin)',
+      kind: validCount >= totalSeeds ? 'full_lut' : 'crowd_local',
+      labelKo,
     },
   };
 }
@@ -520,74 +711,150 @@ export class OpenLutBinaryProvider implements TimelessSeedProvider {
     this.tables.set(socketTableKey(table.treeVersion, table.socketId, table.family), table);
   }
 
-  async loadBinary(buffer: ArrayBuffer | Uint8Array): Promise<TimelessSeedTable> {
-    const table = await decodeOpenLutBinary(buffer);
+  async loadBinary(buffer: ArrayBuffer | Uint8Array, catalog?: TimelessCatalog): Promise<TimelessSeedTable> {
+    const table = await decodeOpenLutBinary(buffer, catalog);
     this.registerTable(table);
     return table;
   }
 
   loadJsonLut(rawText: string, catalog: TimelessCatalog): TimelessSeedTable[] {
-    const parsed = JSON.parse(rawText) as {
-      schemaVersion?: number;
-      kind?: string;
-      treeVersion?: '1_0' | '0_5';
-      family?: TimelessFamily;
-      labelKo?: string;
-      sockets?: Record<
-        string,
-        {
-          notableNodeIds: string[];
-          notablePalette: string[];
-          rows: Array<number[]>;
-          strides?: Array<[number, number]>;
-        }
-      >;
+    let rawParsed: unknown;
+    try {
+      rawParsed = JSON.parse(rawText);
+    } catch {
+      throw new Error('오픈 LUT JSON 파싱에 실패했습니다.');
+    }
+    if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+      throw new Error('지원하지 않는 오픈 LUT JSON 포맷입니다 (`kind: "wraeclast-timeless-lut"`).');
+    }
+    const parsed = rawParsed as {
+      schemaVersion?: unknown;
+      kind?: unknown;
+      treeVersion?: unknown;
+      family?: unknown;
+      labelKo?: unknown;
+      sockets?: unknown;
     };
+    const treeVersion = parsed.treeVersion === '0_5' ? '0_5' : parsed.treeVersion === '1_0' ? '1_0' : null;
     if (
       parsed.schemaVersion !== 1 ||
       parsed.kind !== 'wraeclast-timeless-lut' ||
-      (parsed.treeVersion !== '1_0' && parsed.treeVersion !== '0_5') ||
+      !treeVersion ||
       !isValidTimelessFamily(parsed.family) ||
-      !parsed.sockets
+      !parsed.sockets ||
+      typeof parsed.sockets !== 'object' ||
+      Array.isArray(parsed.sockets)
     ) {
       throw new Error('지원하지 않는 오픈 LUT JSON 포맷입니다 (`kind: "wraeclast-timeless-lut"`).');
     }
+    const family = parsed.family;
     const loaded: TimelessSeedTable[] = [];
-    const totalSeeds = totalSeedsForFamily(parsed.family);
-    for (const [socketId, sockData] of Object.entries(parsed.sockets)) {
-      if (!catalog.sockets[parsed.treeVersion]?.[socketId]) continue;
-      const colCount = sockData.notableNodeIds.length;
-      const seedCount = sockData.rows.length;
-      const seeds = new Int32Array(seedCount);
-      const matrix = new Uint16Array(seedCount * colCount);
-      const hasStrides = Array.isArray(sockData.strides) && sockData.strides.length === seedCount;
-      const desecratedStrides = hasStrides ? new Uint8Array(seedCount * 2) : undefined;
-      for (let r = 0; r < seedCount; r += 1) {
-        const row = sockData.rows[r];
-        seeds[r] = row[0] ?? 0;
-        const base = r * colCount;
+    const totalSeeds = totalSeedsForFamily(family);
+    const labelKo = typeof parsed.labelKo === 'string' && parsed.labelKo.trim() ? parsed.labelKo : '오픈 LUT (.json)';
+
+    for (const [socketId, rawSockData] of Object.entries(parsed.sockets as Record<string, unknown>)) {
+      if (!catalog.sockets[treeVersion]?.[socketId]) continue;
+      if (!rawSockData || typeof rawSockData !== 'object' || Array.isArray(rawSockData)) {
+        throw new Error(`오픈 LUT JSON 소켓 #${socketId} 데이터가 유효한 객체가 아닙니다.`);
+      }
+      const sockData = rawSockData as {
+        notableNodeIds?: unknown;
+        notablePalette?: unknown;
+        rows?: unknown;
+        strides?: unknown;
+      };
+      if (!Array.isArray(sockData.rows)) {
+        throw new Error(`오픈 LUT JSON 소켓 #${socketId}의 \`rows\` 필드가 배열이 아닙니다.`);
+      }
+      const { notableNodeIds, notablePalette } = validateLutColumnsAndPalette(
+        family,
+        treeVersion,
+        socketId,
+        sockData.notableNodeIds,
+        sockData.notablePalette,
+        catalog,
+      );
+      const colCount = notableNodeIds.length;
+      const paletteLen = notablePalette.length;
+      const rawRows = sockData.rows;
+      const hasStrides = Array.isArray(sockData.strides) && sockData.strides.length === rawRows.length;
+      const rawStrides = hasStrides ? (sockData.strides as unknown[]) : null;
+
+      // Filter invalid/missing seeds, deduplicate by seed (last valid wins), validate every cell strictly.
+      const bySeed = new Map<number, { cells: Uint16Array; stride0: number; stride1: number }>();
+      for (let r = 0; r < rawRows.length; r += 1) {
+        const row = rawRows[r];
+        if (!Array.isArray(row) || row.length === 0) continue;
+        const seed = row[0];
+        if (typeof seed !== 'number' || !isValidTimelessSeed(family, seed)) continue;
+
+        const cells = new Uint16Array(colCount);
         for (let c = 0; c < colCount; c += 1) {
-          matrix[base + c] = row[c + 1] ?? 0;
+          const rawCell = row[c + 1];
+          if (rawCell === undefined) {
+            cells[c] = 0;
+          } else if (
+            typeof rawCell !== 'number' ||
+            !Number.isInteger(rawCell) ||
+            rawCell < 0 ||
+            rawCell > paletteLen
+          ) {
+            throw new Error(
+              `오픈 LUT JSON 소켓 #${socketId} 시드 #${seed}의 팔레트 인덱스(${String(rawCell)})가 유효 범위(0..${paletteLen})를 벗어났습니다.`,
+            );
+          } else {
+            cells[c] = rawCell;
+          }
         }
-        if (desecratedStrides && sockData.strides) {
-          desecratedStrides[r * 2] = sockData.strides[r]?.[0] ?? 255;
-          desecratedStrides[r * 2 + 1] = sockData.strides[r]?.[1] ?? 255;
+
+        let stride0 = 255;
+        let stride1 = 255;
+        if (rawStrides) {
+          const pair = rawStrides[r];
+          if (Array.isArray(pair)) {
+            const s0 = pair[0];
+            const s1 = pair[1];
+            if (typeof s0 === 'number' && Number.isInteger(s0) && s0 >= 0 && s0 < colCount) stride0 = s0;
+            if (typeof s1 === 'number' && Number.isInteger(s1) && s1 >= 0 && s1 < colCount) stride1 = s1;
+          }
+        }
+        bySeed.set(seed, { cells, stride0, stride1 });
+      }
+
+      const sortedSeeds = [...bySeed.keys()].sort((a, b) => a - b);
+      const validCount = sortedSeeds.length;
+      const seeds = new Int32Array(validCount);
+      const matrix = new Uint16Array(validCount * colCount);
+      const desecratedStrides = hasStrides ? new Uint8Array(validCount * 2) : undefined;
+
+      for (let dst = 0; dst < validCount; dst += 1) {
+        const seed = sortedSeeds[dst];
+        const entry = bySeed.get(seed)!;
+        seeds[dst] = seed;
+        const base = dst * colCount;
+        for (let c = 0; c < colCount; c += 1) {
+          matrix[base + c] = entry.cells[c];
+        }
+        if (desecratedStrides) {
+          desecratedStrides[dst * 2] = entry.stride0;
+          desecratedStrides[dst * 2 + 1] = entry.stride1;
         }
       }
+
       const table: TimelessSeedTable = {
-        treeVersion: parsed.treeVersion,
+        treeVersion,
         socketId,
-        family: parsed.family,
-        notableNodeIds: sockData.notableNodeIds,
-        notablePalette: sockData.notablePalette,
+        family,
+        notableNodeIds,
+        notablePalette,
         seeds,
         matrix,
         ...(desecratedStrides ? { desecratedStrides } : {}),
         coverage: {
-          knownSeeds: seedCount,
+          knownSeeds: validCount,
           totalSeeds,
-          kind: seedCount >= totalSeeds ? 'full_lut' : 'crowd_local',
-          labelKo: parsed.labelKo ?? '오픈 LUT (.json)',
+          kind: validCount >= totalSeeds ? 'full_lut' : 'crowd_local',
+          labelKo,
         },
       };
       this.registerTable(table);
@@ -603,28 +870,7 @@ export class OpenLutBinaryProvider implements TimelessSeedProvider {
   async resolveSeed(query: TimelessSeedQuery): Promise<Record<string, string> | null> {
     const table = this.tables.get(socketTableKey(query.treeVersion, query.socketId, query.family));
     if (!table) return null;
-    // Binary search on sorted seeds array.
-    let lo = 0;
-    let hi = table.seeds.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >>> 1;
-      const cur = table.seeds[mid];
-      if (cur === query.seed) {
-        const out: Record<string, string> = {};
-        const colCount = table.notableNodeIds.length;
-        const base = mid * colCount;
-        for (let c = 0; c < colCount; c += 1) {
-          const pal = table.matrix[base + c];
-          if (pal > 0 && pal <= table.notablePalette.length) {
-            out[table.notableNodeIds[c]] = table.notablePalette[pal - 1];
-          }
-        }
-        return out;
-      }
-      if (cur < query.seed) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    return null;
+    return resolveSeedFromTable(table, query.seed);
   }
 
   async getSocketTable(
@@ -682,35 +928,46 @@ export class CompositeTimelessSeedProvider implements TimelessSeedProvider {
     if (!lutTable) return localTable;
     if (!localTable || localTable.seeds.length === 0) return lutTable;
 
-    // Fast merge: clone LUT matrix and overlay local seeds (appending any new seeds).
+    // Sorted two-pointer merge keeping `seeds` strictly ascending for O(log N) binary search.
     const colCount = lutTable.notableNodeIds.length;
     const lutColByNode = new Map<string, number>();
     lutTable.notableNodeIds.forEach((id, idx) => lutColByNode.set(id, idx));
     const lutPalById = new Map<string, number>();
     lutTable.notablePalette.forEach((id, idx) => lutPalById.set(id, idx + 1));
 
-    const lutSeedToRow = new Map<number, number>();
-    for (let r = 0; r < lutTable.seeds.length; r += 1) {
-      lutSeedToRow.set(lutTable.seeds[r], r);
+    const lutLen = lutTable.seeds.length;
+    const localLen = localTable.seeds.length;
+    const mergedPlan: Array<{ seed: number; lutRow: number; localRow: number }> = [];
+    let li = 0;
+    let ri = 0;
+    while (li < lutLen && ri < localLen) {
+      const ls = lutTable.seeds[li];
+      const rs = localTable.seeds[ri];
+      if (ls < rs) {
+        mergedPlan.push({ seed: ls, lutRow: li, localRow: -1 });
+        li += 1;
+      } else if (rs < ls) {
+        mergedPlan.push({ seed: rs, lutRow: -1, localRow: ri });
+        ri += 1;
+      } else {
+        mergedPlan.push({ seed: ls, lutRow: li, localRow: ri });
+        li += 1;
+        ri += 1;
+      }
+    }
+    while (li < lutLen) {
+      mergedPlan.push({ seed: lutTable.seeds[li], lutRow: li, localRow: -1 });
+      li += 1;
+    }
+    while (ri < localLen) {
+      mergedPlan.push({ seed: localTable.seeds[ri], lutRow: -1, localRow: ri });
+      ri += 1;
     }
 
-    const extraLocalRows: number[] = [];
-    for (let lr = 0; lr < localTable.seeds.length; lr += 1) {
-      if (!lutSeedToRow.has(localTable.seeds[lr])) extraLocalRows.push(lr);
-    }
-
-    const totalRows = lutTable.seeds.length + extraLocalRows.length;
+    const totalRows = mergedPlan.length;
     const seeds = new Int32Array(totalRows);
     const matrix = new Uint16Array(totalRows * colCount);
-    seeds.set(lutTable.seeds, 0);
-    matrix.set(lutTable.matrix, 0);
-
-    let desecratedStrides: Uint8Array | undefined;
-    if (lutTable.desecratedStrides) {
-      desecratedStrides = new Uint8Array(totalRows * 2);
-      desecratedStrides.set(lutTable.desecratedStrides, 0);
-      desecratedStrides.fill(255, lutTable.seeds.length * 2);
-    }
+    const desecratedStrides = lutTable.desecratedStrides ? new Uint8Array(totalRows * 2) : undefined;
 
     const writeLocalRow = (destRow: number, localRow: number) => {
       const destBase = destRow * colCount;
@@ -726,17 +983,23 @@ export class CompositeTimelessSeedProvider implements TimelessSeedProvider {
       }
     };
 
-    for (let lr = 0; lr < localTable.seeds.length; lr += 1) {
-      const existingRow = lutSeedToRow.get(localTable.seeds[lr]);
-      if (existingRow !== undefined) {
-        writeLocalRow(existingRow, lr);
+    for (let dst = 0; dst < totalRows; dst += 1) {
+      const { seed, lutRow, localRow } = mergedPlan[dst];
+      seeds[dst] = seed;
+      if (lutRow >= 0) {
+        const srcOff = lutRow * colCount;
+        matrix.set(lutTable.matrix.subarray(srcOff, srcOff + colCount), dst * colCount);
+        if (desecratedStrides && lutTable.desecratedStrides) {
+          desecratedStrides[dst * 2] = lutTable.desecratedStrides[lutRow * 2];
+          desecratedStrides[dst * 2 + 1] = lutTable.desecratedStrides[lutRow * 2 + 1];
+        }
+      } else if (desecratedStrides) {
+        desecratedStrides[dst * 2] = 255;
+        desecratedStrides[dst * 2 + 1] = 255;
       }
-    }
-    for (let i = 0; i < extraLocalRows.length; i += 1) {
-      const lr = extraLocalRows[i];
-      const destRow = lutTable.seeds.length + i;
-      seeds[destRow] = localTable.seeds[lr];
-      writeLocalRow(destRow, lr);
+      if (localRow >= 0) {
+        writeLocalRow(dst, localRow);
+      }
     }
 
     const totalSeeds = totalSeedsForFamily(family);

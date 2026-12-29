@@ -9,9 +9,11 @@ import {
 import {
   CompositeTimelessSeedProvider,
   LocalLedgerProvider,
+  OPEN_LUT_BINARY_MAGIC,
   OpenLutBinaryProvider,
   decodeOpenLutBinary,
   encodeOpenLutBinary,
+  resolveSeedFromTable,
 } from '../src/engine/timelessSeedProvider';
 import { createMemoryVaultBackend } from '../src/services/localVaultDb';
 import { searchTimelessSeedsAsync } from '../src/services/timelessSearchClient';
@@ -210,6 +212,85 @@ describe('timelessRanker & 30,899-seed performance', () => {
     });
     expect(single.dpsDelta).toBeCloseTo(68.5, 4);
   });
+
+  it('subtracts original allocated keystone removal loss in both rankTimelessSeeds and computeTimelessNetImpact', () => {
+    const colCount = SOCKET_28544.notableIds.length;
+    const seeds = new Int32Array([300]);
+    const matrix = new Uint16Array(colCount);
+    matrix[0] = 5; // +5000 dps100
+    matrix[1] = 1; // +1000 dps100
+
+    const table: TimelessSeedTable = {
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'heroic',
+      notableNodeIds: SOCKET_28544.notableIds,
+      notablePalette: HEROIC_PALETTE,
+      seeds,
+      matrix,
+      coverage: { knownSeeds: 1, totalSeeds: 7901, kind: 'crowd_local', labelKo: 'Test' },
+    };
+
+    const ksId = '60001';
+    const baseProbe = makeProbe('heroic');
+    const probe: TimelessProbeResult = {
+      ...baseProbe,
+      lostDps100: { ...baseProbe.lostDps100, [ksId]: 2200 },
+      lostEhp100: { ...baseProbe.lostEhp100, [ksId]: 1500 },
+    };
+    const selected = [SOCKET_28544.notableIds[0], SOCKET_28544.notableIds[1]];
+
+    // With Olroth (+5000 dps100, -1000 ehp100) replacing allocated keystone (-2200 dps100, -1500 ehp100):
+    // DPS = (5000 + 1000) - (800 + 600) - 2200 + 5000 = 7400 -> 74.0
+    const withLeader = rankTimelessSeeds(table, {
+      mode: 'best_dps',
+      family: 'heroic',
+      socketId: '28544',
+      selectedNodeIds: selected,
+      probe,
+      leader: 'Olroth',
+      countedKeystoneNodeIds: [ksId],
+    });
+    expect(withLeader.groups[0].row.dpsDelta).toBeCloseTo(74, 4);
+
+    const singleWithLeader = computeTimelessNetImpact({
+      conqueredNotables: {
+        [selected[0]]: HEROIC_PALETTE[4],
+        [selected[1]]: HEROIC_PALETTE[0],
+      },
+      selectedNodeIds: selected,
+      probe,
+      leader: 'Olroth',
+      countedKeystoneNodeIds: [ksId],
+    });
+    expect(singleWithLeader.dpsDelta).toBeCloseTo(74, 4);
+    expect(singleWithLeader.ehpDelta).toBeCloseTo(withLeader.groups[0].row.ehpDelta, 4);
+
+    // Without a leader selected (Any leader), original keystone removal loss is STILL subtracted:
+    // DPS = (5000 + 1000) - (800 + 600) - 2200 = 2400 -> 24.0
+    const anyLeader = rankTimelessSeeds(table, {
+      mode: 'best_dps',
+      family: 'heroic',
+      socketId: '28544',
+      selectedNodeIds: selected,
+      probe,
+      leader: null,
+      countedKeystoneNodeIds: [ksId],
+    });
+    expect(anyLeader.groups[0].row.dpsDelta).toBeCloseTo(24, 4);
+
+    const singleAnyLeader = computeTimelessNetImpact({
+      conqueredNotables: {
+        [selected[0]]: HEROIC_PALETTE[4],
+        [selected[1]]: HEROIC_PALETTE[0],
+      },
+      selectedNodeIds: selected,
+      probe,
+      leader: null,
+      countedKeystoneNodeIds: [ksId],
+    });
+    expect(singleAnyLeader.dpsDelta).toBeCloseTo(24, 4);
+  });
 });
 
 describe('LocalLedgerProvider, OpenLutBinaryProvider & CompositeTimelessSeedProvider', () => {
@@ -282,18 +363,18 @@ describe('LocalLedgerProvider, OpenLutBinaryProvider & CompositeTimelessSeedProv
     };
 
     const bin = await encodeOpenLutBinary(table, 'Test Binary LUT');
-    const decoded = await decodeOpenLutBinary(bin);
+    const decoded = await decodeOpenLutBinary(bin, catalog);
     expect(Array.from(decoded.seeds)).toEqual([1000, 5112]);
     expect(decoded.matrix[1 * colCount + idx13542]).toBe(2);
 
     // Tampering a payload byte fails SHA-256 verification
     const corrupted = new Uint8Array(bin);
     corrupted[corrupted.length - 1] ^= 0xff;
-    await expect(decodeOpenLutBinary(corrupted)).rejects.toThrow(/SHA-256/);
+    await expect(decodeOpenLutBinary(corrupted, catalog)).rejects.toThrow(/SHA-256/);
 
-    // Composite provider overlays LocalLedger on top of OpenLutBinaryProvider
+    // Composite provider overlays LocalLedger on top of OpenLutBinaryProvider & keeps seeds strictly sorted
     const lut = new OpenLutBinaryProvider();
-    await lut.loadBinary(bin);
+    await lut.loadBinary(bin, catalog);
     const local = new LocalLedgerProvider(catalog, createMemoryVaultBackend());
     await local.saveSeed({
       treeVersion: '1_0',
@@ -306,8 +387,8 @@ describe('LocalLedgerProvider, OpenLutBinaryProvider & CompositeTimelessSeedProv
       treeVersion: '1_0',
       socketId: '28544',
       family: 'heroic',
-      seed: 7777,
-      notables: { '13542': 'kalguur_notable10' }, // appends new seed
+      seed: 500,
+      notables: { '13542': 'kalguur_notable10' }, // smaller than existing LUT seeds -> must remain sorted!
     });
 
     const composite = new CompositeTimelessSeedProvider(local, lut);
@@ -316,6 +397,185 @@ describe('LocalLedgerProvider, OpenLutBinaryProvider & CompositeTimelessSeedProv
 
     const merged = await composite.getSocketTable('1_0', '28544', 'heroic');
     expect(merged).not.toBeNull();
-    expect(Array.from(merged!.seeds)).toEqual([1000, 5112, 7777]);
+    expect(Array.from(merged!.seeds)).toEqual([500, 1000, 5112]);
+    // Binary search resolution works on every seed in the merged table (including off-page seeds)
+    expect(resolveSeedFromTable(merged!, 500)?.['13542']).toBe('kalguur_notable10');
+    expect(resolveSeedFromTable(merged!, 5112)?.['13542']).toBe('kalguur_notable30');
+    expect(resolveSeedFromTable(merged!, 1234)).toBeNull();
+  });
+
+  it('enforces mandatory SHA-256 verification and strict header/payload validation in decodeOpenLutBinary', async () => {
+    const colCount = SOCKET_28544.notableIds.length;
+    const idx13542 = SOCKET_28544.notableIds.indexOf('13542');
+
+    // Helper to pack raw WLLUT1 frame with custom header
+    const packRaw = (headerObj: Record<string, unknown>, payload: Uint8Array): Uint8Array => {
+      const headerBytes = new TextEncoder().encode(JSON.stringify(headerObj));
+      const out = new Uint8Array(8 + 4 + headerBytes.byteLength + payload.byteLength);
+      for (let i = 0; i < 8; i += 1) out[i] = OPEN_LUT_BINARY_MAGIC.charCodeAt(i);
+      new DataView(out.buffer).setUint32(8, headerBytes.byteLength, true);
+      out.set(headerBytes, 12);
+      out.set(payload, 12 + headerBytes.byteLength);
+      return out;
+    };
+
+    // 1. Missing payloadSha256 is rejected (integrity verification cannot be silently skipped)
+    const emptyPayload = new Uint8Array(0);
+    const noHashFrame = packRaw(
+      {
+        schemaVersion: 1,
+        treeVersion: '1_0',
+        socketId: '28544',
+        family: 'heroic',
+        notableNodeIds: SOCKET_28544.notableIds,
+        notablePalette: HEROIC_PALETTE,
+        seedCount: 0,
+        hasStrides: false,
+      },
+      emptyPayload,
+    );
+    await expect(decodeOpenLutBinary(noHashFrame, catalog)).rejects.toThrow(/SHA-256/);
+
+    // 2. Unknown socketId is rejected when catalog is provided
+    const validTable: TimelessSeedTable = {
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'heroic',
+      notableNodeIds: SOCKET_28544.notableIds,
+      notablePalette: HEROIC_PALETTE,
+      seeds: new Int32Array([1000]),
+      matrix: new Uint16Array(colCount),
+      coverage: { knownSeeds: 1, totalSeeds: 7901, kind: 'crowd_local', labelKo: 'Valid' },
+    };
+    const unknownSocketBin = await encodeOpenLutBinary({ ...validTable, socketId: '999999' });
+    await expect(decodeOpenLutBinary(unknownSocketBin, catalog)).rejects.toThrow(/트리에 없습니다/);
+
+    // 3. Out-of-range matrix palette index in .bin payload is rejected
+    const badPalMatrix = new Uint16Array(colCount);
+    badPalMatrix[idx13542] = HEROIC_PALETTE.length + 5;
+    const badPalBin = await encodeOpenLutBinary({ ...validTable, matrix: badPalMatrix });
+    await expect(decodeOpenLutBinary(badPalBin, catalog)).rejects.toThrow(/팔레트 인덱스/);
+
+    // 4. Out-of-range and duplicate seeds in .bin are filtered/deduped and sorted ascending
+    const dirtyMatrix = new Uint16Array(4 * colCount);
+    dirtyMatrix[idx13542] = 1; // row 0: invalid seed 0 -> skipped
+    dirtyMatrix[colCount + idx13542] = 2; // row 1: seed 5112 (older)
+    dirtyMatrix[2 * colCount + idx13542] = 3; // row 2: seed 1000
+    dirtyMatrix[3 * colCount + idx13542] = 4; // row 3: seed 5112 (duplicate, last wins)
+    const dirtyBin = await encodeOpenLutBinary({
+      ...validTable,
+      seeds: new Int32Array([0, 5112, 1000, 5112]),
+      matrix: dirtyMatrix,
+    });
+    const cleaned = await decodeOpenLutBinary(dirtyBin, catalog);
+    expect(Array.from(cleaned.seeds)).toEqual([1000, 5112]);
+    expect(cleaned.coverage.knownSeeds).toBe(2);
+    expect(cleaned.coverage.kind).toBe('crowd_local');
+    expect(resolveSeedFromTable(cleaned, 5112)?.['13542']).toBe(HEROIC_PALETTE[3]);
+
+    // 5. Missing crypto.subtle throws instead of silently skipping SHA-256 verification
+    const validBin = await encodeOpenLutBinary(validTable);
+    const origCryptoDesc = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
+    try {
+      await expect(decodeOpenLutBinary(validBin, catalog)).rejects.toThrow(/WebCrypto SHA-256/);
+    } finally {
+      if (origCryptoDesc) {
+        Object.defineProperty(globalThis, 'crypto', origCryptoDesc);
+      }
+    }
+  });
+
+  it('validates seeds, deduplicates, sorts, and rejects out-of-range matrix cells in loadJsonLut', async () => {
+    const lut = new OpenLutBinaryProvider();
+    const nodeA = SOCKET_28544.notableIds[0];
+    const nodeB = SOCKET_28544.notableIds[1];
+
+    // Unsorted, duplicate, missing-seed, and out-of-range seed rows are filtered/deduped/sorted cleanly
+    const tables = lut.loadJsonLut(
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: 'wraeclast-timeless-lut',
+        treeVersion: '1_0',
+        family: 'heroic',
+        sockets: {
+          '28544': {
+            notableNodeIds: [nodeA, nodeB],
+            notablePalette: HEROIC_PALETTE,
+            rows: [
+              [], // missing seed -> skipped (must NOT become seed 0)
+              [99999, 1, 2], // out-of-range seed -> skipped
+              [5112, 1, 2], // older duplicate
+              [1000, 3, 4], // unsorted order
+              [5112, 5, 6], // newer duplicate -> wins
+            ],
+          },
+        },
+      }),
+      catalog,
+    );
+    expect(tables).toHaveLength(1);
+    expect(Array.from(tables[0].seeds)).toEqual([1000, 5112]);
+    expect(tables[0].coverage.knownSeeds).toBe(2);
+    expect(tables[0].coverage.kind).toBe('crowd_local');
+    expect(await lut.resolveSeed({ treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 0 })).toBeNull();
+    expect(await lut.resolveSeed({ treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 5112 })).toEqual({
+      [nodeA]: HEROIC_PALETTE[4],
+      [nodeB]: HEROIC_PALETTE[5],
+    });
+
+    // Negative or oversized palette indices throw instead of wrapping silently in Uint16Array
+    const makeBadCellJson = (badVal: unknown) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: 'wraeclast-timeless-lut',
+        treeVersion: '1_0',
+        family: 'heroic',
+        sockets: {
+          '28544': {
+            notableNodeIds: [nodeA],
+            notablePalette: HEROIC_PALETTE,
+            rows: [[5112, badVal]],
+          },
+        },
+      });
+    expect(() => lut.loadJsonLut(makeBadCellJson(-1), catalog)).toThrow(/팔레트 인덱스/);
+    expect(() => lut.loadJsonLut(makeBadCellJson(HEROIC_PALETTE.length + 1), catalog)).toThrow(/팔레트 인덱스/);
+    expect(() => lut.loadJsonLut(makeBadCellJson(70000), catalog)).toThrow(/팔레트 인덱스/);
+    expect(() => lut.loadJsonLut(makeBadCellJson(1.5), catalog)).toThrow(/팔레트 인덱스/);
+  });
+
+  it('resolves off-page seeds with Undying Hate Desecrated strides via resolveSeedFromTable', () => {
+    const colCount = SOCKET_28544.notableIds.length;
+    const seeds = new Int32Array(45);
+    const matrix = new Uint16Array(45 * colCount);
+    const strides = new Uint8Array(45 * 2);
+    for (let r = 0; r < 45; r += 1) {
+      seeds[r] = 100 + r;
+      matrix[r * colCount] = (r % 5) + 1;
+      matrix[r * colCount + 1] = ((r + 1) % 5) + 1;
+      strides[r * 2] = 0;
+      strides[r * 2 + 1] = 1;
+    }
+    const table: TimelessSeedTable = {
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'hate',
+      notableNodeIds: SOCKET_28544.notableIds,
+      notablePalette: HATE_PALETTE,
+      seeds,
+      matrix,
+      desecratedStrides: strides,
+      coverage: { knownSeeds: 45, totalSeeds: 30899, kind: 'crowd_local', labelKo: 'Paged Hate LUT' },
+    };
+
+    // Resolve seed 140 (index 40 -> page 2 when pageSize = 30) directly with Desecrated stride applied
+    const mapped = resolveSeedFromTable(table, 140, {
+      desecratedIds: ['abyss_notable_override_24'],
+      selectedNodeIds: new Set([SOCKET_28544.notableIds[0], SOCKET_28544.notableIds[1]]),
+    });
+    expect(mapped).not.toBeNull();
+    expect(mapped![SOCKET_28544.notableIds[0]]).toBe('abyss_notable_override_24');
+    expect(mapped![SOCKET_28544.notableIds[1]]).toBe(HATE_PALETTE[(41 % 5)]);
   });
 });
