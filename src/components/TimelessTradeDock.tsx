@@ -7,13 +7,16 @@ import {
 } from '../engine/timelessTrade';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { writeClipboard } from '../services/nativeBridge';
-import { searchAndFetchTrade2Listings, type Trade2SearchQuery } from '../services/trade2Client';
+import {
+  searchAndFetchTrade2Listings,
+  type Trade2SearchAndFetchData,
+  type Trade2SearchQuery,
+} from '../services/trade2Client';
 import type {
   TimelessCatalog,
   TimelessFamily,
   TimelessLeader,
   TimelessLivePriceListing,
-  TimelessLivePriceSummary,
   TimelessPoolNotableRank,
   TimelessTradeRealm,
 } from '../types/timeless';
@@ -64,7 +67,7 @@ export function TimelessTradeDock({
   const [visitedBatches, setVisitedBatches] = useState<Record<string, boolean>>({});
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
-  const [liveResult, setLiveResult] = useState<TimelessLivePriceSummary | null>(null);
+  const [liveRaw, setLiveRaw] = useState<{ data: Trade2SearchAndFetchData; browserUrl: string } | null>(null);
   const liveFetchGenRef = useRef(0);
 
   // Auto-select the best non-empty scope when switching between search results & single seed inspect.
@@ -106,13 +109,29 @@ export function TimelessTradeDock({
     : '';
   const isVisited = Boolean(visitKey && visitedBatches[visitKey]);
 
-  // Clear stale live price summary when the active batch or search parameters change
+  // Clear stale live price response when the active batch or search query parameters change
   useEffect(() => {
     liveFetchGenRef.current += 1;
     setLiveLoading(false);
     setLiveError(null);
-    setLiveResult(null);
+    setLiveRaw(null);
   }, [visitKey]);
+
+  // Re-derive live listing summary reactively whenever Undying Hate `desecratedIds` changes
+  // so `훼손 N일치` badges update immediately without extra Trade2 requests.
+  const liveResult = useMemo(() => {
+    if (!liveRaw) return null;
+    return summarizeTimelessLiveListings(liveRaw.data.entries, {
+      family,
+      total: liveRaw.data.total,
+      browserUrl: liveRaw.browserUrl,
+      fetchedAt: liveRaw.data.fetchedAt,
+      cached: liveRaw.data.cached,
+      desecratedIds,
+      catalog,
+      maxListings: 5,
+    });
+  }, [liveRaw, family, desecratedIds, catalog]);
 
   const handleOpenBatch = async (overrideUrl?: string) => {
     const targetUrl = overrideUrl ?? currentBatch?.url;
@@ -141,7 +160,7 @@ export function TimelessTradeDock({
       });
       if (liveFetchGenRef.current !== gen) return;
       if (!res.ok) {
-        setLiveResult(null);
+        setLiveRaw(null);
         setLiveError(res.error);
         onNotify?.(
           res.desktopRequired ? 'gold' : 'crimson',
@@ -150,23 +169,13 @@ export function TimelessTradeDock({
         );
         return;
       }
-      const summary = summarizeTimelessLiveListings(res.data.entries, {
-        family,
-        total: res.data.total,
-        browserUrl: res.browserUrl,
-        fetchedAt: res.data.fetchedAt,
-        cached: res.data.cached,
-        desecratedIds,
-        catalog,
-        maxListings: 5,
-      });
-      setLiveResult(summary);
-      if (summary.total === 0) {
+      setLiveRaw({ data: res.data, browserUrl: res.browserUrl });
+      if (Math.max(res.data.total, res.data.entries.length) === 0) {
         onNotify?.('gold', '라이브 매물 없음', `배치 ${safeIdx + 1}의 ${currentBatch.seeds.length}개 시드에 등록된 매물이 없습니다.`);
       }
     } catch (err) {
       if (liveFetchGenRef.current !== gen) return;
-      setLiveResult(null);
+      setLiveRaw(null);
       const msg = err instanceof Error ? err.message : '라이브 시세 조회 중 오류가 발생했습니다.';
       setLiveError(msg);
       onNotify?.('crimson', '라이브 시세 조회 실패', msg);

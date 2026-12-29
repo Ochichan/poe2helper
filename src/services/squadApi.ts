@@ -232,6 +232,7 @@ export const squadApi = {
       socketId?: string;
       family?: TimelessFamily;
       seed?: number;
+      afterSeed?: number;
       limit?: number;
     } = {},
     signal?: AbortSignal,
@@ -241,9 +242,15 @@ export const squadApi = {
     if (params.socketId) qs.set('socketId', params.socketId);
     if (params.family) qs.set('family', params.family);
     if (params.seed !== undefined) qs.set('seed', String(params.seed));
+    if (params.afterSeed !== undefined) qs.set('afterSeed', String(params.afterSeed));
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     const q = qs.size ? `?${qs}` : '';
-    return apiRequest<{ records: SquadTimelessSeedRecord[]; total: number }>(
+    return apiRequest<{
+      records: SquadTimelessSeedRecord[];
+      total: number;
+      hasMore?: boolean;
+      nextAfterSeed?: number | null;
+    }>(
       serverUrl,
       `/api/squad/timeless-seeds${q}`,
       { token, signal },
@@ -279,7 +286,12 @@ export const squadApi = {
       leader?: TimelessLeader;
     }>,
   ) {
-    return apiRequest<{ saved: number; skipped: number; records: SquadTimelessSeedRecord[] }>(
+    return apiRequest<{
+      saved: number;
+      skipped: number;
+      records: SquadTimelessSeedRecord[];
+      errors?: Array<{ index: number; seed?: number; status?: number; error: string }>;
+    }>(
       serverUrl,
       '/api/squad/timeless-seeds',
       {

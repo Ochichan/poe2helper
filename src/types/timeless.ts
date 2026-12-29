@@ -204,7 +204,7 @@ export interface TimelessPickStatConstraint {
 }
 
 export interface TimelessSearchRequest {
-  mode: 'best_dps' | 'best_ehp' | 'pick_stats';
+  mode: 'best_dps' | 'best_ehp' | 'best_balanced' | 'pick_stats';
   family: TimelessFamily;
   socketId: string;
   selectedNodeIds: string[];

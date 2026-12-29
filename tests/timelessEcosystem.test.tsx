@@ -99,7 +99,7 @@ describe('Phase 3B: Squad Server Shared Timeless Seed DB & 3-Layer Composite Pro
     });
     await squadApi.createSquadRoom(base, reg3.token, { name: '별도 파티', inviteCode: 'isolated-room-1' });
 
-    // Validation rejects out-of-range seeds & Desecrated overrides in shared seed table
+    // Validation rejects out-of-range seeds, unknown sockets, out-of-radius nodes, unknown legion IDs, & Desecrated overrides
     await expect(
       squadApi.saveTimelessSeed(base, reg1.token, {
         treeVersion: '1_0',
@@ -107,6 +107,36 @@ describe('Phase 3B: Squad Server Shared Timeless Seed DB & 3-Layer Composite Pro
         family: 'heroic',
         seed: 99999,
         notables: { '13542': 'kalguur_notable30' },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      squadApi.saveTimelessSeed(base, reg1.token, {
+        treeVersion: '1_0',
+        socketId: '999999', // unknown socketId
+        family: 'heroic',
+        seed: 5112,
+        notables: { '13542': 'kalguur_notable30' },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      squadApi.saveTimelessSeed(base, reg1.token, {
+        treeVersion: '1_0',
+        socketId: '28544',
+        family: 'heroic',
+        seed: 5112,
+        notables: { '2254': 'kalguur_notable30' }, // node 2254 is outside socket 28544 radius
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      squadApi.saveTimelessSeed(base, reg1.token, {
+        treeVersion: '1_0',
+        socketId: '28544',
+        family: 'heroic',
+        seed: 5112,
+        notables: { '13542': 'kalguur_notable99' }, // nonexistent catalog notable
       }),
     ).rejects.toThrow();
 
@@ -152,6 +182,40 @@ describe('Phase 3B: Squad Server Shared Timeless Seed DB & 3-Layer Composite Pro
     });
     expect(confirmed.record.confirmations).toBe(2);
 
+    // Conflicting overwrite by non-author User B returns 409 Conflict and preserves author + confirmations
+    const conflictResp = await fetch(`${base}/api/squad/timeless-seeds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reg2.token}` },
+      body: JSON.stringify({
+        treeVersion: '1_0',
+        socketId: '28544',
+        family: 'heroic',
+        seed: 5112,
+        notables: { '13542': 'kalguur_notable5' },
+      }),
+    });
+    expect(conflictResp.status).toBe(409);
+    const afterConflict = await squadApi.listTimelessSeeds(base, reg1.token, {
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'heroic',
+      seed: 5112,
+    });
+    expect(afterConflict.records[0].authorName).toBe('유배자A');
+    expect(afterConflict.records[0].confirmations).toBe(2);
+    expect(afterConflict.records[0].leader).toBe('Vorana');
+
+    // Original author User A updating mapping resets confirmations and drops stale leader when omitted
+    const authorEdit = await squadApi.saveTimelessSeed(base, reg1.token, {
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'heroic',
+      seed: 5112,
+      notables: { '13542': 'kalguur_notable30', '33922': 'kalguur_notable2' },
+    });
+    expect(authorEdit.record.confirmations).toBe(1);
+    expect(authorEdit.record.leader).toBeUndefined();
+
     // User C in isolated room sees 0 seeds
     const isolatedList = await squadApi.listTimelessSeeds(base, reg3.token, {
       treeVersion: '1_0',
@@ -171,7 +235,7 @@ describe('Phase 3B: Squad Server Shared Timeless Seed DB & 3-Layer Composite Pro
       }),
     ).rejects.toThrow();
 
-    // Batch upload saves valid rows and skips invalid ones
+    // Batch upload saves valid rows, skips invalid/conflicting rows, and reports per-item error details
     const batchRes = await squadApi.saveTimelessSeedsBatch(base, reg2.token, [
       {
         treeVersion: '1_0',
@@ -184,12 +248,22 @@ describe('Phase 3B: Squad Server Shared Timeless Seed DB & 3-Layer Composite Pro
         treeVersion: '1_0',
         socketId: '28544',
         family: 'heroic',
-        seed: 12, // invalid (< 100) -> skipped
+        seed: 12, // invalid (< 100) -> skipped with index 1
         notables: { '13542': 'kalguur_notable5' },
+      },
+      {
+        treeVersion: '1_0',
+        socketId: '28544',
+        family: 'heroic',
+        seed: 5112, // conflicting non-author overwrite -> skipped with status 409
+        notables: { '13542': 'kalguur_notable9' },
       },
     ]);
     expect(batchRes.saved).toBe(1);
-    expect(batchRes.skipped).toBe(1);
+    expect(batchRes.skipped).toBe(2);
+    expect(batchRes.errors).toHaveLength(2);
+    expect(batchRes.errors![0]).toMatchObject({ index: 1, seed: 12, status: 400 });
+    expect(batchRes.errors![1]).toMatchObject({ index: 2, seed: 5112, status: 409 });
 
     // 3-layer CompositeTimelessSeedProvider: Local > Squad > Open LUT
     const colCount = SOCKET_28544.notableIds.length;
@@ -248,6 +322,112 @@ describe('Phase 3B: Squad Server Shared Timeless Seed DB & 3-Layer Composite Pro
       seed: 5112,
     });
     expect(del.deleted).toBe(true);
+  });
+
+  it('paginates >2000 squad seeds cleanly, rolls back batch DB write failures, and ignores late writes after logout', async () => {
+    // 1. Keyset pagination > 2000 records against real server
+    const base = await startTestServer();
+    const reg = await squadApi.register(base, {
+      username: 'pager_user',
+      displayName: '페이저',
+      password: 'password1',
+      inviteCode: 'timeless-test',
+      starterBuild: '위치',
+    });
+    // Bulk-seed 2,005 rows directly into the test server's SQLite store (seeds 100..2104)
+    const serverStore = activeServer!.store as unknown as {
+      db: { exec: (sql: string) => void; prepare: (sql: string) => { run: (...args: unknown[]) => void } };
+    };
+    const now = new Date().toISOString();
+    serverStore.db.exec('BEGIN IMMEDIATE');
+    const insertStmt = serverStore.db.prepare(
+      `INSERT INTO timeless_seeds (
+        squad_id, tree_version, socket_id, family, seed, leader,
+        notables_json, author_id, author_name, confirmers_json, confirmations, updated_at
+      ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 1, ?)`,
+    );
+    const notablesJson = JSON.stringify({ '13542': 'kalguur_notable1' });
+    const confirmersJson = JSON.stringify([reg.user.id]);
+    for (let s = 100; s < 2105; s += 1) {
+      insertStmt.run(reg.user.squadId ?? 'sq-default', '1_0', '28544', 'heroic', s, notablesJson, reg.user.id, reg.user.displayName, confirmersJson, now);
+    }
+    serverStore.db.exec('COMMIT');
+
+    let conn = { serverUrl: base, token: reg.token as string | null };
+    const squad = new SquadServerSeedProvider(catalog, () => conn);
+    const refreshed = await squad.refreshSocket('1_0', '28544', 'heroic');
+    expect(refreshed.count).toBe(2005);
+    expect(refreshed.total).toBe(2005);
+    expect(await squad.resolveSeed({ treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 2104 })).toEqual({
+      '13542': 'kalguur_notable1',
+    });
+
+    // 2. Late publishSeed completing after logout + clearCache must NOT repopulate cache
+    let resolvePublish!: (val: { record: Awaited<ReturnType<typeof squadApi.saveTimelessSeed>>['record'] }) => void;
+    const deferredPublish = new Promise<{ record: Awaited<ReturnType<typeof squadApi.saveTimelessSeed>>['record'] }>((r) => {
+      resolvePublish = r;
+    });
+    const fakeTransport = {
+      ...squadApi,
+      saveTimelessSeed: vi.fn(() => deferredPublish),
+    };
+    const gatedSquad = new SquadServerSeedProvider(catalog, () => conn, fakeTransport);
+    const pendingWrite = gatedSquad.publishSeed({
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'heroic',
+      seed: 3333,
+      notables: { '13542': 'kalguur_notable5' },
+    });
+    // User logs out while write is in flight
+    conn = { serverUrl: base, token: null };
+    gatedSquad.clearCache();
+    resolvePublish({
+      record: {
+        squadId: 'sq-default',
+        treeVersion: '1_0',
+        socketId: '28544',
+        family: 'heroic',
+        seed: 3333,
+        notables: { '13542': 'kalguur_notable5' },
+        source: 'squad',
+        authorId: reg.user.id,
+        authorName: reg.user.displayName,
+        confirmations: 1,
+        updatedAt: Date.now(),
+        updatedAtIso: now,
+      },
+    });
+    await pendingWrite;
+    expect(await gatedSquad.resolveSeed({ treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 3333 })).toBeNull();
+
+    // 3. Unexpected SQLite write error inside batch upload returns HTTP 500 and rolls back atomically
+    serverStore.db.exec(`
+      CREATE TRIGGER fail_seed_4501 BEFORE INSERT ON timeless_seeds
+      WHEN NEW.seed = 4501
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated sqlite write failure');
+      END;
+    `);
+    const dbFailResp = await fetch(`${base}/api/squad/timeless-seeds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}` },
+      body: JSON.stringify({
+        records: [
+          { treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 4500, notables: { '13542': 'kalguur_notable1' } },
+          { treeVersion: '1_0', socketId: '28544', family: 'heroic', seed: 4501, notables: { '13542': 'kalguur_notable2' } },
+        ],
+      }),
+    });
+    expect(dbFailResp.status).toBe(500);
+    // Seed 4500 must have been rolled back atomically!
+    const rolledBack = await squadApi.listTimelessSeeds(base, reg.token, {
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'heroic',
+      seed: 4500,
+    });
+    expect(rolledBack.records).toHaveLength(0);
   });
 });
 
@@ -484,5 +664,75 @@ describe('Phase 6B: AI Coach analyze_timeless_socket Read-Only Tool & Context', 
     expect(ctx).toContain('equippedTimelessSockets');
     expect(ctx).toContain('"seed":5112');
     expect(ctx).toContain('"leader":"Vorana"');
+  });
+
+  it('reports partial_pob2 on partial probe failure and ranks balanced known seeds by combined DPS%+EHP%', async () => {
+    const store = makeStore();
+    const ledger = new LocalLedgerProvider(catalog, createMemoryVaultBackend());
+    // Seed 1001..1003: high DPS (+12%), bad EHP (-10%) -> balanced = +2%
+    // Seed 2001: moderate DPS (+8%), huge EHP (+20%) -> balanced = +28% (must rank #1 under balanced!)
+    for (const s of [1001, 1002, 1003]) {
+      await ledger.saveSeed({
+        treeVersion: '1_0',
+        socketId: '28544',
+        family: 'heroic',
+        seed: s,
+        notables: { '13542': HEROIC_PALETTE[0], '33922': HEROIC_PALETTE[0] },
+      });
+    }
+    await ledger.saveSeed({
+      treeVersion: '1_0',
+      socketId: '28544',
+      family: 'heroic',
+      seed: 2001,
+      notables: { '13542': HEROIC_PALETTE[1], '33922': HEROIC_PALETTE[1] },
+    });
+
+    const partialProbe = vi.fn(async (_pob, _bundle, req): Promise<TimelessProbeResult> => {
+      if (req.family === 'hate') {
+        throw new Error('simulated hate probe timeout');
+      }
+      return {
+        family: 'heroic',
+        dpsMetric: 'CombinedDPS',
+        baseDps: 10000,
+        baseEhp: 20000,
+        baseTribute: 0,
+        probedTribute: 0,
+        notables: [
+          { id: HEROIC_PALETTE[0], name: 'GlassCannon', parsed: true, dpsDelta100: 60000, ehpDelta100: -100000 }, // each +6% DPS, -5% EHP
+          { id: HEROIC_PALETTE[1], name: 'BalancedNode', parsed: true, dpsDelta100: 40000, ehpDelta100: 200000 }, // each +4% DPS, +10% EHP
+        ],
+        desecrated: [],
+        keystones: [
+          { id: 'kalguur_keystone_1', name: 'Black Scythe Training', leader: 'Vorana', parsed: true, dpsDelta100: 0, ehpDelta100: 0 },
+        ],
+        lostDps100: {},
+        lostEhp100: {},
+        unparsedNotables: [],
+        ms: 40,
+        calcs: 20,
+      };
+    });
+
+    const res = await runAnalyzeTimelessSocketTool(
+      { family: 'both', objective: 'balanced', topNotables: 2 },
+      store,
+      { catalog, probeFn: partialProbe, localLedger: ledger },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.summaryKo).toContain('PoB2 부분 실측');
+    const data = res.data as {
+      engineVerified: string;
+      families: {
+        heroic: { engineVerified: string; topKnownSeeds: Array<{ seed: number }> };
+        hate: { engineVerified: string; probeWarning?: string };
+      };
+    };
+    expect(data.engineVerified).toBe('partial_pob2');
+    expect(data.families.heroic.engineVerified).toBe('pob2');
+    expect(data.families.hate.engineVerified).toBe('catalog_only');
+    expect(data.families.hate.probeWarning).toContain('simulated hate probe timeout');
+    expect(data.families.heroic.topKnownSeeds[0].seed).toBe(2001);
   });
 });

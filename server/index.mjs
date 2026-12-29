@@ -2032,6 +2032,7 @@ export function createSquadServer(options = {}) {
             socketId: url.searchParams.get('socketId') || undefined,
             family: url.searchParams.get('family') || undefined,
             seed: url.searchParams.get('seed') || undefined,
+            afterSeed: url.searchParams.get('afterSeed') || undefined,
             limit: url.searchParams.get('limit') || undefined,
           });
           sendJson(res, 200, result);
@@ -2132,7 +2133,11 @@ export function createSquadServer(options = {}) {
         fs.createReadStream(filePath).pipe(res);
       }
     } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+      const status =
+        err && typeof err === 'object' && Number.isInteger(err.statusCode) && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 400;
+      sendJson(res, status, { error: err instanceof Error ? err.message : String(err) });
     }
   });
 

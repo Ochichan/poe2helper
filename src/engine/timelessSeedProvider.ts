@@ -923,6 +923,7 @@ export class SquadServerSeedProvider implements TimelessSeedProvider {
   private readonly getConnection: () => TimelessSquadConnection;
   private readonly transport: TimelessSquadTransport;
   private readonly cache = new Map<string, SquadTimelessSeedRecord[]>();
+  private cacheEpoch = 0;
 
   constructor(
     catalog: TimelessCatalog,
@@ -942,16 +943,28 @@ export class SquadServerSeedProvider implements TimelessSeedProvider {
     return { serverUrl: conn.serverUrl, token: conn.token };
   }
 
+  private isSameSession(epoch: number, serverUrl: string, token: string): boolean {
+    if (this.cacheEpoch !== epoch) return false;
+    const conn = this.getConnection();
+    return conn.serverUrl === serverUrl && conn.token === token;
+  }
+
   private sanitizeRemoteRecord(rec: SquadTimelessSeedRecord): SquadTimelessSeedRecord | null {
     if (!isValidTimelessFamily(rec.family) || !isValidTimelessSeed(rec.family, rec.seed)) return null;
     if (rec.treeVersion !== '1_0' && rec.treeVersion !== '0_5') return null;
     const socket = this.catalog.sockets[rec.treeVersion]?.[rec.socketId];
     if (!socket) return null;
-    const notables = validateNotablesForFamily(rec.family, rec.notables, new Set(socket.notableIds));
-    if (Object.keys(notables).length === 0) return null;
+    const allowedPalette = new Set(this.catalog.families[rec.family].notables.map((n) => n.id));
+    const filtered: Record<string, string> = {};
+    for (const [nid, lid] of Object.entries(
+      validateNotablesForFamily(rec.family, rec.notables, new Set(socket.notableIds)),
+    )) {
+      if (allowedPalette.has(lid)) filtered[nid] = lid;
+    }
+    if (Object.keys(filtered).length === 0) return null;
     return {
       ...rec,
-      notables,
+      notables: filtered,
       ...(rec.leader && isValidTimelessLeader(rec.family, rec.leader) ? { leader: rec.leader } : { leader: undefined }),
       source: 'squad',
     };
@@ -969,6 +982,7 @@ export class SquadServerSeedProvider implements TimelessSeedProvider {
   }
 
   clearCache(): void {
+    this.cacheEpoch += 1;
     this.cache.clear();
   }
 
@@ -992,20 +1006,53 @@ export class SquadServerSeedProvider implements TimelessSeedProvider {
       this.cache.delete(key);
       return { count: 0, total: 0 };
     }
-    const res = await this.transport.listTimelessSeeds(
-      conn.serverUrl,
-      conn.token,
-      { treeVersion, socketId, family, limit: 2000 },
-      signal,
-    );
-    const cleaned: SquadTimelessSeedRecord[] = [];
-    for (const raw of res.records ?? []) {
-      const ok = this.sanitizeRemoteRecord(raw);
-      if (ok) cleaned.push(ok);
+    const { serverUrl, token } = conn;
+    const epoch = this.cacheEpoch;
+    const pageLimit = 2000;
+    const maxPages = 20; // covers > 30,899 (max PoE 2 family size)
+    const bySeed = new Map<number, SquadTimelessSeedRecord>();
+    let afterSeed: number | undefined;
+    let reportedTotal = 0;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      if (signal?.aborted || !this.isSameSession(epoch, serverUrl, token)) {
+        return { count: 0, total: 0 };
+      }
+      const res = await this.transport.listTimelessSeeds(
+        serverUrl,
+        token,
+        { treeVersion, socketId, family, limit: pageLimit, ...(afterSeed !== undefined ? { afterSeed } : {}) },
+        signal,
+      );
+      if (signal?.aborted || !this.isSameSession(epoch, serverUrl, token)) {
+        return { count: 0, total: 0 };
+      }
+      if (page === 0) {
+        reportedTotal = res.total ?? 0;
+      }
+      const pageRecords = res.records ?? [];
+      for (const raw of pageRecords) {
+        const ok = this.sanitizeRemoteRecord(raw);
+        if (ok) bySeed.set(ok.seed, ok);
+      }
+      const nextCursor =
+        res.hasMore && typeof res.nextAfterSeed === 'number'
+          ? res.nextAfterSeed
+          : res.hasMore && pageRecords.length > 0
+            ? pageRecords[pageRecords.length - 1].seed
+            : null;
+      if (!res.hasMore || nextCursor === null || (afterSeed !== undefined && nextCursor <= afterSeed)) {
+        break;
+      }
+      afterSeed = nextCursor;
     }
-    cleaned.sort((a, b) => a.seed - b.seed);
+
+    const cleaned = [...bySeed.values()].sort((a, b) => a.seed - b.seed);
+    if (!this.isSameSession(epoch, serverUrl, token)) {
+      return { count: 0, total: 0 };
+    }
     this.cache.set(key, cleaned);
-    return { count: cleaned.length, total: res.total ?? cleaned.length };
+    return { count: cleaned.length, total: Math.max(reportedTotal, cleaned.length) };
   }
 
   async publishSeed(payload: {
@@ -1017,6 +1064,7 @@ export class SquadServerSeedProvider implements TimelessSeedProvider {
     leader?: TimelessLeader;
   }): Promise<SquadTimelessSeedRecord> {
     const { serverUrl, token } = this.requireAuth();
+    const epoch = this.cacheEpoch;
     const socket = this.catalog.sockets[payload.treeVersion]?.[payload.socketId];
     const allowedNodes = socket ? new Set(socket.notableIds) : undefined;
     const filtered: Record<string, string> = {};
@@ -1027,12 +1075,19 @@ export class SquadServerSeedProvider implements TimelessSeedProvider {
       ...payload,
       notables: filtered,
     });
-    this.upsertIntoCache(res.record);
+    if (this.isSameSession(epoch, serverUrl, token)) {
+      this.upsertIntoCache(res.record);
+    }
     return res.record;
   }
 
-  async pushBatch(records: readonly TimelessSeedRecord[]): Promise<{ saved: number; skipped: number }> {
+  async pushBatch(records: readonly TimelessSeedRecord[]): Promise<{
+    saved: number;
+    skipped: number;
+    errors: Array<{ index: number; seed?: number; status?: number; error: string }>;
+  }> {
     const { serverUrl, token } = this.requireAuth();
+    const epoch = this.cacheEpoch;
     const prepared: Array<{
       treeVersion: '1_0' | '0_5';
       socketId: string;
@@ -1061,17 +1116,24 @@ export class SquadServerSeedProvider implements TimelessSeedProvider {
         ...(rec.leader && isValidTimelessLeader(rec.family, rec.leader) ? { leader: rec.leader } : {}),
       });
     }
-    if (prepared.length === 0) return { saved: 0, skipped: 0 };
+    if (prepared.length === 0) return { saved: 0, skipped: 0, errors: [] };
     let totalSaved = 0;
     let totalSkipped = 0;
+    const allErrors: Array<{ index: number; seed?: number; status?: number; error: string }> = [];
     for (let i = 0; i < prepared.length; i += 200) {
+      if (!this.isSameSession(epoch, serverUrl, token)) break;
       const chunk = prepared.slice(i, i + 200);
       const res = await this.transport.saveTimelessSeedsBatch(serverUrl, token, chunk);
       totalSaved += res.saved;
       totalSkipped += res.skipped;
-      for (const rec of res.records ?? []) this.upsertIntoCache(rec);
+      for (const e of res.errors ?? []) {
+        allErrors.push({ ...e, index: i + e.index });
+      }
+      if (this.isSameSession(epoch, serverUrl, token)) {
+        for (const rec of res.records ?? []) this.upsertIntoCache(rec);
+      }
     }
-    return { saved: totalSaved, skipped: totalSkipped };
+    return { saved: totalSaved, skipped: totalSkipped, errors: allErrors };
   }
 
   async resolveSeed(query: TimelessSeedQuery): Promise<Record<string, string> | null> {

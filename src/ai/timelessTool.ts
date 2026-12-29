@@ -321,7 +321,12 @@ export async function runAnalyzeTimelessSocketTool(
               ? tributeBreakdown.replacedSmallIds.reduce((acc, sid) => acc + (probe!.lostEhp100[sid] ?? 0), 0)
               : 0;
           const ranked = rankTimelessSeeds(tbl, {
-            mode: objective === 'ehp' ? 'best_ehp' : 'best_dps',
+            mode:
+              objective === 'ehp'
+                ? 'best_ehp'
+                : objective === 'balanced'
+                  ? 'best_balanced'
+                  : 'best_dps',
             family: fam,
             socketId: targetSocket.socketId,
             selectedNodeIds: selectedForRanking,
@@ -391,7 +396,14 @@ export async function runAnalyzeTimelessSocketTool(
     .slice(0, 5)
     .map((c) => summarizeCandidateSocket(c, allocatedSet, bundle.tree.nodes));
 
-  const engineTag = probedCount > 0 ? 'PoB2 실측' : '카탈로그 분석';
+  const overallEngineVerified: 'pob2' | 'partial_pob2' | 'catalog_only' =
+    probedCount === families.length ? 'pob2' : probedCount > 0 ? 'partial_pob2' : 'catalog_only';
+  const engineTag =
+    overallEngineVerified === 'pob2'
+      ? 'PoB2 실측'
+      : overallEngineVerified === 'partial_pob2'
+        ? 'PoB2 부분 실측'
+        : '카탈로그 분석';
   const summaryParts = [
     `${targetChoice.nearNameKo} 근처 소켓 #${targetSocket.socketId}`,
     `할당 주요 ${targetChoice.allocatedNotables}/${targetChoice.totalNotables}`,
@@ -408,7 +420,7 @@ export async function runAnalyzeTimelessSocketTool(
     data: {
       treeVersion,
       objective,
-      engineVerified: probedCount > 0 ? 'pob2' : 'catalog_only',
+      engineVerified: overallEngineVerified,
       targetSocket: summarizeCandidateSocket(targetChoice, allocatedSet, bundle.tree.nodes),
       equippedOverride: equipped,
       candidateSockets,
