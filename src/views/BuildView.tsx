@@ -34,6 +34,7 @@ import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposa
 import { NumericInput } from '../components/NumericInput';
 import { LaunchTreeChoiceEffects, PatchTreePreview } from '../components/PatchTreePreview';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
+import { TimelessJewelEmblem } from '../components/TimelessJewelEmblem';
 import { TimelessJewelModal } from '../components/TimelessJewelModal';
 import { loadTimelessCatalog } from '../services/pob2DataLoader';
 import type { TimelessCatalog } from '../types/timeless';
@@ -2081,7 +2082,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     </span>
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className={`btn btn-sm ${hasTimelessOverrides ? 'btn-gold-outline' : ''}`}
                       onClick={() => {
                         setTimelessModalSocketId(activeNode?.kind === 'jewel' ? activeNode.id : null);
                         setTimelessModalOpen(true);
@@ -2089,6 +2090,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     >
                       <Gem size={12} />
                       군단주얼 검색기
+                      {hasTimelessOverrides && (
+                        <span className="tag tag-jade num" style={{ marginLeft: 4, fontSize: 10 }}>
+                          {Object.keys(pob.timelessOverrides ?? {}).length}장
+                        </span>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -2357,7 +2363,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                 )}
                               </div>
                             )}
-                            {!activeNodeJewel && pob.jewelItems?.[activeNode.id] && (
+                            {!activeNodeJewel && pob.jewelItems?.[activeNode.id] && !pob.timelessOverrides?.[activeNode.id] && (
                               <div style={{ paddingLeft: 4, fontSize: 12, color: 'var(--text-secondary)', display: 'grid', gap: 3 }}>
                                 <strong style={{ color: 'var(--gold)' }}>가져온 원문 주얼</strong>
                                 <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap' }}>
@@ -2365,6 +2371,56 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                 </pre>
                               </div>
                             )}
+                            {pob.timelessOverrides?.[activeNode.id] && (() => {
+                              const ovr = pob.timelessOverrides[activeNode.id];
+                              const mappedCount = Object.keys(ovr.conqueredNotables).length;
+                              return (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 8,
+                                      padding: '7px 9px',
+                                      borderRadius: 7,
+                                      background:
+                                        ovr.family === 'hate'
+                                          ? 'rgba(167, 139, 250, 0.12)'
+                                          : 'rgba(212, 168, 83, 0.12)',
+                                      border:
+                                        ovr.family === 'hate'
+                                          ? '1px solid rgba(167, 139, 250, 0.42)'
+                                          : '1px solid rgba(212, 168, 83, 0.42)',
+                                      fontSize: 12,
+                                    }}
+                                  >
+                                    <TimelessJewelEmblem family={ovr.family} size={18} />
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+                                      <strong style={{ color: 'var(--text-primary)' }}>
+                                        {ovr.family === 'heroic' ? '영웅적인 비극' : '죽지 않는 증오'} #{ovr.seed} · {ovr.leader}
+                                      </strong>
+                                      <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                        정복 주요 {mappedCount}개
+                                        {ovr.family === 'hate' && ovr.desecrated?.length
+                                          ? ` · 훼손 ${ovr.desecrated.length}줄`
+                                          : ''}
+                                        {ovr.family === 'hate' && ovr.tributeOverride !== undefined
+                                          ? ` · 공물 ${ovr.tributeOverride}`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  {pob.jewelItems?.[activeNode.id] && (
+                                    <details style={{ fontSize: 11, color: 'var(--text-muted)', paddingLeft: 2 }}>
+                                      <summary style={{ cursor: 'pointer' }}>PoB2 원문 텍스트 보기</summary>
+                                      <pre className="mono" style={{ margin: '4px 0 0', fontSize: 10.5, whiteSpace: 'pre-wrap' }}>
+                                        {pob.jewelItems[activeNode.id]}
+                                      </pre>
+                                    </details>
+                                  )}
+                                </div>
+                              );
+                            })()}
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                               <button
                                 type="button"

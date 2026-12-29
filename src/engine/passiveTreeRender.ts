@@ -269,7 +269,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]);
     ctx.strokeStyle = tl ? 'rgba(71,201,148,0.68)' : 'rgba(224,180,92,0.7)'; ctx.stroke(); ctx.restore();
   };
-  const timelessConqueredIds = new Set<string>();
+  const timelessConqueredTone = new Map<string, 'heroic' | 'hate' | 'desecrated'>();
   if (tlOvr) {
     for (const sockId in tlOvr) {
       const ovr = tlOvr[sockId];
@@ -278,12 +278,40 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       if (sock) {
         drawnRadiusSockets.add(sockId);
         const isHate = ovr.family === 'hate';
-        ctx.save(); ctx.beginPath(); ctx.arc(sxOf(sock.x), syOf(sock.y), 1260 * z, 0, PI2);
-        ctx.fillStyle = isHate ? 'rgba(167,139,250,0.09)' : 'rgba(212,168,83,0.085)'; ctx.fill();
-        ctx.lineWidth = 1.6; ctx.setLineDash([7, 5]);
-        ctx.strokeStyle = isHate ? 'rgba(167,139,250,0.72)' : 'rgba(224,180,92,0.75)'; ctx.stroke(); ctx.restore();
+        const rsx = sxOf(sock.x);
+        const rsy = syOf(sock.y);
+        const rr = 1260 * z;
+        ctx.save();
+        const rg = ctx.createRadialGradient(rsx, rsy, rr * 0.08, rsx, rsy, rr);
+        if (isHate) {
+          rg.addColorStop(0, 'rgba(167,139,250,0.18)');
+          rg.addColorStop(0.7, 'rgba(139,92,246,0.08)');
+          rg.addColorStop(1, 'rgba(124,58,237,0.02)');
+        } else {
+          rg.addColorStop(0, 'rgba(239,191,101,0.16)');
+          rg.addColorStop(0.7, 'rgba(212,168,83,0.075)');
+          rg.addColorStop(1, 'rgba(212,168,83,0.015)');
+        }
+        ctx.beginPath();
+        ctx.arc(rsx, rsy, rr, 0, PI2);
+        ctx.fillStyle = rg;
+        ctx.fill();
+        // Solved Exile-inspired luminous outer ring + soft ambient glow halo
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = isHate ? 'rgba(167,139,250,0.22)' : 'rgba(239,191,101,0.22)';
+        ctx.stroke();
+        ctx.lineWidth = 1.65;
+        ctx.strokeStyle = isHate ? 'rgba(186,158,255,0.86)' : 'rgba(240,198,112,0.84)';
+        ctx.stroke();
+        ctx.restore();
       }
-      for (const nid in ovr.conqueredNotables) timelessConqueredIds.add(nid);
+      for (const nid in ovr.conqueredNotables) {
+        const lid = ovr.conqueredNotables[nid];
+        timelessConqueredTone.set(
+          nid,
+          lid?.startsWith('abyss_notable_override_') ? 'desecrated' : ovr.family === 'hate' ? 'hate' : 'heroic',
+        );
+      }
     }
   }
   for (const sockId in sj) {
@@ -366,7 +394,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     const n = nodes[i], id = n.id;
     if (n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
     if (al.has(id) || w1.has(id) || w2.has(id) || w3.has(id) || anoId === id || (n.kind === 'start' && id === cls?.startNodeId)) { allocL.push(n); continue; }
-    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id) || pMove.has(id) || pRent.has(id) || timelessConqueredIds.has(id);
+    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id) || pMove.has(id) || pRent.has(id) || timelessConqueredTone.has(id);
     if (n.kind === 'small' || n.kind === 'ascSmall') {
       if (spec) specUn.push(n); else { const sx = sxOf(n.x), sy = syOf(n.y); ctx.moveTo(sx + rSm, sy); ctx.arc(sx, sy, rSm, 0, PI2); anySm = true; }
     } else if (!spec && n.kind === 'notable') plainNb.push(n);
@@ -390,7 +418,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       const mat = sm.has(id), pow = pw.has(id), sel = selId === id, hov = hovId === id;
       const propAdd = pAdd.has(id), propRem = pRem.has(id), propMove = pMove.has(id), propRent = pRent.has(id);
       const actS = k === 'start' && id === cls?.startNodeId, hasTimeless = k === 'jewel' && Boolean(tlOvr?.[id]), hasJ = k === 'jewel' && (Boolean(sj[id]) || hasTimeless);
-      const isTimelessConquered = timelessConqueredIds.has(id);
+      const timelessTone = timelessConqueredTone.get(id);
       const isNb = k === 'notable' || k === 'ascNotable';
       const r = Math.max(k === 'small' || k === 'ascSmall' ? 2.5 : k === 'notable' ? 4.8 : 6.0,
         (k === 'start' ? 140 : k === 'keystone' ? 102 : k === 'jewel' ? 88 : isNb || k === 'ascStart' ? 76 : 42) * z);
@@ -449,13 +477,22 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
         ctx.restore();
       }
 
-      if (isTimelessConquered) {
+      if (timelessTone) {
         ctx.save();
-        ctx.setLineDash([3, 2]);
         ctx.beginPath();
-        ctx.arc(sx, sy, r + 4.5, 0, PI2);
-        ctx.strokeStyle = '#c4b5fd';
-        ctx.lineWidth = 1.7;
+        ctx.arc(sx, sy, r + 5.5, 0, PI2);
+        ctx.fillStyle =
+          timelessTone === 'desecrated'
+            ? 'rgba(244, 114, 182, 0.22)'
+            : timelessTone === 'hate'
+              ? 'rgba(167, 139, 250, 0.22)'
+              : 'rgba(239, 191, 101, 0.22)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 4.2, 0, PI2);
+        ctx.strokeStyle =
+          timelessTone === 'desecrated' ? '#f472b6' : timelessTone === 'hate' ? '#c4b5fd' : '#f4d078';
+        ctx.lineWidth = 1.8;
         ctx.stroke();
         ctx.restore();
       }
@@ -480,7 +517,13 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
         ctx.fillStyle = hasJ ? '#c7ffea' : alloc ? '#302511' : '#0a0d13'; ctx.fill();
       }
 
-      if (hov || sel) labels.push([sx, sy, actS && cls ? `${cls.nameKo} 시작점` : localizePoe2NodeNameKo(n), 100, true, r]);
+      if (hov || sel) {
+        const tlLabel =
+          k === 'jewel' && tlOvr?.[id]
+            ? `${tlOvr[id].family === 'heroic' ? '영웅적인 비극' : '죽지 않는 증오'} #${tlOvr[id].seed}`
+            : null;
+        labels.push([sx, sy, actS && cls ? `${cls.nameKo} 시작점` : tlLabel ?? localizePoe2NodeNameKo(n), 100, true, r]);
+      }
       else if (actS && cls) labels.push([sx, sy, `${cls.nameKo} 시작점`, 95, true, r]);
       else if (ano) labels.push([sx, sy, `성유: ${localizePoe2NodeNameKo(n)}`, 92, true, r]);
       else if (propRent && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `임시임대 +${localizePoe2NodeNameKo(n)}`, 94, true, r]);
