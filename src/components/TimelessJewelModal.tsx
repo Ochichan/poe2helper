@@ -87,14 +87,14 @@ function fmtSigned(v: number): string {
 }
 
 function fmtSignedPct(v: number | null): string {
-  if (v === null || !Number.isFinite(v)) return '0.0%';
+  if (v === null || !Number.isFinite(v)) return '—';
   if (Math.abs(v) < 0.05) return '0.0%';
   const sign = v > 0 ? '+' : '';
   return `${sign}${v.toFixed(1)}%`;
 }
 
 function deltaToneClass(v: number, pct?: number | null): 'pos' | 'neg' | 'zero' {
-  if (pct !== undefined && pct !== null && Number.isFinite(pct) && Math.abs(pct) < 0.05) {
+  if (pct !== undefined && (pct === null || !Number.isFinite(pct) || Math.abs(pct) < 0.05)) {
     return 'zero';
   }
   if (v > 0.001) return 'pos';
@@ -102,14 +102,27 @@ function deltaToneClass(v: number, pct?: number | null): 'pos' | 'neg' | 'zero' 
   return 'zero';
 }
 
+function combinedImpactTone(netDps: number, netEhp: number): 'pos' | 'neg' | 'zero' {
+  const dpsPos = netDps >= 0.5;
+  const dpsNeg = netDps <= -0.5;
+  const ehpPos = netEhp >= 0.5;
+  const ehpNeg = netEhp <= -0.5;
+  if ((dpsNeg && !ehpPos) || (ehpNeg && !dpsPos)) return 'neg';
+  if ((dpsPos && !ehpNeg) || (ehpPos && !dpsNeg)) return 'pos';
+  return 'zero';
+}
+
 function PoolDeltaBadges({ item }: { item: TimelessPoolNotableRank }) {
-  const hasDps = item.dpsPct !== null && Math.abs(item.dpsPct) >= 0.05;
-  const hasEhp = item.ehpPct !== null && Math.abs(item.ehpPct) >= 0.05;
+  const hasDps = item.dpsPct !== null && Number.isFinite(item.dpsPct) && Math.abs(item.dpsPct) >= 0.05;
+  const hasEhp = item.ehpPct !== null && Number.isFinite(item.ehpPct) && Math.abs(item.ehpPct) >= 0.05;
   if (!hasDps && !hasEhp) {
     if (!item.parsed) {
       return <span className="tl-delta-pill warn">미파싱</span>;
     }
-    return <span className="tl-delta-pill zero">0.0%</span>;
+    const measured =
+      (item.dpsPct !== null && Number.isFinite(item.dpsPct)) ||
+      (item.ehpPct !== null && Number.isFinite(item.ehpPct));
+    return <span className="tl-delta-pill zero">{measured ? '0.0%' : '—'}</span>;
   }
   return (
     <span className="tl-pool-deltas" title={!item.parsed ? '일부 보조 스탯은 PoB2 미파싱 (실측 가능 옵션 반영)' : undefined}>
@@ -1453,10 +1466,11 @@ export function TimelessJewelModal({
                       const chosen = inspectNotables[nid] ?? '';
                       const isDesec = chosen.startsWith('abyss_notable_override_');
                       const imp = activeImpact.nodeImpacts.find((i) => i.nodeId === nid);
+                      const impTone = imp ? combinedImpactTone(imp.netDps, imp.netEhp) : 'zero';
                       const rowTone = chosen
                         ? isDesec
                           ? 'mapped desecrated'
-                          : imp && imp.netDps < 0 && imp.netEhp <= 0
+                          : impTone === 'neg'
                             ? 'mapped neg'
                             : 'mapped'
                         : '';
@@ -1510,7 +1524,7 @@ export function TimelessJewelModal({
                             )}
                           </select>
                           <span
-                            className={`tl-delta-pill num ${imp ? deltaToneClass(imp.netDps || imp.netEhp) : 'zero'}`}
+                            className={`tl-delta-pill num ${impTone}`}
                             title="DPS / EHP 순변화"
                           >
                             {imp ? `${fmtSigned(imp.netDps)} / ${fmtSigned(imp.netEhp)}` : '—'}
@@ -1909,14 +1923,18 @@ export function TimelessJewelModal({
                     <span className="tl-metric-label">예상 DPS 변화</span>
                     <strong className={`tl-metric-val num ${deltaToneClass(activeImpact.dpsDelta, activeImpact.dpsPct)}`}>
                       <span>{fmtSignedPct(activeImpact.dpsPct)}</span>
-                      <span className="tl-metric-raw">({fmtSigned(activeImpact.dpsDelta)})</span>
+                      {(activeImpact.dpsPct !== null || Math.abs(activeImpact.dpsDelta) >= 0.5) && (
+                        <span className="tl-metric-raw">({fmtSigned(activeImpact.dpsDelta)})</span>
+                      )}
                     </strong>
                   </div>
                   <div className="tl-metric-pill">
                     <span className="tl-metric-label">예상 EHP 변화</span>
                     <strong className={`tl-metric-val num ${deltaToneClass(activeImpact.ehpDelta, activeImpact.ehpPct)}`}>
                       <span>{fmtSignedPct(activeImpact.ehpPct)}</span>
-                      <span className="tl-metric-raw">({fmtSigned(activeImpact.ehpDelta)})</span>
+                      {(activeImpact.ehpPct !== null || Math.abs(activeImpact.ehpDelta) >= 0.5) && (
+                        <span className="tl-metric-raw">({fmtSigned(activeImpact.ehpDelta)})</span>
+                      )}
                     </strong>
                   </div>
                 </div>

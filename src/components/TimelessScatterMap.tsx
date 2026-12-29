@@ -24,9 +24,12 @@ function fmtPct(v: number | null): string {
   return `${sign}${v.toFixed(1)}%`;
 }
 
-function deltaColor(v: number): string {
-  if (v > 0) return 'var(--jade)';
-  if (v < 0) return 'var(--crimson)';
+function deltaColor(v: number, pct?: number | null): string {
+  if (pct !== undefined && (pct === null || !Number.isFinite(pct) || Math.abs(pct) < 0.05)) {
+    return 'var(--text-muted)';
+  }
+  if (v > 0.001) return 'var(--jade)';
+  if (v < -0.001) return 'var(--crimson)';
   return 'var(--text-muted)';
 }
 
@@ -453,11 +456,17 @@ export function TimelessScatterMap({
             </div>
             <div className="tl-scatter-tooltip-metrics num">
               <span>
-                DPS <strong style={{ color: deltaColor(hovered.point.dpsDelta) }}>{fmtPct(hovered.point.dpsPct)}</strong>
+                DPS{' '}
+                <strong style={{ color: deltaColor(hovered.point.dpsDelta, hovered.point.dpsPct) }}>
+                  {fmtPct(hovered.point.dpsPct)}
+                </strong>
               </span>
               <span className="tl-sep-dot">·</span>
               <span>
-                EHP <strong style={{ color: deltaColor(hovered.point.ehpDelta) }}>{fmtPct(hovered.point.ehpPct)}</strong>
+                EHP{' '}
+                <strong style={{ color: deltaColor(hovered.point.ehpDelta, hovered.point.ehpPct) }}>
+                  {fmtPct(hovered.point.ehpPct)}
+                </strong>
               </span>
             </div>
             {hovered.point.topLegionIds.length > 0 && (

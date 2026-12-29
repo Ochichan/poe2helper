@@ -143,6 +143,46 @@ describe('TimelessJewelModal, ScatterMap, RadiusPreview, TradeDock & Tree Render
     expect(html).toContain('부분');
   });
 
+  it('distinguishes unavailable (null probe) impact as — instead of false 0.0% and keeps zero tone for null percentages', () => {
+    const local = new LocalLedgerProvider(catalog, createMemoryVaultBackend());
+    const lut = new OpenLutBinaryProvider();
+    const unprobedHtml = renderToStaticMarkup(
+      <TimelessJewelModal
+        open
+        onClose={() => undefined}
+        store={makeMockStore(false)}
+        bundle={bundle}
+        initialSocketId="28544"
+        initialCatalog={catalog}
+        initialProvider={{ local, lut }}
+        initialProbe={null}
+      />,
+    );
+    expect(unprobedHtml).toContain('<span class="tl-delta-pill zero">—</span>');
+    expect(unprobedHtml).toContain('class="tl-metric-val num zero"><span>—</span>');
+    expect(unprobedHtml).not.toContain('<span class="tl-delta-pill zero">0.0%</span>');
+
+    // Zero baseline DPS with positive raw delta keeps neutral zero tone & — percent
+    const zeroBaseProbe: TimelessProbeResult = {
+      ...SAMPLE_PROBE,
+      baseDps: 0,
+      baseEhp: 0,
+    };
+    const zeroBaseHtml = renderToStaticMarkup(
+      <TimelessJewelModal
+        open
+        onClose={() => undefined}
+        store={makeMockStore(true)}
+        bundle={bundle}
+        initialSocketId="28544"
+        initialCatalog={catalog}
+        initialProvider={{ local, lut }}
+        initialProbe={zeroBaseProbe}
+      />,
+    );
+    expect(zeroBaseHtml).toContain('class="tl-metric-val num zero"><span>—</span>');
+  });
+
   it('renders TimelessScatterMap with Q1 highlight, origin crosshair, and seed dots', () => {
     const html = renderToStaticMarkup(
       <TimelessScatterMap

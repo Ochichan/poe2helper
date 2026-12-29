@@ -39,9 +39,9 @@ function fmtDelta(v: number): string {
 }
 
 function deltaToneColor(v: number): string {
+  if (Math.abs(v) < 0.5) return 'var(--text-muted)';
   if (v > 0) return 'var(--jade)';
-  if (v < 0) return 'var(--crimson)';
-  return 'var(--text-muted)';
+  return 'var(--crimson)';
 }
 
 function octagonPoints(cx: number, cy: number, r: number): string {
