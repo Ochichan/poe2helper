@@ -76,7 +76,11 @@ import { BuildConfigPanel } from './BuildConfigPanel';
 import { BuildGuideImportPanel } from './BuildGuideImportPanel';
 import { OfficialBuildV1Editor } from './OfficialBuildV1Editor';
 import { BuildGearPanel } from './BuildGearPanel';
-import { PassiveSimulator } from './build/PassiveSimulator';
+import {
+  PassiveSimulator,
+  type PassiveTreePreviewPayload,
+  type SimulatorWorkspaceMode,
+} from './build/PassiveSimulator';
 import { BuildSkillsPanel } from './BuildSkillsPanel';
 import { BuildTradePanel } from './BuildTradePanel';
 import { BuildVaultPanel } from './BuildVaultPanel';
@@ -115,6 +119,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [searchMatchIdx, setSearchMatchIdx] = useState<number>(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [focusNode, setFocusNode] = useState<{ id: string; nonce: number } | null>(null);
+  const [simTreePreview, setSimTreePreview] = useState<PassiveTreePreviewPayload | null>(null);
+  const [simLaunchMode, setSimLaunchMode] = useState<{ mode: SimulatorWorkspaceMode; nonce: number }>({
+    mode: 'tree_opt',
+    nonce: 0,
+  });
   const [showNodePower, setShowNodePower] = useState<boolean>(() => store.displayPrefs?.uiMode === 'expert');
   const [nodePowerMetric, setNodePowerMetric] = useState<'dps' | 'ehp' | 'life' | 'es'>('dps');
   const [treeSpecDraft, setTreeSpecDraft] = useState<string>('');
@@ -236,6 +245,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     setConfirmResetTree(false);
     setConfirmClearWsNodes(false);
     setSelectedNodeId(null);
+    setSimTreePreview(null);
     setQuestPointsCleared(false);
     if (importedNowRef.current) {
       importedNowRef.current = false;
@@ -376,7 +386,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     if (!bundle || !activePreviewProposal) return null;
     return previewProposalOnState(bundle, pob, activePreviewProposal);
   }, [bundle, pob, activePreviewProposal]);
-  const previewTree = proposalTreePreview?.simulatedState ?? pob;
+  const previewTree = proposalTreePreview?.simulatedState ?? simTreePreview?.nextState ?? pob;
   const searchResult = useMemo(
     () => bundle && treeSearch.trim() && treeFocus !== 'atlas'
       ? searchPassiveTree(bundle.tree, treeSearch, treeFocus, currentAsc?.name, previewTree.variantOverrides)
@@ -420,12 +430,13 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   if (proposalAddedNodeSet.size) pathChanges.push(`+${proposalAddedNodeSet.size}P`);
   if (proposalRemovedNodeSet.size) pathChanges.push(`-${proposalRemovedNodeSet.size}P`);
   let previewNodeStatus = '';
-  if (activeNode && proposalTreePreview) {
-    if (proposalAddedNodeSet.has(activeNode.id)) previewNodeStatus = '제안에서 배정';
-    else if (proposalRemovedNodeSet.has(activeNode.id)) previewNodeStatus = '제안에서 해제';
+  if (activeNode && (proposalTreePreview || simTreePreview)) {
+    const srcLabel = proposalTreePreview ? '제안' : '시뮬레이터';
+    if (proposalAddedNodeSet.has(activeNode.id)) previewNodeStatus = `${srcLabel}에서 배정`;
+    else if (proposalRemovedNodeSet.has(activeNode.id)) previewNodeStatus = `${srcLabel}에서 해제`;
     else if (previewTree.anointedNodeId !== pob.anointedNodeId) {
-      if (activeNode.id === previewTree.anointedNodeId) previewNodeStatus = '제안에서 성유 부여';
-      if (activeNode.id === pob.anointedNodeId) previewNodeStatus = '제안에서 성유 해제';
+      if (activeNode.id === previewTree.anointedNodeId) previewNodeStatus = `${srcLabel}에서 성유 부여`;
+      if (activeNode.id === pob.anointedNodeId) previewNodeStatus = `${srcLabel}에서 성유 해제`;
     }
   }
   const proposalRentTempNodeSet = useMemo(() => {
@@ -704,7 +715,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const activeAnointRecipe = activeNode ? getAnointRecipeForNode(activeNode, bundle?.tree) : null;
 
   const pageTitle = {
-    simulator: '패시브 시뮬레이터',
+    simulator: '빌드 수학 시뮬레이터',
     vault: '내 빌드 보관함',
     tree: treeFocus === 'atlas' ? 'PoE 2 아틀라스 패시브 트리'
       : isExpert ? '전체 패시브 트리 · 무기 세트 · 성유 · 주얼' : '패시브 트리',
@@ -1287,8 +1298,42 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       )}
 
       {store.buildSubTab === 'simulator' && bundle && (
-        <PassiveSimulator key={bundle.tree.version} bundle={bundle} base={pob} precise={store.pobPrecise}
-          initialId={selectedNodeId} onShowTree={jumpToTreeNode} />
+        <PassiveSimulator
+          key={bundle.tree.version}
+          bundle={bundle}
+          base={pob}
+          precise={store.pobPrecise}
+          initialId={selectedNodeId}
+          onShowTree={jumpToTreeNode}
+          defaultMode={simLaunchMode.mode}
+          modeNonce={simLaunchMode.nonce}
+          onApplyBuildState={(nextState, labelKo) => {
+            store.setPob2State(nextState);
+            setSimTreePreview(null);
+            store.pushToast('jade', '시뮬레이션 적용 완료', labelKo);
+          }}
+          onUndo={() => {
+            const ok = undoPob2Build();
+            if (ok) pushToast('gold', '실행 취소', '직전 시뮬레이션 적용을 되돌렸습니다.');
+            return ok;
+          }}
+          canUndo={canUndo}
+          onPreviewTreeDiff={(payload) => {
+            store.setPreviewAiProposalId(null);
+            setSimTreePreview(payload);
+            setTreeFocus('main');
+            store.setBuildSubTab('tree');
+            store.pushToast('gold', '패시브 트리 미리보기', `${payload.labelKo} 변경 경로를 트리에 표시합니다.`);
+          }}
+          uniqueMarketSnapshot={store.uniqueMarketSnapshot}
+          divineRateEx={
+            store.uniqueMarketSnapshot?.divineExRate ??
+            store.marketRates.items.find(
+              (i) => i.id === 'divine' || i.nameEn?.toLowerCase() === 'divine orb',
+            )?.priceEx ??
+            150
+          }
+        />
       )}
       {store.buildSubTab === 'vault' && <BuildVaultPanel store={store} />}
       {store.buildSubTab === 'compare' && bundle && <BuildComparePanel store={store} />}
@@ -1930,6 +1975,49 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             <BuildAtlasPanel store={store} />
           ) : (
             <>
+              {simTreePreview && !activePreviewProposal && (
+                <section className="sim-tree-preview-banner" aria-label="시뮬레이터 최적 트리 미리보기">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="tag tag-gold"><GitBranch size={11} /> 시뮬레이터 미리보기</span>
+                    <strong>{simTreePreview.labelKo}</strong>
+                    <span className="tag tag-quiet num">
+                      화력 {simTreePreview.dpsGainPct >= 0 ? '+' : ''}{simTreePreview.dpsGainPct.toFixed(1)}% · 생존{' '}
+                      {simTreePreview.ehpGainPct >= 0 ? '+' : ''}{simTreePreview.ehpGainPct.toFixed(1)}%
+                    </span>
+                    {pathChanges.length > 0 && <span className="tag tag-quiet num">{pathChanges.join(' / ')}</span>}
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        store.setPob2State(simTreePreview.nextState);
+                        store.pushToast('jade', '최적 패시브 트리 적용', simTreePreview.labelKo);
+                        setSimTreePreview(null);
+                      }}
+                    >
+                      <Check size={12} /> 이 트리 바로 적용
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setSimLaunchMode((prev) => ({ mode: 'tree_opt', nonce: prev.nonce + 1 }));
+                        store.setBuildSubTab('simulator');
+                      }}
+                    >
+                      시뮬레이터로 돌아가기
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setSimTreePreview(null)}
+                    >
+                      <X size={12} /> 미리보기 닫기
+                    </button>
+                  </div>
+                </section>
+              )}
               {activePreviewProposal && proposalTreePreview && (
                 <section className="build-proposal-preview-bar" aria-label="AI 제안 패시브 트리 미리보기">
                   <div className="build-proposal-preview-head">
@@ -2115,8 +2203,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   focusNodeId={focusNode?.id ?? null}
                   focusNonce={focusNode?.nonce ?? 0}
                   weaponSetNodes={wsNodes}
-                  displayAllocatedNodeIds={proposalTreePreview ? previewTree.allocatedNodeIds : undefined}
-                  displayWeaponSetNodes={proposalTreePreview ? normalizeWeaponSetNodes(previewTree.weaponSetNodes) : undefined}
+                  displayAllocatedNodeIds={(proposalTreePreview || simTreePreview) ? previewTree.allocatedNodeIds : undefined}
+                  displayWeaponSetNodes={(proposalTreePreview || simTreePreview) ? normalizeWeaponSetNodes(previewTree.weaponSetNodes) : undefined}
                   treeEditMode={treeEditMode}
                   viewFilter={treeViewFilter}
                   allocationState={pob}
@@ -2302,6 +2390,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         {activeNode.kind !== 'start' && activeNode.kind !== 'ascStart' && (
                           <button type="button" className="btn btn-sm" onClick={() => {
                             setSelectedNodeId(activeNode.id);
+                            setSimLaunchMode((prev) => ({ mode: 'single_node', nonce: prev.nonce + 1 }));
                             store.setBuildSubTab('simulator');
                           }}>이 노드 시뮬레이션</button>
                         )}

@@ -1,3 +1,734 @@
+/* ============================================================================
+ * Unified Mathematical Build Simulator Workspace (v1.1.0)
+ * ========================================================================== */
+
+.sim-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Top 3-mode selector cards */
+.sim-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.sim-mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 15px;
+  text-align: left;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+.sim-mode-btn:hover {
+  border-color: var(--border-default);
+  background: var(--bg-elevated);
+}
+.sim-mode-btn.active {
+  border-color: var(--gold);
+  background: linear-gradient(135deg, rgba(212, 168, 83, 0.14), rgba(212, 168, 83, 0.04));
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px rgba(212, 168, 83, 0.2);
+}
+.sim-mode-btn svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.sim-mode-btn.active svg {
+  color: var(--gold-bright);
+}
+.sim-mode-btn strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.sim-mode-btn small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+/* Deep Passive Tree Optimizer Panel */
+.math-opt-root,
+.equip-sim-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.math-opt-body,
+.math-result-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.math-step-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.math-goal-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.math-goal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.math-goal-card:hover {
+  border-color: var(--border-default);
+  background: var(--bg-hover);
+}
+.math-goal-card.active {
+  border-color: var(--gold);
+  background: var(--gold-dim);
+  color: var(--text-primary);
+}
+.math-goal-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.math-goal-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--gold-bright);
+}
+.math-goal-top strong {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.math-goal-badge {
+  margin-left: auto;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-muted);
+}
+.math-goal-card.active .math-goal-badge {
+  background: rgba(212, 168, 83, 0.25);
+  color: var(--gold-bright);
+}
+.math-goal-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.math-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.math-control-box {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.math-control-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.math-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.math-stepper-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.math-stepper-row input[type="range"] {
+  flex: 1 1 140px;
+  accent-color: var(--gold);
+}
+
+.math-guardrail-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+.math-guardrail-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-right: 4px;
+}
+
+.math-run-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.math-run-btn {
+  padding: 9px 18px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.math-progress-box {
+  padding: 11px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--gold-border);
+  background: rgba(212, 168, 83, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.math-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.math-progress-head em {
+  font-style: normal;
+  font-weight: 700;
+}
+
+/* Candidate switcher tabs */
+.math-cand-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.math-cand-tab {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.math-cand-tab:hover {
+  border-color: var(--border-default);
+}
+.math-cand-tab.active {
+  border-color: var(--gold);
+  background: var(--gold-dim);
+  color: var(--text-primary);
+}
+.math-cand-tab strong {
+  font-size: 12px;
+}
+.math-cand-tab small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.math-cand-tab.active small {
+  color: var(--gold-bright);
+}
+
+.math-warn-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  background: rgba(212, 168, 83, 0.1);
+  border-bottom: 1px solid var(--gold-border);
+  color: var(--gold-bright);
+  font-size: 12px;
+}
+
+/* 6-KPI Grid */
+.math-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+}
+.math-kpi-card {
+  padding: 11px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.math-kpi-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.math-kpi-delta {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.math-kpi-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.is-pos { color: var(--jade) !important; }
+.is-neg { color: var(--crimson) !important; }
+.is-flat { color: var(--text-muted); }
+
+.math-highlights-box {
+  padding: 11px 14px;
+  border-radius: 8px;
+  border-left: 3px solid var(--gold);
+  background: var(--bg-elevated);
+}
+.math-highlights-box ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.math-guardrail-warn {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--crimson);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.math-action-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.math-pob2-verify-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  background: rgba(74, 222, 128, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.math-pob2-verify-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--jade);
+}
+.math-pob2-verify-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.math-pob2-verify-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.math-pob2-verify-grid span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.math-pob2-verify-grid strong {
+  font-size: 12.5px;
+}
+.math-pob2-verify-grid em {
+  font-style: normal;
+}
+
+/* MiniMap + Notables Split */
+.math-diff-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 44%) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.sim-minimap-card {
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: #0c0e13;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.sim-minimap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+.sim-minimap-legend {
+  display: inline-flex;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.sim-minimap-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sim-minimap-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dot-kept { background: #e8c170; }
+.dot-added { background: #4ade80; }
+.dot-removed { background: #f87171; }
+.sim-minimap-svg {
+  width: 100%;
+  height: 255px;
+  display: block;
+}
+.sim-minimap-empty {
+  padding: 28px;
+  text-align: center;
+  color: var(--text-muted);
+  border: 1px dashed var(--border-subtle);
+  border-radius: 8px;
+}
+
+.math-notables-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.math-notables-block h4 {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.math-notable-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.math-notable-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  text-align: left;
+  cursor: pointer;
+  max-width: 240px;
+}
+.math-notable-chip.is-added {
+  border-color: rgba(74, 222, 128, 0.35);
+  background: rgba(74, 222, 128, 0.08);
+}
+.math-notable-chip.is-added strong { color: var(--jade); font-size: 12px; }
+.math-notable-chip.is-removed {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.08);
+}
+.math-notable-chip.is-removed strong { color: var(--crimson); font-size: 12px; }
+.math-notable-chip span {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.math-attr-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Collapsible Math Diagnostics */
+.math-details-drawer {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+}
+.math-details-drawer summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--gold-bright);
+  cursor: pointer;
+}
+.math-details-content {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.math-sens-box h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.math-sens-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.math-sens-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) 115px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.math-sens-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+.math-sens-label small { color: var(--text-muted); }
+.math-sens-bar-wrap {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.math-sens-bar {
+  height: 100%;
+  border-radius: 999px;
+}
+.math-sens-bar.is-dps { background: var(--jade); }
+.math-sens-bar.is-ehp { background: var(--gold); }
+.math-sens-nums {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.sim-sparkline-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+.sim-sparkline-head {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.sim-sparkline-svg {
+  width: 100%;
+  height: 76px;
+  display: block;
+}
+
+/* Equipment / Anoint / Support Gem Simulator */
+.equip-subnav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sim-inline-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.sim-inline-search svg {
+  position: absolute;
+  left: 9px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.sim-inline-search input {
+  padding-left: 28px;
+  height: 30px;
+  font-size: 12px;
+  width: 210px;
+}
+.sim-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.btn-link-inline {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.btn-link-inline:hover strong {
+  color: var(--gold-bright);
+  text-decoration: underline;
+}
+.sim-cell-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.sim-recipe-pill {
+  display: inline-block;
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(167, 139, 250, 0.12);
+  border: 1px solid rgba(167, 139, 250, 0.25);
+  color: #ddd6fe;
+  white-space: nowrap;
+}
+.is-current-row {
+  background: rgba(212, 168, 83, 0.08);
+}
+.sim-section-h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.sim-bundle-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--gold-border);
+  background: linear-gradient(135deg, rgba(212, 168, 83, 0.12), rgba(212, 168, 83, 0.03));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sim-bundle-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sim-bundle-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.sim-bundle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sim-bundle-chip {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.whatif-sandbox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+.whatif-slider-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.whatif-slider-head {
+  display: flex;
+  justify-content: space-between;
+}
+.whatif-slider-item input[type="range"] {
+  accent-color: var(--gold);
+}
+.whatif-result-box {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.whatif-result-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Existing Single-Node Passive Simulator Styles (preserved) */
 .passive-sim {
   display: grid;
   grid-template-columns: minmax(245px, 29%) minmax(0, 1fr);
@@ -34,8 +765,39 @@
 .passive-results tbody th { font-weight: 500; }
 .passive-results tbody td:last-child { background: var(--bg-elevated); font-weight: 600; }
 .passive-results p, .passive-results details, .passive-sim .pobx-error { margin: 12px 16px; overflow-wrap: anywhere; }
+.passive-results .sim-insight { padding: 9px 12px; background: var(--steel-dim); border-left: 3px solid var(--steel); }
+
+/* Simulator Tree Preview Banner on BuildView tree tab */
+.sim-tree-preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--gold);
+  background: linear-gradient(90deg, rgba(212, 168, 83, 0.16), rgba(74, 222, 128, 0.08));
+  font-size: 12.5px;
+}
+
+@media (max-width: 1120px) {
+  .math-goal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .math-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .math-pob2-verify-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .math-diff-split { grid-template-columns: minmax(0, 1fr); }
+  .math-sens-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 980px) {
+  .sim-mode-bar { grid-template-columns: minmax(0, 1fr); }
+  .math-controls-grid { grid-template-columns: minmax(0, 1fr); }
+  .whatif-sandbox-grid { grid-template-columns: minmax(0, 1fr); }
   .passive-sim { grid-template-columns: minmax(0, 1fr); }
   .sim-list { max-height: 165px; }
 }
-.passive-results .sim-insight { padding: 9px 12px; background: var(--steel-dim); border-left: 3px solid var(--steel); }
+
+@media (max-width: 640px) {
+  .math-goal-grid { grid-template-columns: minmax(0, 1fr); }
+  .math-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

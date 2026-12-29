@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, GitBranch, Play, Search } from 'lucide-react';
+import { ArrowRight, Check, Cpu, GitBranch, Play, Search, Shield, Undo2 } from 'lucide-react';
 import { passiveNodeOwner } from '../../engine/buildTreeExtras';
 import { searchPassiveTree } from '../../engine/passiveSearch';
 import { planSimulation, simulatePassive, type SimulationPlan, type TravelAttribute } from '../../engine/passiveSimulation';
 import { isPassiveNodeAvailableForVariants } from '../../engine/passiveVariantBranches';
+import type { UniqueMarketSnapshot } from '../../services/marketRates';
 import type { LoadedPob2Bundle } from '../../services/pob2DataLoader';
 import type { PobPreciseApi } from '../../store/usePobPrecise';
 import type { Pob2BuildState, Pob2TreeNode } from '../../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../../utils/pob2Ko';
+import { EquipmentMathSimulatorPanel } from './EquipmentMathSimulatorPanel';
+import { PassiveTreeOptimizerPanel, type PassiveTreePreviewPayload } from './PassiveTreeOptimizerPanel';
 import { fmtSigned } from './pobFormat';
 import './passiveSimulator.css';
+
+export type SimulatorWorkspaceMode = 'tree_opt' | 'equip_sim' | 'single_node';
+export type { PassiveTreePreviewPayload };
 
 interface Props {
   bundle: LoadedPob2Bundle;
@@ -17,6 +23,14 @@ interface Props {
   precise: PobPreciseApi;
   initialId: string | null;
   onShowTree: (id: string) => void;
+  defaultMode?: SimulatorWorkspaceMode;
+  modeNonce?: number;
+  onApplyBuildState?: (nextState: Pob2BuildState, labelKo: string) => void;
+  onUndo?: () => boolean;
+  canUndo?: boolean;
+  onPreviewTreeDiff?: (payload: PassiveTreePreviewPayload) => void;
+  uniqueMarketSnapshot?: UniqueMarketSnapshot | null;
+  divineRateEx?: number;
 }
 
 type Result = Awaited<ReturnType<typeof simulatePassive>>;
@@ -61,7 +75,16 @@ export function PassiveResults({ result }: { result: Result }) {
   );
 }
 
-export function PassiveSimulator({ bundle, base, precise, initialId, onShowTree }: Props) {
+function SingleNodeSimulatorPanel({
+  bundle,
+  base,
+  precise,
+  initialId,
+  onShowTree,
+  onApplyBuildState,
+  onUndo,
+  canUndo,
+}: Pick<Props, 'bundle' | 'base' | 'precise' | 'initialId' | 'onShowTree' | 'onApplyBuildState' | 'onUndo' | 'canUndo'>) {
   const { tree } = bundle;
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState(initialId);
@@ -100,7 +123,7 @@ export function PassiveSimulator({ bundle, base, precise, initialId, onShowTree 
     }
   };
   return (
-    <section className="passive-sim" aria-label="패시브 시뮬레이터">
+    <section className="passive-sim" aria-label="단일 패시브 정밀 시뮬레이터">
       <div className="panel">
         <div className="panel-header"><h2 className="panel-title">패시브 선택</h2><span className="panel-hint">트리 {tree.version.replace('_', '.')}</span></div>
         <div className="sim-search"><Search size={15} />
@@ -144,6 +167,25 @@ export function PassiveSimulator({ bundle, base, precise, initialId, onShowTree 
                   : <button className="btn btn-primary" type="button" disabled={!precise.view.available} onClick={execute}>
                     <Play size={14} />{plan.removing ? '해제' : '배정'} 시뮬레이션
                   </button>}
+                {onApplyBuildState && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      onApplyBuildState(
+                        plan.next,
+                        `단일 패시브 ${plan.removing ? '해제' : '배정'} · ${localizePoe2NodeNameKo(node)}`,
+                      )
+                    }
+                  >
+                    <Check size={14} />이 변경 빌드에 바로 적용
+                  </button>
+                )}
+                {onUndo && canUndo && (
+                  <button type="button" className="btn btn-ghost" onClick={() => onUndo()}>
+                    <Undo2 size={14} />되돌리기
+                  </button>
+                )}
                 <span className="panel-hint">{busy ? 'PoB2로 변경 전후를 계산하고 있습니다…' : '복사본에서만 계산합니다. 원본은 그대로 유지됩니다.'}</span>
               </div>
               {!precise.view.available && <p role="alert">{precise.view.error ?? '내장 PoB2 엔진을 사용할 수 없습니다. 엔진 설정을 확인하세요.'}</p>}
@@ -156,5 +198,115 @@ export function PassiveSimulator({ bundle, base, precise, initialId, onShowTree 
         </> : <div className="panel-body">비교할 패시브를 검색하세요. 주력 DPS, 합산 DPS, 생명력과 방어 수치를 함께 확인할 수 있습니다.</div>}
       </div>
     </section>
+  );
+}
+
+export function PassiveSimulator({
+  bundle,
+  base,
+  precise,
+  initialId,
+  onShowTree,
+  defaultMode = 'tree_opt',
+  modeNonce = 0,
+  onApplyBuildState,
+  onUndo,
+  canUndo,
+  onPreviewTreeDiff,
+  uniqueMarketSnapshot,
+  divineRateEx,
+}: Props) {
+  const [mode, setMode] = useState<SimulatorWorkspaceMode>(defaultMode);
+
+  useEffect(() => {
+    if (modeNonce > 0) setMode(defaultMode);
+  }, [defaultMode, modeNonce]);
+
+  return (
+    <div className="sim-workspace" aria-label="빌드 수학 시뮬레이터">
+      <div className="sim-mode-bar" role="tablist" aria-label="시뮬레이터 도구 선택">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'tree_opt'}
+          className={`sim-mode-btn ${mode === 'tree_opt' ? 'active' : ''}`}
+          onClick={() => setMode('tree_opt')}
+        >
+          <Cpu size={15} />
+          <div>
+            <strong>최적 패시브 트리 찾기</strong>
+            <small>수만 개 경로 수학 계산 · 1클릭 적용</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'equip_sim'}
+          className={`sim-mode-btn ${mode === 'equip_sim' ? 'active' : ''}`}
+          onClick={() => setMode('equip_sim')}
+        >
+          <Shield size={15} />
+          <div>
+            <strong>장비 · 성유 · 보조 젬</strong>
+            <small>성유 전수 랭킹 · 예산 조합 · 복붙 실험</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'single_node'}
+          className={`sim-mode-btn ${mode === 'single_node' ? 'active' : ''}`}
+          onClick={() => setMode('single_node')}
+        >
+          <GitBranch size={15} />
+          <div>
+            <strong>단일 패시브 정밀 비교</strong>
+            <small>노드 1개 PoB2 경로·단독 증감</small>
+          </div>
+        </button>
+      </div>
+
+      {mode === 'tree_opt' && (
+        <PassiveTreeOptimizerPanel
+          bundle={bundle}
+          base={base}
+          precise={precise}
+          onShowTree={onShowTree}
+          onApplyBuildState={onApplyBuildState}
+          onUndo={onUndo}
+          canUndo={canUndo}
+          onPreviewTreeDiff={onPreviewTreeDiff}
+        />
+      )}
+
+      {mode === 'equip_sim' && (
+        <EquipmentMathSimulatorPanel
+          bundle={bundle}
+          base={base}
+          precise={precise}
+          uniqueMarketSnapshot={uniqueMarketSnapshot}
+          divineRateEx={divineRateEx}
+          onShowTree={onShowTree}
+          onApplyBuildState={onApplyBuildState}
+          onUndo={onUndo}
+          canUndo={canUndo}
+        />
+      )}
+
+      {mode === 'single_node' && (
+        <SingleNodeSimulatorPanel
+          bundle={bundle}
+          base={base}
+          precise={precise}
+          initialId={initialId}
+          onShowTree={onShowTree}
+          onApplyBuildState={onApplyBuildState}
+          onUndo={onUndo}
+          canUndo={canUndo}
+        />
+      )}
+    </div>
   );
 }
