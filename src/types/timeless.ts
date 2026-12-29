@@ -118,6 +118,8 @@ export interface TimelessProbeRequest {
   extraTribute?: number;
   /** Desecrated override IDs (`abyss_notable_override_1..25`) to probe alongside the family notable pool. */
   desecratedIds?: string[];
+  /** Probe all 25 Undying Hate Desecrated notable overrides in one pass. */
+  includeAllDesecrated?: boolean;
   /** Include the family's conqueror keystones (3 for Heroic, 5 for Hate). Defaults to true. */
   includeKeystones?: boolean;
   /** Currently allocated passive node IDs (notables, keystones, replaced smalls) whose removal loss should be measured. */
@@ -153,4 +155,164 @@ export interface TimelessProbeResult {
   unparsedNotables: string[];
   ms: number;
   calcs: number;
+}
+
+export interface TimelessSeedRecord {
+  treeVersion: '1_0' | '0_5';
+  socketId: string;
+  family: TimelessFamily;
+  seed: number;
+  /** Passive node ID (numeric string) -> legion notable ID (`kalguur_notable*`, `abyss_notable_*`). */
+  notables: Record<string, string>;
+  /** Optional conqueror recorded alongside the seed (informational; notable rolls depend on seed only). */
+  leader?: TimelessLeader;
+  source?: 'manual' | 'import' | 'lut' | 'squad';
+  updatedAt?: number;
+}
+
+export interface TimelessSeedCoverage {
+  knownSeeds: number;
+  totalSeeds: number;
+  kind: 'full_lut' | 'crowd_local';
+  labelKo: string;
+}
+
+export interface TimelessSeedTable {
+  treeVersion: '1_0' | '0_5';
+  socketId: string;
+  family: TimelessFamily;
+  /** Ordered in-radius passive node IDs corresponding to columns 0..columnCount-1. */
+  notableNodeIds: string[];
+  /** Ordered legion notable IDs corresponding to 1-based palette indices (0 = unmapped). */
+  notablePalette: string[];
+  /** Sorted ascending seed numbers for rows 0..rowCount-1. */
+  seeds: Int32Array;
+  /** Row-major flat matrix (rowCount * columnCount) of 1-based palette indices. */
+  matrix: Uint16Array;
+  /** Optional Undying Hate Desecrated stride placement (2 column indices per seed; 255 = none). */
+  desecratedStrides?: Uint8Array;
+  coverage: TimelessSeedCoverage;
+}
+
+export type TimelessSearchMode = 'best_dps' | 'best_ehp' | 'pick_stats' | 'inspect';
+
+export interface TimelessPickStatConstraint {
+  legionId: string;
+  minCount: number;
+  /** Optional pinned in-radius passive node ID that must roll `legionId`. */
+  targetNodeId?: string;
+}
+
+export interface TimelessSearchRequest {
+  mode: 'best_dps' | 'best_ehp' | 'pick_stats';
+  family: TimelessFamily;
+  socketId: string;
+  selectedNodeIds: string[];
+  probe: TimelessProbeResult | null;
+  leader?: TimelessLeader | null;
+  countedKeystoneCount?: number;
+  desecratedIds?: string[];
+  replacedSmallLossDps100?: number;
+  replacedSmallLossEhp100?: number;
+  pickStats?: TimelessPickStatConstraint[];
+  minTotalPickMatches?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface TimelessPoolNotableRank {
+  id: string;
+  nameEn: string;
+  nameKo: string;
+  statsEn: string[];
+  statsKo: string[];
+  parsed: boolean;
+  dpsDelta: number;
+  dpsPct: number | null;
+  ehpDelta: number;
+  ehpPct: number | null;
+  hasRepeatNonlinear: boolean;
+}
+
+export interface TimelessNodeImpact {
+  nodeId: string;
+  legionId: string;
+  isDesecrated?: boolean;
+  dpsDelta: number;
+  dpsPct: number | null;
+  ehpDelta: number;
+  ehpPct: number | null;
+  lostDps: number;
+  lostEhp: number;
+  netDps: number;
+  netEhp: number;
+}
+
+export interface TimelessRankedSeed {
+  seed: number;
+  conqueredNotables: Record<string, string>;
+  notableCounts: Record<string, number>;
+  desecratedApplied: Array<{ slot: 0 | 1; nodeId: string | null; legionId: string }>;
+  dpsDelta: number;
+  dpsPct: number | null;
+  ehpDelta: number;
+  ehpPct: number | null;
+  score: number;
+  matchedStatTotal: number;
+  nodeImpacts: TimelessNodeImpact[];
+}
+
+export interface TimelessSearchGroup {
+  signature: string;
+  row: TimelessRankedSeed;
+  count: number;
+  alternatives: number[];
+}
+
+export interface TimelessScatterPoint {
+  seed: number;
+  signature: string;
+  count: number;
+  alternatives: number[];
+  dpsDelta: number;
+  dpsPct: number | null;
+  ehpDelta: number;
+  ehpPct: number | null;
+  topLegionIds: string[];
+}
+
+export interface TimelessSearchResponse {
+  totalMatchedSeeds: number;
+  totalGroups: number;
+  page: number;
+  pageSize: number;
+  groups: TimelessSearchGroup[];
+  scatterPoints: TimelessScatterPoint[];
+  ms: number;
+}
+
+export type TimelessTradeRealm = 'kakao' | 'global';
+
+export interface TimelessTradeBatch {
+  index: number;
+  totalBatches: number;
+  seeds: number[];
+  leader: TimelessLeader | null;
+  filterCount: number;
+  realm: TimelessTradeRealm;
+  instantBuy: boolean;
+  url: string;
+  query: Record<string, unknown>;
+}
+
+export interface TimelessTradePlan {
+  family: TimelessFamily;
+  leader: TimelessLeader | null;
+  realm: TimelessTradeRealm;
+  league: string;
+  instantBuy: boolean;
+  batchSize: number;
+  totalSeeds: number;
+  batches: TimelessTradeBatch[];
+  desecratedManualCheck: Array<{ id: string; nameEn: string; nameKo: string }>;
 }

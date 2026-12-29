@@ -12,6 +12,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Gem,
   GitBranch,
   GitCompareArrows,
   Layers,
@@ -33,6 +34,9 @@ import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposa
 import { NumericInput } from '../components/NumericInput';
 import { LaunchTreeChoiceEffects, PatchTreePreview } from '../components/PatchTreePreview';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
+import { TimelessJewelModal } from '../components/TimelessJewelModal';
+import { loadTimelessCatalog } from '../services/pob2DataLoader';
+import type { TimelessCatalog } from '../types/timeless';
 import { isImeComposing } from '../utils/ime';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { useBuildTransfer } from './build/BuildTransfer';
@@ -147,6 +151,33 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [confirmClearWsNodes, setConfirmClearWsNodes] = useState<boolean>(false);
   const [confirmDeleteSpecId, setConfirmDeleteSpecId] = useState<string | null>(null);
   const [questPointsCleared, setQuestPointsCleared] = useState<boolean>(false);
+  const [timelessModalOpen, setTimelessModalOpen] = useState<boolean>(false);
+  const [timelessModalSocketId, setTimelessModalSocketId] = useState<string | null>(null);
+  const [timelessCatalog, setTimelessCatalog] = useState<TimelessCatalog | null>(null);
+
+  useEffect(() => {
+    const onOpenTimeless = (event: Event) => {
+      const detail = (event as CustomEvent<{ socketId?: string | null }>).detail;
+      setTimelessModalSocketId(detail?.socketId ?? null);
+      setTimelessModalOpen(true);
+    };
+    window.addEventListener('wl:open-timeless-modal', onOpenTimeless);
+    return () => window.removeEventListener('wl:open-timeless-modal', onOpenTimeless);
+  }, []);
+
+  const hasTimelessOverrides = Object.keys(store.pob2State.timelessOverrides ?? {}).length > 0;
+  useEffect(() => {
+    if ((!timelessModalOpen && !hasTimelessOverrides) || timelessCatalog) return;
+    let alive = true;
+    void loadTimelessCatalog()
+      .then((cat) => {
+        if (alive) setTimelessCatalog(cat);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [timelessModalOpen, hasTimelessOverrides, timelessCatalog]);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -2043,10 +2074,23 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <section className="panel stretch-panel" aria-label="전체 패시브 스킬 트리 캔버스">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">전체 패시브 트리</h2>
-                  <span className="panel-hint num">
-                    {Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · {proposalTreePreview && '제안 기준 · '}일반 {treeReport.allocatedPassiveCount}P · 전직 {treeReport.allocatedAscendancyCount}P · 주얼 {treeReport.socketedJewelCount}장
-                    {treeAnoint && ` · 성유: ${localizePoe2NodeNameKo(treeAnoint)}`}
-                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span className="panel-hint num">
+                      {Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · {proposalTreePreview && '제안 기준 · '}일반 {treeReport.allocatedPassiveCount}P · 전직 {treeReport.allocatedAscendancyCount}P · 주얼 {treeReport.socketedJewelCount}장
+                      {treeAnoint && ` · 성유: ${localizePoe2NodeNameKo(treeAnoint)}`}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setTimelessModalSocketId(activeNode?.kind === 'jewel' ? activeNode.id : null);
+                        setTimelessModalOpen(true);
+                      }}
+                    >
+                      <Gem size={12} />
+                      군단주얼 검색기
+                    </button>
+                  </div>
                 </div>
 
                 <PassiveTreeCanvas
@@ -2057,6 +2101,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   allocatedNodeIds={pob.allocatedNodeIds}
                   socketedJewels={previewTree.socketedJewels}
                   jewelItems={pob.jewelItems}
+                  timelessOverrides={pob.timelessOverrides}
+                  timelessCatalog={timelessCatalog}
                   searchQuery={treeSearch}
                   focusMode={treeFocus}
                   selectedNodeId={activeNode?.id ?? null}
@@ -2319,6 +2365,28 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                 </pre>
                               </div>
                             )}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={() => {
+                                  setTimelessModalSocketId(activeNode.id);
+                                  setTimelessModalOpen(true);
+                                }}
+                              >
+                                <Gem size={12} />
+                                {pob.timelessOverrides?.[activeNode.id] ? '군단주얼 편집 · 분석' : '군단주얼 분석 · 검색기 열기'}
+                              </button>
+                              {pob.timelessOverrides?.[activeNode.id] && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() => store.setPob2TimelessOverride(activeNode.id, null)}
+                                >
+                                  군단주얼 해제
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ) : (
                           <>
@@ -2844,6 +2912,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             </div>
           </section>
         </div>
+      )}
+      {bundle && (
+        <TimelessJewelModal
+          open={timelessModalOpen}
+          onClose={() => setTimelessModalOpen(false)}
+          store={store}
+          bundle={bundle}
+          initialSocketId={timelessModalSocketId}
+          initialCatalog={timelessCatalog}
+        />
       )}
     </div>
   );

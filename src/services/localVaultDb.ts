@@ -7,7 +7,7 @@
  */
 
 export const LOCAL_VAULT_DB_NAME = 'wl-vault-v1';
-export const LOCAL_VAULT_DB_VERSION = 1;
+export const LOCAL_VAULT_DB_VERSION = 2;
 
 export const LOCAL_VAULT_STORES = [
   'market_history',
@@ -16,6 +16,7 @@ export const LOCAL_VAULT_STORES = [
   'filter_docs',
   'meta_samples',
   'pob_web_cache',
+  'timeless_seeds',
   'kv_meta',
 ] as const;
 

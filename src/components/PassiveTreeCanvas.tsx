@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type DependencyList } from 'react
 import { planPassiveAllocation, type PassiveAllocationPlan } from '../engine/buildTreeExtras';
 import { hitTestSpatial, prepareTreeRenderCache, renderTreeFrame } from '../engine/passiveTreeRender';
 import { findAllocatedNodesInRadius } from '../engine/pob2Engine';
+import { findTimelessNotableById } from '../engine/timelessCatalog';
 import type {
   Pob2BuildState,
   Pob2SocketablesData,
@@ -11,6 +12,7 @@ import type {
   Pob2TreeNode,
   Pob2WeaponSetNodes,
 } from '../types/pob2';
+import type { Pob2TimelessSocketOverride, TimelessCatalog } from '../types/timeless';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 
 type PassiveTreeCanvasProps = {
@@ -21,6 +23,8 @@ type PassiveTreeCanvasProps = {
   allocatedNodeIds: string[];
   socketedJewels: Record<string, string>;
   jewelItems?: Record<string, string>;
+  timelessOverrides?: Record<string, Pob2TimelessSocketOverride>;
+  timelessCatalog?: TimelessCatalog | null;
   searchQuery: string;
   focusMode: 'main' | 'ascendancy';
   selectedNodeId: string | null;
@@ -65,6 +69,8 @@ export function PassiveTreeCanvas({
   allocatedNodeIds,
   socketedJewels,
   jewelItems,
+  timelessOverrides,
+  timelessCatalog,
   searchQuery,
   focusMode,
   selectedNodeId,
@@ -281,6 +287,7 @@ export function PassiveTreeCanvas({
       hoveredId,
       socketedJewels,
       jewelItems,
+      timelessOverrides,
       jewelMap,
       cls,
     });
@@ -308,6 +315,7 @@ export function PassiveTreeCanvas({
     hoveredId,
     socketedJewels,
     jewelItems,
+    timelessOverrides,
     jewelMap,
     cls,
   ]);
@@ -545,6 +553,33 @@ export function PassiveTreeCanvas({
               {hoveredRadiusInfo && ` (반경 소형 ${hoveredRadiusInfo.smallCount} · 주요 ${hoveredRadiusInfo.notableCount})`}
             </div>
           )}
+          {hoveredNode.kind === 'jewel' && timelessOverrides?.[hoveredNode.id] && (
+            <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border-subtle)', fontSize: 12, color: '#c4b5fd' }}>
+              군단주얼: {timelessOverrides[hoveredNode.id].family === 'heroic' ? '영웅적인 비극' : '죽지 않는 증오'} #{timelessOverrides[hoveredNode.id].seed} ({timelessOverrides[hoveredNode.id].leader})
+              {Object.keys(timelessOverrides[hoveredNode.id].conqueredNotables).length > 0 &&
+                ` · 정복 주요 ${Object.keys(timelessOverrides[hoveredNode.id].conqueredNotables).length}개`}
+            </div>
+          )}
+          {(() => {
+            if (!timelessOverrides || hoveredNode.kind !== 'notable') return null;
+            for (const [sockId, ovr] of Object.entries(timelessOverrides)) {
+              if (!allocatedSet.has(sockId)) continue;
+              const legionId = ovr.conqueredNotables[hoveredNode.id];
+              if (!legionId) continue;
+              const info = timelessCatalog ? findTimelessNotableById(timelessCatalog, legionId) : null;
+              return (
+                <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border-subtle)', fontSize: 12 }}>
+                  <div style={{ color: '#c4b5fd', fontWeight: 600 }}>
+                    정복됨 → {info ? `${info.nameKo} (${info.nameEn})` : legionId}
+                  </div>
+                  {info?.statsKo.slice(0, 3).map((st, idx) => (
+                    <div key={idx} style={{ color: 'var(--jade-bright)', fontSize: 11.5 }}>• {st}</div>
+                  ))}
+                </div>
+              );
+            }
+            return null;
+          })()}
           {hoveredHeatmap && (
             <div className="num" style={{ marginTop: 6, paddingTop: 5, borderTop: '1px solid var(--border-subtle)', fontSize: 11.5, color: 'var(--gold-bright)' }}>
               {heatmapSourceLabel ? `${heatmapSourceLabel} · ` : ''}
