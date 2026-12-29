@@ -2210,3 +2210,783 @@ export function buildInitialAllocatedNodesForClass(
   }
   return { allocatedNodeIds: [...allocated], defaultJewelSocketId: nearestJewel };
 }
+
+// ============================================================================
+// High-Throughput Incremental Mathematical Tree Model (50,000+ evals/sec)
+// ============================================================================
+
+export interface FastTreeEvalMetrics {
+  offenseScore: number;
+  effectiveDps: number;
+  overallEhp: number;
+  totalLife: number;
+  totalEs: number;
+  totalArmour: number;
+  totalEvasion: number;
+  physMaxHit: number;
+  eleMaxHit: number;
+  chaosMaxHit: number;
+  minMaxHit: number;
+  eleResPct: number;
+  fireResPct: number;
+  coldResPct: number;
+  lightningResPct: number;
+  maxEleResPct: number;
+  chaosResPct: number;
+  str: number;
+  dex: number;
+  int: number;
+  totalSpirit: number;
+  moveSpeedPct: number;
+}
+
+export interface BuildStatSensitivity {
+  id: string;
+  labelKo: string;
+  unitLabelKo: string;
+  dpsGainPct: number;
+  ehpGainPct: number;
+  lifeDelta: number;
+  esDelta: number;
+}
+
+export interface FastTreeMathModelOptions {
+  /** Filter passive offensive mods against active skill/weapon tags so optimizers do not pick off-archetype damage. Default: true. */
+  skillTagFilter?: boolean;
+  /** Include radius-jewel per-allocated-node bonuses inside nodeVec. Set false for unallocated amulet anoints. Default: true. */
+  includeJewelRadiusBonuses?: boolean;
+  /** Optional PoB2 LuaJIT/WASM live CombinedDPS anchor for exact absolute DPS calibration on 1.0 builds. */
+  calibratedBaseDps?: number | null;
+  /** Optional PoB2 live effective CritChance % for more faithful crit scaling on 1.0 builds. */
+  calibratedCritChancePct?: number | null;
+  /** Optional PoB2 live CritMultiplier % (e.g. 240) for faithful crit scaling on 1.0 builds. */
+  calibratedCritMultiPct?: number | null;
+  /** Reuse pre-derived intrinsic base crit chance % from a baseline model across equipment comparisons. */
+  overrideCritBasePct?: number | null;
+  /** Reuse pre-derived intrinsic base crit multiplier % from a baseline model across equipment comparisons. */
+  overrideCritMultiBasePct?: number | null;
+}
+
+export interface FastTreeMathModel {
+  readonly N: number;
+  readonly stride: number;
+  readonly id2i: ReadonlyMap<string, number>;
+  readonly i2id: readonly string[];
+  readonly nodes: readonly Pob2TreeNode[];
+  readonly kind: Uint8Array;
+  readonly asc: Uint8Array;
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly aOff: Int32Array;
+  readonly aTgt: Int32Array;
+  readonly classStartIdx: number;
+  readonly classStartId: string;
+  readonly walkableMain: Uint8Array;
+  readonly isTravelAttr: Uint8Array;
+  readonly isComplex: Uint8Array;
+  readonly nodeVec: Float64Array;
+  readonly baseEmptyMainLogBuf: Float64Array;
+  readonly baseFullLogBuf: Float64Array;
+  readonly baseEditableMainIndices: Int32Array;
+  readonly baseAttrChoices: Int8Array;
+  readonly smMult: number;
+  readonly reqStr: number;
+  readonly reqDex: number;
+  readonly reqInt: number;
+  readonly baseReport: Pob2CalcReport;
+  readonly baseMetrics: FastTreeEvalMetrics;
+  readonly calibratedToPob2: boolean;
+  readonly intrinsicCritBasePct: number;
+  readonly intrinsicCritMultiBasePct: number;
+  readonly hasActiveSkill: boolean;
+  readonly skillNameKo: string;
+  readonly isAttackSkill: boolean;
+  addNodeToLogBuf: (logBuf: Float64Array, u: number, attrChoice: number, sign: 1 | -1) => void;
+  evaluateLogBuf: (logBuf: Float64Array, out: FastTreeEvalMetrics) => void;
+  computeStatSensitivities: () => BuildStatSensitivity[];
+}
+
+export function createEmptyFastTreeMetrics(): FastTreeEvalMetrics {
+  return {
+    offenseScore: 0, effectiveDps: 0, overallEhp: 0, totalLife: 0, totalEs: 0,
+    totalArmour: 0, totalEvasion: 0, physMaxHit: 0, eleMaxHit: 0, chaosMaxHit: 0,
+    minMaxHit: 0, eleResPct: 0, fireResPct: 0, coldResPct: 0, lightningResPct: 0,
+    maxEleResPct: 75, chaosResPct: 0, str: 0, dex: 0, int: 0, totalSpirit: 0, moveSpeedPct: 0,
+  };
+}
+
+interface SkillDamageProfile {
+  isAttack: boolean;
+  isSpell: boolean;
+  isMinion: boolean;
+  isTotem: boolean;
+  hasFire: boolean;
+  hasCold: boolean;
+  hasLightning: boolean;
+  hasChaos: boolean;
+  hasPhysical: boolean;
+  hasElemental: boolean;
+  isMelee: boolean;
+  isProjectile: boolean;
+  isArea: boolean;
+  isTrap: boolean;
+  isSlam: boolean;
+  isStrike: boolean;
+  isWarcry: boolean;
+  isGrenade: boolean;
+  isChannelling: boolean;
+  isDot: boolean;
+  hasShield: boolean;
+  isUnarmed: boolean;
+  weapons: Set<string>;
+}
+
+function buildSkillDamageProfile(
+  sk: Pob2ActiveSkill | null,
+  cAct: CAct | null,
+  gear: Record<GearSlotId, EquippedGearSlot>,
+  shield: boolean,
+  unarmed: boolean,
+): SkillDamageProfile {
+  const tags = new Set((sk?.tags ?? []).map((t) => t.toLowerCase()));
+  const isMinion = cAct?.min ?? false;
+  const isTotem = cAct?.tot ?? false;
+  const isAttack = sk ? sk.isAttack : false;
+  const isSpell = Boolean(sk && !isAttack && !isMinion && !isTotem);
+
+  let hasFire = tags.has('fire');
+  let hasCold = tags.has('cold');
+  let hasLightning = tags.has('lightning');
+  let hasChaos = tags.has('chaos');
+  let hasPhysical = tags.has('physical') || (isAttack && ((gear.weapon.physMax ?? 0) > 0 || !(hasFire || hasCold || hasLightning || hasChaos)));
+
+  const conv = sk?.convertedPhysicalDamageType?.toLowerCase();
+  if (conv === 'fire') hasFire = true;
+  else if (conv === 'cold') hasCold = true;
+  else if (conv === 'lightning') hasLightning = true;
+  else if (conv === 'chaos') hasChaos = true;
+
+  if (isAttack && (gear.weapon.eleMax ?? 0) > 0 && !(hasFire || hasCold || hasLightning)) {
+    hasFire = hasCold = hasLightning = true;
+  }
+  if (!hasFire && !hasCold && !hasLightning && !hasChaos && !hasPhysical) {
+    hasFire = hasCold = hasLightning = hasChaos = hasPhysical = true;
+  }
+
+  const weapons = new Set<string>();
+  const addWeaponHints = (raw: string | undefined) => {
+    if (!raw) return;
+    const s = raw.toLowerCase();
+    if (s.includes('bow') && !s.includes('crossbow')) weapons.add('bow');
+    if (s.includes('crossbow')) weapons.add('crossbow');
+    if (s.includes('quarterstaff') || s.includes('warstaff')) weapons.add('quarterstaff');
+    if (s.includes('spear')) weapons.add('spear');
+    if (s.includes('mace') || s.includes('hammer')) weapons.add('mace');
+    if (s.includes('axe')) weapons.add('axe');
+    if (s.includes('sword')) weapons.add('sword');
+    if (s.includes('dagger')) weapons.add('dagger');
+    if (s.includes('claw')) weapons.add('claw');
+    if (s.includes('flail')) weapons.add('flail');
+    if (s.includes('wand')) weapons.add('wand');
+    if (s.includes('staff') && !s.includes('quarterstaff') && !s.includes('warstaff')) weapons.add('staff');
+    if (s.includes('sceptre')) weapons.add('sceptre');
+    if (s.includes('talisman')) weapons.add('talisman');
+  };
+  addWeaponHints(gear.weapon.itemClass);
+  addWeaponHints(gear.weapon.baseType);
+  for (const k of gear.weapon.runeSlotKeys ?? []) addWeaponHints(k);
+  for (const wt of sk?.weaponTypes ?? []) addWeaponHints(wt);
+
+  return {
+    isAttack,
+    isSpell,
+    isMinion,
+    isTotem,
+    hasFire,
+    hasCold,
+    hasLightning,
+    hasChaos,
+    hasPhysical,
+    hasElemental: hasFire || hasCold || hasLightning,
+    isMelee: tags.has('melee') || tags.has('strike') || tags.has('slam'),
+    isProjectile: tags.has('projectile') || tags.has('bow') || tags.has('crossbow'),
+    isArea: tags.has('area') || tags.has('aoe') || tags.has('slam') || tags.has('nova'),
+    isTrap: tags.has('trap') || tags.has('mine'),
+    isSlam: tags.has('slam'),
+    isStrike: tags.has('strike'),
+    isWarcry: tags.has('warcry'),
+    isGrenade: tags.has('grenade'),
+    isChannelling: tags.has('channelling') || tags.has('channelled'),
+    isDot: tags.has('dot') || tags.has('damage_over_time') || tags.has('ignite') || tags.has('bleed') || tags.has('poison'),
+    hasShield: shield,
+    isUnarmed: unarmed,
+    weapons,
+  };
+}
+
+const WEAPON_TAG_CHECKS: ReadonlyArray<[RegExp, string]> = [
+  [/\b(?:with\s+)?bows?\b|\bbow\s+(?:damage|skills?|attacks?)/i, 'bow'],
+  [/\b(?:with\s+)?crossbows?\b|\bcrossbow\s+(?:damage|skills?|attacks?)/i, 'crossbow'],
+  [/\b(?:with\s+)?quarterstaves\b|\bquarterstaff\b/i, 'quarterstaff'],
+  [/\b(?:with\s+)?spears?\b|\bspear\s+(?:damage|skills?|attacks?)/i, 'spear'],
+  [/\b(?:with\s+)?maces?\b|\bmace\s+(?:damage|skills?|attacks?)/i, 'mace'],
+  [/\b(?:with\s+)?axes?\b|\baxe\s+(?:damage|skills?|attacks?)/i, 'axe'],
+  [/\b(?:with\s+)?swords?\b|\bsword\s+(?:damage|skills?|attacks?)/i, 'sword'],
+  [/\b(?:with\s+)?daggers?\b|\bdagger\s+(?:damage|skills?|attacks?)/i, 'dagger'],
+  [/\b(?:with\s+)?claws?\b|\bclaw\s+(?:damage|skills?|attacks?)/i, 'claw'],
+  [/\b(?:with\s+)?flails?\b|\bflail\s+(?:damage|skills?|attacks?)/i, 'flail'],
+  [/\b(?:with\s+)?wands?\b|\bwand\s+(?:damage|skills?|attacks?)/i, 'wand'],
+  [/\b(?:with\s+)?staves\b|\bstaff\s+(?:damage|skills?)/i, 'staff'],
+];
+
+function isOffenseLineCompatible(rawLine: string, p: SkillDamageProfile, nodeHeaderContext = ''): boolean {
+  const lower = nodeHeaderContext ? `${nodeHeaderContext} ${rawLine}`.toLowerCase() : rawLine.toLowerCase();
+
+  // Exclude narrow situational / conditional / monster-type-specific lines that PoB2 defaults leave OFF
+  if (
+    /\b(?:if\s+you(?:'ve|\s+have)\s+|if\s+on\s+low\s+|while\s+on\s+low\s+|against\s+(?:heavy\s+stunned|demons|undead|beasts|constructs|immobilised|pinned|blighted|burning|chilled|frozen|shocked|ignited|poisoned|bleeding)|recently\b)/i.test(
+      lower,
+    )
+  ) {
+    return false;
+  }
+
+  // Exclude niche skill-family headers (e.g. "Storm and Plant Spells:") unless matching tags
+  if (/\b(?:storm\s+and\s+plant|plant\s+skills?|hazard|banner|offering|companion|shapeshift|bear|wolf|wyvern)\b/i.test(lower)) {
+    return false;
+  }
+
+  // Weapon-specific lines: allow if ANY mentioned weapon matches equipped/skill weapons.
+  let mentionedWeapon = false;
+  let matchedWeapon = false;
+  for (let i = 0; i < WEAPON_TAG_CHECKS.length; i++) {
+    if (WEAPON_TAG_CHECKS[i][0].test(lower)) {
+      mentionedWeapon = true;
+      if (p.weapons.has(WEAPON_TAG_CHECKS[i][1])) matchedWeapon = true;
+    }
+  }
+  if (mentionedWeapon && !matchedWeapon) return false;
+
+  if (/\bunarmed\b/i.test(lower) && !p.isUnarmed) return false;
+  if (/\bwhile\s+holding\s+a\s+shield\b|\bshield\s+skills?\b/i.test(lower) && !p.hasShield) return false;
+
+  // Delivery / archetype checks
+  if (/\bmelee\b/i.test(lower) && !p.isMelee) return false;
+  if (/\bprojectile\b/i.test(lower) && !p.isProjectile) return false;
+  if (/\barea\s+(?:damage|of\s+effect\s+damage)\b/i.test(lower) && !p.isArea) return false;
+  if (/\b(?:trap|mine)\b/i.test(lower) && !p.isTrap) return false;
+  if (/\bslams?\b/i.test(lower) && !p.isSlam) return false;
+  if (/\bwarcry|warcries\b/i.test(lower) && !p.isWarcry) return false;
+  if (/\bgrenades?\b/i.test(lower) && !p.isGrenade) return false;
+  if (/\bchannell?(?:ed|ing)\b/i.test(lower) && !p.isChannelling) return false;
+  if (/\b(?:damage\s+over\s+time|burning\s+damage|bleeding\s+damage|poison\s+damage|ignite\s+damage)\b/i.test(lower) && !p.isDot) return false;
+
+  // Elemental / damage-type checks (ignore "as extra X" target element, check source/main damage type)
+  const stripped = lower.replace(/as\s+extra\s+(?:fire|cold|lightning|chaos|physical|elemental)\s+damage/g, '');
+  const mentionsFire = /\bfire\s+(?:damage|skills?|spells?|penetration)|penetrates?\s+\d+%\s+fire\b/.test(stripped);
+  const mentionsCold = /\bcold\s+(?:damage|skills?|spells?|penetration)|penetrates?\s+\d+%\s+cold\b/.test(stripped);
+  const mentionsLightning = /\blightning\s+(?:damage|skills?|spells?|penetration)|penetrates?\s+\d+%\s+lightning\b/.test(stripped);
+  const mentionsChaos = /\bchaos\s+(?:damage|skills?|spells?|penetration)|penetrates?\s+\d+%\s+chaos\b/.test(stripped);
+  const mentionsPhys = /\bphysical\s+(?:damage|skills?|spells?)/.test(stripped);
+  const mentionsEle = /\belemental\s+(?:damage|skills?|penetration)|penetrates?\s+\d+%\s+elemental\b/.test(stripped);
+
+  if (mentionsFire || mentionsCold || mentionsLightning || mentionsChaos || mentionsPhys || mentionsEle) {
+    const ok =
+      (mentionsFire && p.hasFire) ||
+      (mentionsCold && p.hasCold) ||
+      (mentionsLightning && p.hasLightning) ||
+      (mentionsChaos && p.hasChaos) ||
+      (mentionsPhys && p.hasPhysical) ||
+      (mentionsEle && p.hasElemental);
+    if (!ok) return false;
+  }
+
+  return true;
+}
+
+const LOG_SLOTS = [8, 25, 27, 29] as const;
+
+export function createFastTreeMathModel(
+  treeInput: Pob2TreeData,
+  gemsData: Pob2GemsData,
+  socketablesData: Pob2SocketablesData,
+  baseState: Pob2BuildState,
+  options: FastTreeMathModelOptions = {},
+): FastTreeMathModel {
+  const tree = resolveClassTree(treeInput, baseState.classId, baseState.ascendancyId);
+  const ti = getTreeIdx(tree);
+  if (!ti.allDone) {
+    for (let i = 0; i < ti.n; i++) if (!ti.lines[i]) nodeLines(ti, i);
+    ti.allDone = true;
+  }
+
+  const cap: { out: CoreSnap | null } = { out: null };
+  const baseReport = executePob2Build(tree, gemsData, socketablesData, baseState, false, false, undefined, cap).report;
+  const c = cap.out as CoreSnap;
+  const N = ti.n;
+  const cls = c.cls ?? tree.classes[0];
+  const classStartId = cls?.startNodeId ?? '';
+  const classStartIdx = ti.id2i.get(classStartId) ?? -1;
+
+  const resolvedSetup = c.setup ?? baseState.skills.find((s) => s.id === baseState.activeSkillSetupId) ?? baseState.skills[0] ?? null;
+  const resolvedSk = c.cAct?.sk ?? (resolvedSetup ? gemsData.activeSkills.find((a) => a.id === resolvedSetup.activeSkillId) ?? null : null);
+  const resolvedCAct: CAct | null = c.cAct ?? (resolvedSk
+    ? {
+        sk: resolvedSk,
+        min: resolvedSk.tags.includes('minion'),
+        tot: resolvedSk.tags.includes('totem'),
+        totTag: resolvedSk.tags.some((t) => t.toLowerCase() === 'totem'),
+        wcTag: resolvedSk.tags.some((t) => t.toLowerCase() === 'warcry'),
+      }
+    : null);
+
+  const isAtk = resolvedCAct?.sk.isAttack ?? false;
+  const isMin = resolvedCAct?.min ?? false;
+  const isTot = resolvedCAct?.tot ?? false;
+  // In PoE 2 1.0 (where gemsData.calculation is present), real PoB2 counts passive tree crit chance.
+  const skipC = Boolean(baseState.rule10ZeroTreeCrit && !gemsData.calculation);
+  const cMask = encodeConditionsMask(c.cfg.conditions, true);
+  const execCMask = c.cMask;
+  const smMult = c.smMult;
+  const useSkillFilter = options.skillTagFilter !== false;
+  const includeRadius = options.includeJewelRadiusBonuses !== false;
+  const profile = buildSkillDamageProfile(resolvedSk, resolvedCAct, c.gear, c.shield, c.unarmed);
+
+  const walkableMain = new Uint8Array(N);
+  const isTravelAttr = new Uint8Array(N);
+  const isComplex = new Uint8Array(N);
+
+  const socketedUnalloc = new Uint8Array(N);
+  for (const sockId in baseState.socketedJewels) {
+    if (!baseState.socketedJewels[sockId]) continue;
+    const u = ti.id2i.get(sockId);
+    if (u !== undefined && ti.aSeen[u] !== c.aEp) socketedUnalloc[u] = 1;
+  }
+
+  const nodeVec = new Float64Array(N * STRIDE);
+  const tmpBuf = new Float64Array(STRIDE);
+
+  for (let u = 0; u < N; u++) {
+    const nd = ti.nodes[u];
+    const kc = ti.kind[u];
+    const isA = ti.asc[u];
+    const okVar = isPassiveNodeAvailableForVariants(tree, baseState, ti.i2id[u]);
+    walkableMain[u] = !nd.isOnlyImage && okVar && isA === 0 && kc < 5 && (kc !== 0 || u === classStartIdx) ? 1 : 0;
+    isTravelAttr[u] = nd.stats.includes('+5 to any Attribute') ? 1 : 0;
+    if (ti.dTier[u] === 3 || socketedUnalloc[u] === 1) isComplex[u] = 1;
+
+    if (isA !== 0 || kc === 0 || kc >= 5) continue;
+
+    initBuf(tmpBuf, 0);
+    if (u !== c.anointIdx) {
+      const lines = nodeLines(ti, u);
+      const scale = kc === 1 && isA === 0 && smMult !== 1 ? smMult : 1;
+      const headerCtx = nd.stats.filter((s) => s.trim().endsWith(':')).join(' ');
+      MULT_PAIR[0] = MULT_PAIR[1] = 1;
+      for (let j = 0; j < lines.length; j++) {
+        const cl = lines[j];
+        if (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1])) continue;
+        if (useSkillFilter && cl.pEnd < cl.ops.length) {
+          // Route "X% increased Critical Spell/Attack/... Damage Bonus" to critMulti (slot 31) rather than generic incDmg (slot 24)
+          // without altering the frozen legacy compileStatLine parser.
+          const critBonusMatch = cl.raw.match(/\+?(-?\d+)%\s+(?:to|increased)\s+critical\s+(spell|attack|melee|projectile|bow|quarterstaff)\s+damage\s+bonus/i);
+          if (critBonusMatch) {
+            if (isOffenseLineCompatible(cl.raw, profile, headerCtx)) {
+              const kindTag = critBonusMatch[2].toLowerCase();
+              const okKind =
+                (kindTag === 'spell' && !isAtk) ||
+                (kindTag === 'attack' && isAtk) ||
+                (kindTag === 'melee' && profile.isMelee) ||
+                (kindTag === 'projectile' && profile.isProjectile) ||
+                profile.weapons.has(kindTag);
+              if (okKind) tmpBuf[31] += safeModNum(critBonusMatch[1], 10_000) * scale;
+            }
+            continue;
+          }
+          if (!isOffenseLineCompatible(cl.raw, profile, headerCtx)) {
+            // Still apply defensive ops (0..pEnd) even if offense ops on the same line are off-archetype.
+            if (cl.pEnd > 0) {
+              const ops = cl.ops;
+              for (let k = 0; k < cl.pEnd; k += 2) {
+                const op = ops[k], v = ops[k + 1];
+                if (op === 50) MULT_PAIR[0] = clampMult(MULT_PAIR[0] * v);
+                else tmpBuf[op] += v * scale;
+              }
+            }
+            continue;
+          }
+        }
+        applyLineToBuf(cl, tmpBuf, 0, scale, skipC, isAtk, isMin, isTot, MULT_PAIR);
+      }
+      if (MULT_PAIR[0] !== 1) tmpBuf[8] = clampMult(tmpBuf[8] * (1 + (MULT_PAIR[0] - 1) * scale));
+      if (MULT_PAIR[1] !== 1) tmpBuf[25] = clampMult(tmpBuf[25] * (1 + (MULT_PAIR[1] - 1) * scale));
+
+      if (ti.dTier[u] === 1 || ti.dTier[u] === 2) {
+        for (let j = 0; j < lines.length; j++) {
+          const dOps = lines[j].dOps;
+          if (!dOps || (cMask !== null && !isConditionMaskActive(lines[j].cond, cMask[0], cMask[1]))) continue;
+          for (let k = 0; k < dOps.length; ) {
+            switch (dOps[k++]) {
+              case 25: { const v = dOps[k++], skN = dOps[k++]; if (!(cMask === null && skN)) tmpBuf[37] += v; break; }
+              case 26: tmpBuf[38] += dOps[k++]; break;
+              case 23: { const v = dOps[k++], skN = dOps[k++]; if (!(cMask === null && skN)) tmpBuf[39] += v; break; }
+              case 24: k += 3; break;
+              case 9: break;
+              case 28: applySlotRule(true, dOps[k++], dOps[k++], dOps[k++], 0, 0, c.gear, tmpBuf, 0); break;
+              case 29: applySlotRule(false, dOps[k++], dOps[k++], dOps[k++], dOps[k++], dOps[k++], c.gear, tmpBuf, 0); break;
+            }
+          }
+        }
+      }
+    }
+
+    if (includeRadius && (kc === 1 || kc === 2) && c.radJewels) {
+      const ux = ti.x[u], uy = ti.y[u];
+      for (let j = 0; j < c.radJewels.length; j++) {
+        const rj = c.radJewels[j];
+        if (u === rj.si) continue;
+        const dx = ux - rj.sx, dy = uy - rj.sy;
+        if (dx * dx + dy * dy <= rj.r2) {
+          const bl = kc === 1 ? rj.pS : rj.pN;
+          if (bl && (!useSkillFilter || bl.pEnd === bl.ops.length || isOffenseLineCompatible(bl.raw, profile))) {
+            applyLineToBuf(bl, tmpBuf, 0, 1, false, isAtk, isMin, isTot);
+          }
+        }
+      }
+    }
+
+    const baseOff = u * STRIDE;
+    for (let s = 0; s < STRIDE; s++) {
+      if (s === 8 || s === 25 || s === 27 || s === 29) {
+        nodeVec[baseOff + s] = tmpBuf[s] === 1 ? 0 : Math.log(clampMult(tmpBuf[s]));
+      } else {
+        nodeVec[baseOff + s] = tmpBuf[s];
+      }
+    }
+  }
+
+  // Identify shared main-tree editable nodes (excluding classStartIdx, ascendancy, and weapon-set-only nodes)
+  const baseAttrChoices = new Int8Array(N).fill(-1);
+  if (baseState.attributeNodeChoices) {
+    for (const nid in baseState.attributeNodeChoices) {
+      const u = ti.id2i.get(nid);
+      if (u === undefined) continue;
+      const ch = baseState.attributeNodeChoices[nid];
+      baseAttrChoices[u] = ch === 'str' ? 0 : ch === 'dex' ? 1 : ch === 'int' ? 2 : -1;
+    }
+  }
+
+  const editableList: number[] = [];
+  const seenEditable = new Uint8Array(N);
+  for (let i = 0; i < baseState.allocatedNodeIds.length; i++) {
+    const u = ti.id2i.get(baseState.allocatedNodeIds[i]);
+    if (u === undefined || seenEditable[u] || u === classStartIdx) continue;
+    if (ti.asc[u] !== 0 || ti.kind[u] === 0 || ti.kind[u] >= 5) continue;
+    seenEditable[u] = 1;
+    editableList.push(u);
+  }
+  const baseEditableMainIndices = Int32Array.from(editableList);
+
+  const addNodeToLogBuf = (logBuf: Float64Array, u: number, attrChoice: number, sign: 1 | -1): void => {
+    const off = u * STRIDE;
+    for (let s = 0; s < STRIDE; s++) {
+      const v = nodeVec[off + s];
+      if (v !== 0) logBuf[s] += v * sign;
+    }
+    if (isTravelAttr[u] === 1 && attrChoice >= 0 && attrChoice <= 2) {
+      logBuf[attrChoice] += 5 * smMult * sign;
+    }
+  };
+
+  // Subtract each initially allocated main node's EXACT unfiltered executePob2Build contribution from c.buf
+  // so baseEmptyMainLogBuf never retains phantom off-archetype stats from removed nodes.
+  const execIsAtk = c.cAct?.sk.isAttack ?? false;
+  const execIsMin = c.cAct?.min ?? false;
+  const execIsTot = c.cAct?.tot ?? false;
+  const execSkipC = baseState.rule10ZeroTreeCrit;
+  const baseEmptyMainLogBuf = new Float64Array(STRIDE);
+  for (let s = 0; s < STRIDE; s++) {
+    if (s === 8 || s === 25 || s === 27 || s === 29) {
+      baseEmptyMainLogBuf[s] = Math.log(clampMult(c.buf[s]));
+    } else {
+      baseEmptyMainLogBuf[s] = c.buf[s];
+    }
+  }
+  const attrStatLines = [
+    compileStatLine('+5 to Strength'),
+    compileStatLine('+5 to Dexterity'),
+    compileStatLine('+5 to Intelligence'),
+  ] as const;
+  for (let i = 0; i < baseEditableMainIndices.length; i++) {
+    const u = baseEditableMainIndices[i];
+    const kc = ti.kind[u];
+    initBuf(tmpBuf, 0);
+    if (u !== c.anointIdx) {
+      const ch = isTravelAttr[u] === 1 ? baseAttrChoices[u] : -1;
+      const lines = ch >= 0 && ch <= 2 ? [attrStatLines[ch]] : nodeLines(ti, u);
+      const scale = kc === 1 && smMult !== 1 ? smMult : 1;
+      if (scale !== 1) {
+        applyScaledNodeLines(lines, tmpBuf, 0, scale, execSkipC, execIsAtk, execIsMin, execIsTot, execCMask);
+      } else {
+        for (let j = 0; j < lines.length; j++) {
+          if (execCMask === null || isConditionMaskActive(lines[j].cond, execCMask[0], execCMask[1])) {
+            applyLineToBuf(lines[j], tmpBuf, 0, 1, execSkipC, execIsAtk, execIsMin, execIsTot);
+          }
+        }
+      }
+      if (ti.dTier[u] === 1 || ti.dTier[u] === 2) {
+        for (let j = 0; j < lines.length; j++) {
+          const dOps = lines[j].dOps;
+          if (!dOps || (execCMask !== null && !isConditionMaskActive(lines[j].cond, execCMask[0], execCMask[1]))) continue;
+          for (let k = 0; k < dOps.length; ) {
+            switch (dOps[k++]) {
+              case 25: { const v = dOps[k++], skN = dOps[k++]; if (!(execCMask === null && skN)) tmpBuf[37] += v; break; }
+              case 26: tmpBuf[38] += dOps[k++]; break;
+              case 23: { const v = dOps[k++], skN = dOps[k++]; if (!(execCMask === null && skN)) tmpBuf[39] += v; break; }
+              case 24: k += 3; break;
+              case 9: break;
+              case 28: applySlotRule(true, dOps[k++], dOps[k++], dOps[k++], 0, 0, c.gear, tmpBuf, 0); break;
+              case 29: applySlotRule(false, dOps[k++], dOps[k++], dOps[k++], dOps[k++], dOps[k++], c.gear, tmpBuf, 0); break;
+            }
+          }
+        }
+      }
+    }
+    if ((kc === 1 || kc === 2) && c.radJewels) {
+      const ux = ti.x[u], uy = ti.y[u];
+      for (let j = 0; j < c.radJewels.length; j++) {
+        const rj = c.radJewels[j];
+        if (u === rj.si) continue;
+        const dx = ux - rj.sx, dy = uy - rj.sy;
+        if (dx * dx + dy * dy <= rj.r2) {
+          const bl = kc === 1 ? rj.pS : rj.pN;
+          if (bl) applyLineToBuf(bl, tmpBuf, 0, 1, false, execIsAtk, execIsMin, execIsTot);
+        }
+      }
+    }
+    for (let s = 0; s < STRIDE; s++) {
+      if (s === 8 || s === 25 || s === 27 || s === 29) {
+        if (tmpBuf[s] !== 1) baseEmptyMainLogBuf[s] -= Math.log(clampMult(tmpBuf[s]));
+      } else if (tmpBuf[s] !== 0) {
+        baseEmptyMainLogBuf[s] -= tmpBuf[s];
+      }
+    }
+  }
+
+  // Reconstruct baseFullLogBuf from clean baseEmptyMainLogBuf + filtered nodeVec so add/remove is strictly lossless.
+  const baseFullLogBuf = baseEmptyMainLogBuf.slice();
+  for (let i = 0; i < baseEditableMainIndices.length; i++) {
+    const u = baseEditableMainIndices[i];
+    addNodeToLogBuf(baseFullLogBuf, u, baseAttrChoices[u], 1);
+  }
+  const baseFullLinearBuf = new Float64Array(STRIDE);
+  for (let s = 0; s < STRIDE; s++) baseFullLinearBuf[s] = baseFullLogBuf[s];
+  for (let k = 0; k < LOG_SLOTS.length; k++) {
+    const slot = LOG_SLOTS[k];
+    baseFullLinearBuf[slot] = clampMult(Math.exp(baseFullLogBuf[slot]));
+  }
+
+  const hasSk = Boolean(resolvedCAct && resolvedSetup);
+  const baseSB = new Float64Array(7);
+  const tmpSB = new Float64Array(7);
+  if (resolvedCAct && resolvedSetup) {
+    calcSkillBaseInto(baseSB, resolvedCAct.sk, resolvedSetup, baseFullLinearBuf[36], baseFullLinearBuf[34], baseFullLinearBuf[35], c.gear.weapon, c.unarmed, c.cfg.enemyDamageTakenIncPct);
+  }
+  const syntheticOffenseMode = hasSk && (baseSB[2] <= 0 || Boolean(gemsData.calculation));
+  if (syntheticOffenseMode && resolvedCAct && resolvedSetup) {
+    const sk = resolvedCAct.sk;
+    if (baseSB[2] <= 0) baseSB[2] = 100;
+    if (baseSB[3] <= 0.05) baseSB[3] = 1 / Math.max(0.25, sk.castTime || 0.8);
+    if (baseSB[4] <= 0) baseSB[4] = sk.baseCrit > 0 ? sk.baseCrit : (sk.isAttack ? 5 : 7);
+    if (baseSB[6] <= 0) baseSB[6] = 1 + Math.max(-90, c.cfg.enemyDamageTakenIncPct) / 100;
+  }
+
+  const bLvl = baseFullLinearBuf[36], bMin = baseFullLinearBuf[34], bMax = baseFullLinearBuf[35];
+  const sv = c.supV;
+  const evalBufScratch = new Float64Array(STRIDE);
+
+  // Derive intrinsic base crit constants ONCE (accounting for flat crit buf[30]!), or reuse overridden baseline constants.
+  const intrinsicCritBasePct =
+    options.overrideCritBasePct !== undefined && options.overrideCritBasePct !== null && Number.isFinite(options.overrideCritBasePct)
+      ? Math.max(0, options.overrideCritBasePct)
+      : options.calibratedCritChancePct && options.calibratedCritChancePct > 0 && syntheticOffenseMode
+        ? Math.max(
+            0,
+            (options.calibratedCritChancePct / Math.max(0.1, clampMult(baseFullLinearBuf[29] * sv[5], 0.1, 1000)) - baseFullLinearBuf[30]) /
+              Math.max(0.2, 1 + (baseFullLinearBuf[28] + sv[4]) / 100),
+          )
+        : baseSB[4];
+  const intrinsicCritMultiBasePct =
+    options.overrideCritMultiBasePct !== undefined && options.overrideCritMultiBasePct !== null && Number.isFinite(options.overrideCritMultiBasePct)
+      ? options.overrideCritMultiBasePct
+      : options.calibratedCritMultiPct && options.calibratedCritMultiPct >= 100 && syntheticOffenseMode
+        ? options.calibratedCritMultiPct - (baseFullLinearBuf[31] + sv[6])
+        : 200;
+
+  const evalRawOffense = (buf: Float64Array, incD: number): number => {
+    if (!hasSk || !resolvedCAct || !resolvedSetup) return 0;
+    const lv = buf[36], mn = buf[34], mx = buf[35];
+    let rAvg = baseSB[2];
+    if (!syntheticOffenseMode && (lv !== bLvl || mn !== bMin || mx !== bMax)) {
+      calcSkillBaseInto(tmpSB, resolvedCAct.sk, resolvedSetup, lv, mn, mx, c.gear.weapon, c.unarmed, c.cfg.enemyDamageTakenIncPct);
+      rAvg = tmpSB[2];
+    } else if (syntheticOffenseMode) {
+      const lvlDelta = lv - bLvl;
+      const lvlFactor = lvlDelta === 0 ? 1 : Math.pow(isAtk ? 1.04 : 1.11, Math.max(-10, Math.min(20, lvlDelta)));
+      const flatDelta = ((mn + mx) - (bMin + bMax)) * 0.5;
+      const flatFactor = flatDelta === 0 ? 1 : Math.max(0.2, 1 + flatDelta / Math.max(40, baseSB[2]));
+      rAvg = baseSB[2] * lvlFactor * flatFactor;
+    }
+    // PoE 2 1.0 penetration cannot reduce enemy resistance below 0% (unlike PoE 1).
+    const penFloor = gemsData.calculation ? 0 : -50;
+    const effRes = Math.max(penFloor, Math.min(75, safeFinite(baseState.enemyResPct) - safeFinite(buf[32] + sv[7])));
+    const resM = Math.max(0.25, 1 - effRes / 100);
+    const cCh = c.sNoCrit ? 0 : Math.min(100, Math.max(0, safeFinite((intrinsicCritBasePct * Math.max(0, 1 + (buf[28] + sv[4]) / 100) + buf[30]) * clampMult(buf[29] * sv[5], 0, 1000))));
+    const cAvg = 1 + (cCh / 100) * (Math.max(100, safeFinite(intrinsicCritMultiBasePct + buf[31] + sv[6], 200)) / 100 - 1);
+    const aps = Math.max(0.2, safeFinite(baseSB[3] * Math.max(0.1, 1 + (buf[26] + sv[3]) / 100) * clampMult(buf[27] * sv[2], 0.1, 1000), 0.2));
+    const hit = Math.max(0, safeFinite(
+      Math.max(0, safeFinite(rAvg)) *
+      (1 + Math.max(0, safeFinite(incD + sv[1] + baseSB[1])) / 100) *
+      clampMult(buf[25] * sv[0]) *
+      (1 + Math.max(0, safeFinite(buf[33] + sv[8])) / 100) *
+      resM * cAvg * baseSB[6],
+    ));
+    return Math.max(0, safeFinite(hit * aps));
+  };
+
+  // Calibrate scaling factor if PoB2 live DPS was provided
+  finalizeDerived(baseFullLinearBuf, 0, c.d, isAtk, c.dmgStr, c.dmgLow);
+  const rawBaseOffense = evalRawOffense(baseFullLinearBuf, FIN_OUT[3]);
+  const calibratedBaseDps = options.calibratedBaseDps && Number.isFinite(options.calibratedBaseDps) && options.calibratedBaseDps > 0
+    ? options.calibratedBaseDps
+    : null;
+  const dpsScale = calibratedBaseDps && rawBaseOffense > 0 ? calibratedBaseDps / rawBaseOffense : 1;
+  const calibratedToPob2 = Boolean(calibratedBaseDps && rawBaseOffense > 0);
+
+  const evaluateLogBuf = (logBuf: Float64Array, out: FastTreeEvalMetrics): void => {
+    for (let s = 0; s < STRIDE; s++) evalBufScratch[s] = logBuf[s];
+    for (let k = 0; k < LOG_SLOTS.length; k++) {
+      const slot = LOG_SLOTS[k];
+      evalBufScratch[slot] = clampMult(Math.exp(logBuf[slot]));
+    }
+    finalizeDerived(evalBufScratch, 0, c.d, isAtk, c.dmgStr, c.dmgLow);
+    const rawOff = evalRawOffense(evalBufScratch, FIN_OUT[3]);
+    const scaledOff = rawOff * dpsScale;
+    evalDefense(evalBufScratch, 0, FIN_OUT[0], FIN_OUT[1], FIN_OUT[2], c.d, c.shield, c.cfg.enemyHitDamage);
+
+    const maxEle = DEF_OUT[9];
+    const fireShare = c.d[11] > 0 ? evalBufScratch[18] * (c.d[11] / 100) : 0;
+    const fireRes = Math.round(Math.min(maxEle, Math.max(-200, evalBufScratch[47] + evalBufScratch[18])));
+    const coldRes = Math.round(Math.min(maxEle, Math.max(-200, evalBufScratch[47] + evalBufScratch[45] + fireShare)));
+    const lightRes = Math.round(Math.min(maxEle, Math.max(-200, evalBufScratch[47] + evalBufScratch[46] + fireShare)));
+    const physMax = DEF_OUT[14];
+    const eleMax = DEF_OUT[16];
+    const chaosMax = DEF_OUT[25];
+
+    out.offenseScore = scaledOff;
+    out.effectiveDps = Math.round(scaledOff);
+    out.overallEhp = DEF_OUT[24];
+    out.totalLife = DEF_OUT[0];
+    out.totalEs = DEF_OUT[1];
+    out.totalArmour = DEF_OUT[3];
+    out.totalEvasion = DEF_OUT[4];
+    out.physMaxHit = physMax;
+    out.eleMaxHit = eleMax;
+    out.chaosMaxHit = chaosMax;
+    out.minMaxHit = Math.min(physMax, eleMax, chaosMax);
+    out.eleResPct = DEF_OUT[10];
+    out.fireResPct = fireRes;
+    out.coldResPct = coldRes;
+    out.lightningResPct = lightRes;
+    out.maxEleResPct = maxEle;
+    out.chaosResPct = DEF_OUT[11];
+    out.str = Math.round(FIN_OUT[4]);
+    out.dex = Math.round(FIN_OUT[5]);
+    out.int = Math.round(FIN_OUT[6]);
+    out.totalSpirit = Math.max(0, Math.round(safeFinite(Math.max(0, evalBufScratch[22]) * Math.max(0, 1 + evalBufScratch[23] / 100))));
+    out.moveSpeedPct = Math.round(safeFinite(evalBufScratch[44]));
+  };
+
+  const baseMetrics = createEmptyFastTreeMetrics();
+  evaluateLogBuf(baseFullLogBuf, baseMetrics);
+
+  const computeStatSensitivities = (): BuildStatSensitivity[] => {
+    const probes: ReadonlyArray<{ id: string; labelKo: string; unitLabelKo: string; apply: (b: Float64Array) => void }> = [
+      { id: 'inc_dmg', labelKo: '피해 증가', unitLabelKo: '+10%', apply: (b) => { b[24] += 10; } },
+      { id: 'inc_spd', labelKo: isAtk ? '공격 속도' : '시전 속도', unitLabelKo: '+10%', apply: (b) => { b[26] += 10; } },
+      { id: 'crit_ch', labelKo: '치명타 확률 증가', unitLabelKo: '+25%', apply: (b) => { b[28] += 25; } },
+      { id: 'crit_mul', labelKo: '치명타 피해 보너스', unitLabelKo: '+15%', apply: (b) => { b[31] += 15; } },
+      { id: 'pen', labelKo: '원소/저항 관통', unitLabelKo: '+10%', apply: (b) => { b[32] += 10; } },
+      { id: 'skill_lvl', labelKo: '주력 스킬 레벨', unitLabelKo: '+1', apply: (b) => { b[36] += 1; } },
+      { id: 'flat_life', labelKo: '최대 생명력', unitLabelKo: '+50', apply: (b) => { b[6] += 50; } },
+      { id: 'inc_life', labelKo: '생명력 증가', unitLabelKo: '+10%', apply: (b) => { b[7] += 10; } },
+      { id: 'flat_es', labelKo: '최대 에너지 보호막', unitLabelKo: '+50', apply: (b) => { b[9] += 50; } },
+      { id: 'inc_es', labelKo: '에너지 보호막 증가', unitLabelKo: '+15%', apply: (b) => { b[10] += 15; } },
+      { id: 'ele_res', labelKo: '모든 원소 저항', unitLabelKo: '+10%', apply: (b) => { b[17] += 10; b[47] += 10; } },
+      { id: 'arm_eva', labelKo: baseMetrics.totalArmour >= baseMetrics.totalEvasion ? '방어도 증가' : '회피 증가', unitLabelKo: '+25%', apply: (b) => { if (baseMetrics.totalArmour >= baseMetrics.totalEvasion) b[12] += 25; else b[14] += 25; } },
+    ];
+    const probeBuf = new Float64Array(STRIDE);
+    const probeMetrics = createEmptyFastTreeMetrics();
+    const out: BuildStatSensitivity[] = [];
+    for (let i = 0; i < probes.length; i++) {
+      probeBuf.set(baseFullLogBuf);
+      probes[i].apply(probeBuf);
+      evaluateLogBuf(probeBuf, probeMetrics);
+      const dpsGainPct = baseMetrics.offenseScore > 0
+        ? Math.round(((probeMetrics.offenseScore - baseMetrics.offenseScore) / baseMetrics.offenseScore) * 1000) / 10
+        : 0;
+      const ehpGainPct = baseMetrics.overallEhp > 0
+        ? Math.round(((probeMetrics.overallEhp - baseMetrics.overallEhp) / baseMetrics.overallEhp) * 1000) / 10
+        : 0;
+      out.push({
+        id: probes[i].id,
+        labelKo: probes[i].labelKo,
+        unitLabelKo: probes[i].unitLabelKo,
+        dpsGainPct,
+        ehpGainPct,
+        lifeDelta: probeMetrics.totalLife - baseMetrics.totalLife,
+        esDelta: probeMetrics.totalEs - baseMetrics.totalEs,
+      });
+    }
+    return out;
+  };
+
+  return {
+    N,
+    stride: STRIDE,
+    id2i: ti.id2i,
+    i2id: ti.i2id,
+    nodes: ti.nodes,
+    kind: ti.kind,
+    asc: ti.asc,
+    x: ti.x,
+    y: ti.y,
+    aOff: ti.aOff,
+    aTgt: ti.aTgt,
+    classStartIdx,
+    classStartId,
+    walkableMain,
+    isTravelAttr,
+    isComplex,
+    nodeVec,
+    baseEmptyMainLogBuf,
+    baseFullLogBuf,
+    baseEditableMainIndices,
+    baseAttrChoices,
+    smMult,
+    reqStr: baseReport.reqStr,
+    reqDex: baseReport.reqDex,
+    reqInt: baseReport.reqInt,
+    baseReport,
+    baseMetrics,
+    calibratedToPob2,
+    intrinsicCritBasePct,
+    intrinsicCritMultiBasePct,
+    hasActiveSkill: hasSk,
+    skillNameKo: resolvedCAct?.sk.nameKo ?? baseState.skills[0]?.nameKo ?? '주력 스킬 없음',
+    isAttackSkill: isAtk,
+    addNodeToLogBuf,
+    evaluateLogBuf,
+    computeStatSensitivities,
+  };
+}
