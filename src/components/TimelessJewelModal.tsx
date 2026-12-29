@@ -4,10 +4,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCopy,
+  Copy,
   Database,
   Download,
   ExternalLink,
-  Gem,
   RefreshCw,
   Save,
   Sparkles,
@@ -46,12 +46,14 @@ import type {
   TimelessFamily,
   TimelessLeader,
   TimelessPickStatConstraint,
+  TimelessPoolNotableRank,
   TimelessProbeResult,
   TimelessSearchMode,
   TimelessSearchResponse,
   TimelessSeedTable,
 } from '../types/timeless';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+import { TimelessJewelEmblem } from './TimelessJewelEmblem';
 import { TimelessRadiusPreview } from './TimelessRadiusPreview';
 import { TimelessScatterMap } from './TimelessScatterMap';
 import { TimelessTradeDock } from './TimelessTradeDock';
@@ -78,6 +80,7 @@ export interface TimelessJewelModalProps {
 }
 
 function fmtSigned(v: number): string {
+  if (Math.abs(v) < 0.5) return '0';
   const sign = v > 0 ? '+' : '';
   if (Math.abs(v) >= 1000) return `${sign}${(v / 1000).toFixed(1)}k`;
   return `${sign}${Math.round(v)}`;
@@ -85,8 +88,57 @@ function fmtSigned(v: number): string {
 
 function fmtSignedPct(v: number | null): string {
   if (v === null || !Number.isFinite(v)) return '—';
+  if (Math.abs(v) < 0.05) return '0.0%';
   const sign = v > 0 ? '+' : '';
   return `${sign}${v.toFixed(1)}%`;
+}
+
+function deltaToneClass(v: number, pct?: number | null): 'pos' | 'neg' | 'zero' {
+  if (pct !== undefined && (pct === null || !Number.isFinite(pct) || Math.abs(pct) < 0.05)) {
+    return 'zero';
+  }
+  if (v > 0.001) return 'pos';
+  if (v < -0.001) return 'neg';
+  return 'zero';
+}
+
+function combinedImpactTone(netDps: number, netEhp: number): 'pos' | 'neg' | 'zero' {
+  const dpsPos = netDps >= 0.5;
+  const dpsNeg = netDps <= -0.5;
+  const ehpPos = netEhp >= 0.5;
+  const ehpNeg = netEhp <= -0.5;
+  if ((dpsNeg && !ehpPos) || (ehpNeg && !dpsPos)) return 'neg';
+  if ((dpsPos && !ehpNeg) || (ehpPos && !dpsNeg)) return 'pos';
+  return 'zero';
+}
+
+function PoolDeltaBadges({ item }: { item: TimelessPoolNotableRank }) {
+  const hasDps = item.dpsPct !== null && Number.isFinite(item.dpsPct) && Math.abs(item.dpsPct) >= 0.05;
+  const hasEhp = item.ehpPct !== null && Number.isFinite(item.ehpPct) && Math.abs(item.ehpPct) >= 0.05;
+  if (!hasDps && !hasEhp) {
+    if (!item.parsed) {
+      return <span className="tl-delta-pill warn">미파싱</span>;
+    }
+    const measured =
+      (item.dpsPct !== null && Number.isFinite(item.dpsPct)) ||
+      (item.ehpPct !== null && Number.isFinite(item.ehpPct));
+    return <span className="tl-delta-pill zero">{measured ? '0.0%' : '—'}</span>;
+  }
+  return (
+    <span className="tl-pool-deltas" title={!item.parsed ? '일부 보조 스탯은 PoB2 미파싱 (실측 가능 옵션 반영)' : undefined}>
+      {hasDps && (
+        <span className={`tl-delta-pill ${(item.dpsPct ?? 0) > 0 ? 'pos' : 'neg'}`}>
+          DPS {fmtSignedPct(item.dpsPct)}
+        </span>
+      )}
+      {hasEhp && (
+        <span className={`tl-delta-pill ${(item.ehpPct ?? 0) > 0 ? 'ehp-pos' : 'neg'}`}>
+          EHP {fmtSignedPct(item.ehpPct)}
+        </span>
+      )}
+      {!item.parsed && <span className="tl-delta-pill warn">부분</span>}
+    </span>
+  );
 }
 
 function isExactTimelessOverrideMatch(
@@ -135,6 +187,7 @@ export function TimelessJewelModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const lutFileInputRef = useRef<HTMLInputElement | null>(null);
   const ledgerFileInputRef = useRef<HTMLInputElement | null>(null);
+  const mapRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const inspectLookupGenRef = useRef(0);
 
   useDismiss(open, onClose, null);
@@ -305,6 +358,7 @@ export function TimelessJewelModal({
     setFamily(nextFamily);
     setLeader(null);
     setDesecratedIds([]);
+    setDesecratedDrawerOpen(false);
     setManualTribute(null);
     setPickConstraints({});
     setSearchPage(0);
@@ -532,6 +586,16 @@ export function TimelessJewelModal({
     [catalog, family, activeProbe, mode],
   );
 
+  // Max gain magnitude for subtle proportional impact bar on pool cards
+  const maxPoolMagnitude = useMemo(() => {
+    let max = 1;
+    for (const n of poolRankings.notables) {
+      const m = mode === 'best_ehp' ? Math.max(0, n.ehpPct ?? 0) : Math.max(0, n.dpsPct ?? 0);
+      if (m > max) max = m;
+    }
+    return max;
+  }, [poolRankings.notables, mode]);
+
   // Active group or manual inspect data for the right-side readout & radius preview
   const activeGroup = useMemo(() => {
     if (!searchRes || selectedSeed === null) return null;
@@ -656,6 +720,11 @@ export function TimelessJewelModal({
     },
     [activeSocket, allocatedSet],
   );
+
+  const handleFocusNotableRow = useCallback((nid: string) => {
+    setFocusedNotableId(nid);
+    mapRowRefs.current[nid]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
 
   const handleParsePastedJewel = async () => {
     const parsed = parseTimelessJewelText(pasteText, catalog);
@@ -878,6 +947,12 @@ export function TimelessJewelModal({
     store.pushToast('jade', 'PoB2 아이템 텍스트 복사 완료', `${family === 'heroic' ? 'Heroic Tragedy' : 'Undying Hate'} #${activeSeedNumber} (${leader})`);
   };
 
+  const handleCopySeedNumber = async () => {
+    if (activeSeedNumber === null) return;
+    const ok = await writeClipboard(String(activeSeedNumber));
+    store.pushToast(ok ? 'jade' : 'crimson', ok ? `시드 #${activeSeedNumber} 복사됨` : '복사 실패', ok ? '클립보드에 시드 번호를 복사했습니다.' : '클립보드 권한을 확인해 주세요.');
+  };
+
   const handleExportLedger = async () => {
     if (!providerRef.current) return;
     const json = await providerRef.current.local.exportLedgerJson();
@@ -978,6 +1053,9 @@ export function TimelessJewelModal({
 
   const refUrls = buildTimelessReferenceUrls(family);
   const coverage = seedTable?.coverage;
+  const knownSeeds = coverage?.knownSeeds ?? 0;
+  const activePickEntries = Object.entries(pickConstraints).filter(([, cnt]) => cnt > 0);
+  const mappedInspectCount = Object.values(inspectNotables).filter(Boolean).length;
 
   return (
     <div
@@ -990,18 +1068,21 @@ export function TimelessJewelModal({
       <div
         ref={dialogRef}
         className="tl-modal"
+        data-family={family}
         role="dialog"
         aria-modal="true"
         aria-label="PoE 2 군단주얼 분석·검색 워크벤치"
         tabIndex={-1}
       >
-        {/* Top Header */}
+        {/* ROW 1: Unified Workstation Header */}
         <header className="tl-header">
           <div className="tl-header-left">
             <h2 className="tl-title">
-              <Gem size={16} />
+              <TimelessJewelEmblem family={family} size={22} />
               군단주얼 워크벤치
             </h2>
+
+            <span className="tl-header-sep" aria-hidden="true" />
 
             {sortedSockets.length > 0 && (
               <select
@@ -1023,65 +1104,37 @@ export function TimelessJewelModal({
               </select>
             )}
 
-            <div className="segmented" role="group" aria-label="군단주얼 종류">
+            <div className="tl-family-switch" role="group" aria-label="군단주얼 종류">
               <button
                 type="button"
-                className={`segmented-btn ${family === 'heroic' ? 'active' : ''}`}
+                data-fam="heroic"
+                className={`tl-family-btn ${family === 'heroic' ? 'active' : ''}`}
                 onClick={() => handleChangeFamily('heroic')}
               >
+                <TimelessJewelEmblem family="heroic" size={14} />
                 영웅적인 비극
                 {equippedInSocket?.family === 'heroic' && <span className="tl-equipped-dot" title="현재 소켓에 장착됨" />}
               </button>
               <button
                 type="button"
-                className={`segmented-btn ${family === 'hate' ? 'active' : ''}`}
+                data-fam="hate"
+                className={`tl-family-btn ${family === 'hate' ? 'active' : ''}`}
                 onClick={() => handleChangeFamily('hate')}
               >
+                <TimelessJewelEmblem family="hate" size={14} />
                 죽지 않는 증오
                 {equippedInSocket?.family === 'hate' && <span className="tl-equipped-dot" title="현재 소켓에 장착됨" />}
               </button>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div className="segmented" role="tablist" aria-label="군단주얼 모드">
-              {(
-                [
-                  ['best_dps', '최고 DPS'],
-                  ['best_ehp', '최고 EHP'],
-                  ['pick_stats', '스탯 선택'],
-                  ['inspect', '시드 확인·기록'],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === m}
-                  className={`segmented-btn ${mode === m ? 'active' : ''}`}
-                  onClick={() => {
-                    setMode(m);
-                    setSearchPage(0);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="btn btn-sm" aria-label="닫기" onClick={onClose}>
-              <X size={15} />
-            </button>
-          </div>
-        </header>
-
-        {/* Subbar: PoB2 Probe status + Undying Hate Tribute & Desecrated controls */}
-        <div className="tl-subbar">
-          <div className="tl-probe-strip">
+          <div className="tl-header-right">
             <span
-              className={`tag ${probing ? 'tag-gold' : probeError ? 'tag-crimson' : activeProbe ? 'tag-jade' : 'tag-quiet'}`}
+              className={`tl-probe-pill num ${probing ? 'loading' : probeError ? 'error' : activeProbe ? 'ready' : ''}`}
               title={probeError ?? undefined}
             >
-              <Sparkles size={11} style={{ marginRight: 4 }} />
+              <span className="tl-probe-dot" />
+              <Sparkles size={11} />
               {probing
                 ? 'PoB2 실측 프로빙 중…'
                 : probeError
@@ -1092,13 +1145,45 @@ export function TimelessJewelModal({
             </span>
             <button
               type="button"
-              className="btn btn-sm"
+              className="tl-icon-btn"
+              aria-label="다시 실측"
+              title="PoB2 정밀 프로빙 다시 실행"
               disabled={probing}
               onClick={() => setProbeNonce((n) => n + 1)}
             >
-              <RefreshCw size={12} />
-              다시 실측
+              <RefreshCw size={13} />
             </button>
+            <button type="button" className="tl-icon-btn" aria-label="닫기" onClick={onClose}>
+              <X size={15} />
+            </button>
+          </div>
+        </header>
+
+        {/* ROW 2: PoE2Way Underline Mode Tabs + Contextual Undying Hate Controls */}
+        <div className="tl-modebar">
+          <div className="tl-mode-tabs" role="tablist" aria-label="군단주얼 모드">
+            {(
+              [
+                ['best_dps', '최고 DPS'],
+                ['best_ehp', '최고 EHP'],
+                ['pick_stats', '스탯 선택'],
+                ['inspect', '시드 확인·기록'],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                className={`tl-mode-tab ${mode === m ? 'active' : ''}`}
+                onClick={() => {
+                  setMode(m);
+                  setSearchPage(0);
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {family === 'hate' && (
@@ -1107,7 +1192,15 @@ export function TimelessJewelModal({
                 className="tl-tribute-box"
                 title={`일반 소형 ${tributeBreakdown.smallCount}개 × 5 + 능력치 ${tributeBreakdown.attributeCount}개 × 3 = ${tributeBreakdown.total}`}
               >
-                <span>공물(Tribute)</span>
+                <span className="tl-tribute-label">공물</span>
+                <button
+                  type="button"
+                  className="tl-tribute-step"
+                  aria-label="공물 5 감소"
+                  onClick={() => setManualTribute(Math.max(0, effectiveTribute - 5))}
+                >
+                  −
+                </button>
                 <input
                   type="number"
                   className="tl-tribute-input num"
@@ -1121,10 +1214,18 @@ export function TimelessJewelModal({
                     setManualTribute(Number.isFinite(n) ? Math.max(0, Math.min(500, Math.round(n))) : 0);
                   }}
                 />
+                <button
+                  type="button"
+                  className="tl-tribute-step"
+                  aria-label="공물 5 증가"
+                  onClick={() => setManualTribute(Math.min(500, effectiveTribute + 5))}
+                >
+                  +
+                </button>
                 {manualTribute !== null && (
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="tl-quiet-btn"
                     onClick={() => setManualTribute(null)}
                     title="반경 내 선택된 소형 노드로 자동 계산"
                   >
@@ -1135,7 +1236,7 @@ export function TimelessJewelModal({
 
               <button
                 type="button"
-                className={`btn btn-sm ${desecratedDrawerOpen || desecratedIds.length > 0 ? 'btn-primary' : ''}`}
+                className={`tl-desecrated-btn ${desecratedDrawerOpen || desecratedIds.length > 0 ? 'active' : ''}`}
                 onClick={() => setDesecratedDrawerOpen((v) => !v)}
               >
                 훼손 오버라이드 ({desecratedIds.length}/{TIMELESS_DESECRATED_MAX})
@@ -1144,7 +1245,7 @@ export function TimelessJewelModal({
           )}
         </div>
 
-        {/* Main Body */}
+        {/* MAIN 2-COLUMN BODY */}
         {catalogError ? (
           <div style={{ padding: 24, color: 'var(--crimson)' }}>{catalogError}</div>
         ) : !catalog || !activeSocket ? (
@@ -1156,16 +1257,18 @@ export function TimelessJewelModal({
               {/* Desecrated 2-slot editor drawer (Undying Hate) */}
               {family === 'hate' && desecratedDrawerOpen && (
                 <div className="tl-desecrated-drawer">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ fontSize: 12.5, color: '#e9d5ff' }}>
-                      훼손(Desecrated) 주요 패시브 선택 (최대 2개 · 100/200 공물 조건)
+                  <div className="tl-desecrated-head">
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: 12.5, color: '#e9d5ff' }}>
+                        훼손(Desecrated) 주요 패시브 (최대 2개 · 공물 100/200 조건)
+                      </strong>
                       {effectiveTribute < 100 && (
-                        <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--gold)' }}>
-                          · 현재 공물 {effectiveTribute} (100 미만 시 보너스 비활성)
+                        <span className="tl-delta-pill warn num">
+                          현재 공물 {effectiveTribute} (100 미만 비활성)
                         </span>
                       )}
-                    </strong>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    </div>
+                    <div style={{ display: 'flex', gap: 5 }}>
                       {desecratedIds.length === 2 && (
                         <button
                           type="button"
@@ -1219,13 +1322,11 @@ export function TimelessJewelModal({
                             }}
                           >
                             <div className="tl-pool-card-head">
-                              <strong>
-                                {selected ? `[#${slotIdx + 1}] ` : ''}
-                                {d.nameKo}
-                              </strong>
-                              <span className="num" style={{ fontSize: 11, color: 'var(--jade)' }}>
-                                {d.dpsPct ? `DPS ${fmtSignedPct(d.dpsPct)}` : d.ehpPct ? `EHP ${fmtSignedPct(d.ehpPct)}` : d.parsed ? '0%' : '미파싱'}
+                              <span className="tl-pool-card-title">
+                                {selected && <span className="tl-micro-pill desecrated">#{slotIdx + 1}</span>}
+                                <strong>{d.nameKo}</strong>
                               </span>
+                              <PoolDeltaBadges item={d} />
                             </div>
                             <span className="tl-pool-card-stat">{d.statsKo[0]}</span>
                           </button>
@@ -1235,18 +1336,18 @@ export function TimelessJewelModal({
                 </div>
               )}
 
-              {/* Data Coverage & Import/Export Banner */}
+              {/* Compact Single-Row Data Coverage & Utility Bar */}
               <div className="tl-coverage-banner">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Database size={14} style={{ color: 'var(--gold)' }} />
+                <div className="tl-coverage-meta">
+                  <Database size={13} style={{ color: 'var(--tl-accent)' }} />
                   <span>
-                    <strong>{coverage?.labelKo ?? '로컬 시드 장부'}</strong>:{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{coverage?.labelKo ?? '로컬 시드 장부'}</strong>{' '}
                     <span className="num">
-                      {(coverage?.knownSeeds ?? 0).toLocaleString()} / {(coverage?.totalSeeds ?? 0).toLocaleString()}
+                      {knownSeeds.toLocaleString()} / {(coverage?.totalSeeds ?? 0).toLocaleString()}
                     </span>{' '}
                     시드
-                    {coverage?.kind === 'full_lut' && <span className="tag tag-jade" style={{ marginLeft: 6 }}>전체 LUT</span>}
                   </span>
+                  {coverage?.kind === 'full_lut' && <span className="tl-micro-pill alloc">전체 LUT</span>}
                 </div>
                 <div className="tl-coverage-actions">
                   <input
@@ -1265,7 +1366,7 @@ export function TimelessJewelModal({
                   />
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="tl-quiet-btn"
                     disabled={!isSquadLoggedIn || squadSyncing}
                     title={
                       isSquadLoggedIn
@@ -1278,21 +1379,21 @@ export function TimelessJewelModal({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="tl-quiet-btn"
                     onClick={() => lutFileInputRef.current?.click()}
                     title="오픈 LUT(.bin 또는 .json)를 불러와 전수 시드 검색 활성화"
                   >
                     <Upload size={12} /> LUT 불러오기
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => ledgerFileInputRef.current?.click()}>
+                  <button type="button" className="tl-quiet-btn" onClick={() => ledgerFileInputRef.current?.click()}>
                     <Upload size={12} /> 장부 가져오기
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => void handleExportLedger()}>
+                  <button type="button" className="tl-quiet-btn" onClick={() => void handleExportLedger()}>
                     <Download size={12} /> 내보내기
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="tl-quiet-btn"
                     onClick={() => void openAllowedExternalUrl(refUrls.poe2dbKoUrl)}
                   >
                     <ExternalLink size={12} /> poe2db
@@ -1303,75 +1404,94 @@ export function TimelessJewelModal({
               {/* MODE: INSPECT / RECORD */}
               {mode === 'inspect' && (
                 <div className="tl-inspect-box">
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      인게임 Ctrl+C 주얼 텍스트 붙여넣기 (한글/영문 자동 인식)
-                    </label>
+                  <div className="tl-inspect-panel">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        인게임 Ctrl+C 주얼 텍스트 붙여넣기 (한글/영문 자동 인식)
+                      </label>
+                      <button type="button" className="btn btn-sm" onClick={() => void handleParsePastedJewel()}>
+                        텍스트 파싱 적용
+                      </button>
+                    </div>
                     <textarea
                       className="tl-paste-area"
                       placeholder="예: 보라나의 핏줄이 행한 노래로 남을 공적 5112개 추모 … 또는 Remembrancing 5112 songworthy deeds by the line of Vorana"
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
                     />
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleParsePastedJewel()}>
-                        텍스트 파싱 적용
-                      </button>
-                      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>또는 시드 직접 입력:</span>
+                    <div className="tl-inspect-toolbar">
+                      <span style={{ color: 'var(--text-muted)', fontSize: 11.5, fontWeight: 600 }}>시드 번호</span>
                       <input
                         type="number"
                         className="tl-tribute-input num"
                         aria-label="시드 번호 입력"
                         placeholder={family === 'heroic' ? '100~8000' : '79~30977'}
-                        style={{ width: 92 }}
+                        style={{ width: 92, height: 27 }}
                         value={inspectSeedInput}
                         onChange={(e) => setInspectSeedInput(e.target.value)}
                       />
                       <button type="button" className="btn btn-sm" onClick={() => void handleLookupInspectSeed()}>
                         장부 조회
                       </button>
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleSaveInspectSeed()}>
-                        <Save size={12} /> 로컬 장부에 저장
-                      </button>
-                      {isSquadLoggedIn && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={squadSyncing}
-                          onClick={() => void handleShareInspectSeedToSquad()}
-                        >
-                          <Users size={12} /> 스쿼드 공유
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                        <button type="button" className="tl-cta-primary" onClick={() => void handleSaveInspectSeed()}>
+                          <Save size={12} /> 로컬 장부에 저장
                         </button>
-                      )}
+                        {isSquadLoggedIn && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={squadSyncing}
+                            onClick={() => void handleShareInspectSeedToSquad()}
+                          >
+                            <Users size={12} /> 스쿼드 공유
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
                   <div className="tl-map-table">
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                      반경 내 주요 패시브 변환 지정 ({activeSocket.notableIds.length}개) — 우측 반경 맵 클릭으로 바로 이동
+                    <div className="tl-section-head">
+                      <span className="tl-section-title">
+                        반경 내 주요 패시브 변환 지정 ({activeSocket.notableIds.length}개) — 우측 반경 맵 클릭으로 이동
+                      </span>
+                      <span className={`tl-micro-pill num ${mappedInspectCount > 0 ? 'alloc' : ''}`}>
+                        지정됨 {mappedInspectCount}/{activeSocket.notableIds.length}
+                      </span>
                     </div>
                     {activeSocket.notableIds.map((nid) => {
                       const treeNode = bundle.tree.nodes[nid];
                       if (!treeNode) return null;
                       const chosen = inspectNotables[nid] ?? '';
+                      const isDesec = chosen.startsWith('abyss_notable_override_');
                       const imp = activeImpact.nodeImpacts.find((i) => i.nodeId === nid);
+                      const impTone = imp ? combinedImpactTone(imp.netDps, imp.netEhp) : 'zero';
+                      const rowTone = chosen
+                        ? isDesec
+                          ? 'mapped desecrated'
+                          : impTone === 'neg'
+                            ? 'mapped neg'
+                            : 'mapped'
+                        : '';
                       return (
                         <div
                           key={nid}
-                          className="tl-map-row"
-                          style={focusedNotableId === nid ? { borderColor: 'var(--gold-border)' } : undefined}
+                          ref={(el) => {
+                            mapRowRefs.current[nid] = el;
+                          }}
+                          className={`tl-map-row ${rowTone} ${focusedNotableId === nid ? 'focused' : ''}`}
                         >
-                          <div>
-                            <strong>{localizePoe2NodeNameKo(treeNode)}</strong>
-                            {allocatedSet.has(nid) && (
-                              <span className="tag tag-jade" style={{ marginLeft: 5, fontSize: 10 }}>
-                                할당
-                              </span>
-                            )}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                            <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {localizePoe2NodeNameKo(treeNode)}
+                            </strong>
+                            {allocatedSet.has(nid) && <span className="tl-micro-pill alloc">할당</span>}
                           </div>
                           <select
                             className="select"
                             aria-label={`${localizePoe2NodeNameKo(treeNode)} 변환 노드`}
+                            style={{ height: 28, fontSize: 12 }}
                             value={chosen}
                             onChange={(e) => {
                               inspectLookupGenRef.current += 1;
@@ -1389,7 +1509,7 @@ export function TimelessJewelModal({
                               {poolRankings.notables.map((n) => (
                                 <option key={n.id} value={n.id}>
                                   {n.nameKo} ({n.nameEn})
-                                  {n.dpsPct !== null && n.dpsPct !== 0 ? ` · DPS ${fmtSignedPct(n.dpsPct)}` : ''}
+                                  {n.dpsPct !== null && Math.abs(n.dpsPct) >= 0.05 ? ` · DPS ${fmtSignedPct(n.dpsPct)}` : ''}
                                 </option>
                               ))}
                             </optgroup>
@@ -1403,7 +1523,10 @@ export function TimelessJewelModal({
                               </optgroup>
                             )}
                           </select>
-                          <span className="num" style={{ fontSize: 11, color: imp && imp.netDps >= 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
+                          <span
+                            className={`tl-delta-pill num ${impTone}`}
+                            title="DPS / EHP 순변화"
+                          >
                             {imp ? `${fmtSigned(imp.netDps)} / ${fmtSigned(imp.netEhp)}` : '—'}
                           </span>
                         </div>
@@ -1420,28 +1543,67 @@ export function TimelessJewelModal({
                     <input
                       type="search"
                       className="input"
-                      style={{ flex: 1, minWidth: 160 }}
+                      style={{ flex: 1, minWidth: 180, height: 30, fontSize: 12.5 }}
                       placeholder="목표 주요 패시브 검색 (한글/영문/스탯)…"
                       value={pickFilterText}
                       onChange={(e) => setPickFilterText(e.target.value)}
                     />
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
                       최소 총합
                       <input
                         type="number"
                         className="tl-tribute-input num"
+                        style={{ height: 28 }}
                         min={0}
                         max={12}
                         value={pickMinTotal}
                         onChange={(e) => setPickMinTotal(Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
                       />
                     </label>
-                    {Object.keys(pickConstraints).length > 0 && (
+                    {activePickEntries.length > 0 && (
                       <button type="button" className="btn btn-sm" onClick={() => setPickConstraints({})}>
                         선택 초기화
                       </button>
                     )}
                   </div>
+
+                  {activePickEntries.length > 0 && (
+                    <div className="tl-pick-active-chips">
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>
+                        선택됨 ({activePickEntries.length}/6):
+                      </span>
+                      {activePickEntries.map(([lid, cnt]) => {
+                        const info = findTimelessNotableById(catalog, lid);
+                        return (
+                          <button
+                            key={lid}
+                            type="button"
+                            className="tl-pick-chip"
+                            onClick={() =>
+                              setPickConstraints((prev) => {
+                                const next = { ...prev };
+                                delete next[lid];
+                                return next;
+                              })
+                            }
+                          >
+                            <span>
+                              {info?.nameKo ?? lid} {cnt}+
+                            </span>
+                            <X size={11} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <div className="tl-pool-grid">
                     {poolRankings.notables
@@ -1456,22 +1618,25 @@ export function TimelessJewelModal({
                       })
                       .map((n) => {
                         const cnt = pickConstraints[n.id] ?? 0;
-                        const activeCount = Object.values(pickConstraints).filter((v) => v > 0).length;
+                        const activeCount = activePickEntries.length;
                         return (
                           <div key={n.id} className={`tl-pool-card ${cnt > 0 ? 'picked' : ''}`}>
                             <div className="tl-pool-card-head">
-                              <strong>{n.nameKo}</strong>
-                              <span className="num" style={{ fontSize: 11, color: n.dpsDelta > 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
-                                {n.dpsPct !== null ? fmtSignedPct(n.dpsPct) : fmtSigned(n.dpsDelta)}
+                              <span className="tl-pool-card-title">
+                                <strong>{n.nameKo}</strong>
                               </span>
+                              <PoolDeltaBadges item={n} />
                             </div>
                             <div className="tl-pool-card-stat">{n.statsKo[0]}</div>
                             <div className="tl-pool-stepper">
-                              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{n.nameEn}</span>
-                              <div style={{ display: 'inline-flex', gap: 3, alignItems: 'center' }}>
+                              <span className="tl-pool-en" title={n.nameEn}>
+                                {n.nameEn}
+                              </span>
+                              <div className="tl-stepper-pill">
                                 <button
                                   type="button"
-                                  className="btn btn-sm"
+                                  className="tl-stepper-btn"
+                                  aria-label={`${n.nameKo} 개수 감소`}
                                   disabled={cnt <= 0}
                                   onClick={() =>
                                     setPickConstraints((prev) => {
@@ -1484,12 +1649,13 @@ export function TimelessJewelModal({
                                 >
                                   −
                                 </button>
-                                <span className="num" style={{ minWidth: 26, textAlign: 'center', fontSize: 11.5 }}>
+                                <span className={`tl-stepper-val num ${cnt > 0 ? 'active' : ''}`}>
                                   {cnt > 0 ? `${cnt}+` : 'Any'}
                                 </span>
                                 <button
                                   type="button"
-                                  className="btn btn-sm"
+                                  className="tl-stepper-btn"
+                                  aria-label={`${n.nameKo} 개수 증가`}
                                   disabled={cnt === 0 && activeCount >= 6}
                                   onClick={() => setPickConstraints((prev) => ({ ...prev, [n.id]: cnt + 1 }))}
                                 >
@@ -1507,25 +1673,25 @@ export function TimelessJewelModal({
               {/* RESULTS: MAP / LIST / POOL RANKING */}
               {mode !== 'inspect' && (
                 <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div className="segmented" role="group" aria-label="결과 보기 전환">
+                  <div className="tl-result-bar">
+                    <div className="tl-subtabs" role="group" aria-label="결과 보기 전환">
                       <button
                         type="button"
-                        className={`segmented-btn ${resultView === 'map' ? 'active' : ''}`}
+                        className={`tl-subtab ${resultView === 'map' ? 'active' : ''}`}
                         onClick={() => setResultView('map')}
                       >
                         2D 산점도 맵
                       </button>
                       <button
                         type="button"
-                        className={`segmented-btn ${resultView === 'list' ? 'active' : ''}`}
+                        className={`tl-subtab ${resultView === 'list' ? 'active' : ''}`}
                         onClick={() => setResultView('list')}
                       >
                         시드 목록 ({searchRes?.totalGroups ?? 0})
                       </button>
                       <button
                         type="button"
-                        className={`segmented-btn ${resultView === 'pool' ? 'active' : ''}`}
+                        className={`tl-subtab ${resultView === 'pool' ? 'active' : ''}`}
                         onClick={() => setResultView('pool')}
                       >
                         빌드 스탯 랭킹 ({poolRankings.notables.length})
@@ -1550,21 +1716,25 @@ export function TimelessJewelModal({
                   )}
 
                   {resultView !== 'pool' && (!searchRes || searchRes.groups.length === 0) && (
-                    <div className="tl-readout-card" style={{ gap: 6 }}>
-                      <strong style={{ color: 'var(--gold-bright)', fontSize: 13 }}>
-                        {(coverage?.knownSeeds ?? 0) === 0
-                          ? '현재 소켓에 기록된 시드가 없습니다 — 아래 빌드 스탯 랭킹으로 목표 노드를 바로 확인하세요'
-                          : '현재 조건에 맞는 시드가 없습니다'}
-                      </strong>
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        PoE 2는 공식 오픈 LUT가 아직 미공개입니다. <strong>시드 확인·기록</strong> 탭에서 인게임 주얼을 붙여넣어 기록하거나, 오픈 LUT(`.bin`/`.json`)를 불러오면 최대 30,899개 시드의 2D DPS/EHP 산점도 랭킹이 즉시 활성화됩니다.
-                      </span>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button type="button" className="btn btn-sm btn-primary" onClick={() => setMode('inspect')}>
-                          시드 확인·기록으로 이동
+                    <div className="tl-empty-callout">
+                      <div className="tl-empty-callout-copy">
+                        <strong>
+                          {knownSeeds === 0
+                            ? '기록된 시드 없음 · 내 빌드 PoB2 주요 스탯 랭킹으로 먼저 목표를 확인하세요'
+                            : '현재 조건에 맞는 시드가 없습니다'}
+                        </strong>
+                        <span>
+                          {knownSeeds === 0
+                            ? '시드 확인·기록에서 인게임 주얼을 붙여넣거나 오픈 LUT(.bin/.json)를 불러오면 2D DPS/EHP 산점도 랭킹이 활성화됩니다.'
+                            : '선택된 주요 패시브 조건이나 최소 총합을 완화하면 더 많은 시드가 표시됩니다.'}
+                        </span>
+                      </div>
+                      <div className="tl-empty-callout-actions">
+                        <button type="button" className="tl-cta-primary" onClick={() => setMode('inspect')}>
+                          시드 확인·기록
                         </button>
                         <button type="button" className="btn btn-sm" onClick={() => setResultView('pool')}>
-                          내 빌드 최고 스탯 보기
+                          전체 스탯 보기
                         </button>
                       </div>
                     </div>
@@ -1583,7 +1753,7 @@ export function TimelessJewelModal({
                             onClick={() => setSelectedSeed(g.row.seed)}
                           >
                             <div className="tl-seed-card-head">
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <div className="tl-seed-id-group">
                                 <input
                                   type="checkbox"
                                   aria-label={`시드 ${g.row.seed} 거래소 선택`}
@@ -1591,11 +1761,12 @@ export function TimelessJewelModal({
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => togglePickSeed(g.row.seed)}
                                 />
-                                <strong className="num">#{g.row.seed}</strong>
+                                <TimelessJewelEmblem family={family} size={15} />
+                                <span className="tl-seed-num">#{g.row.seed}</span>
                                 {g.count > 1 && (
                                   <button
                                     type="button"
-                                    className="btn btn-sm"
+                                    className="tl-quiet-btn num"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setExpandedGroupSig(expanded ? null : g.signature);
@@ -1605,16 +1776,27 @@ export function TimelessJewelModal({
                                   </button>
                                 )}
                               </div>
-                              <div className="num" style={{ fontSize: 12 }}>
-                                DPS <strong style={{ color: g.row.dpsDelta >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>{fmtSignedPct(g.row.dpsPct)}</strong>
-                                {' · '}EHP <strong style={{ color: g.row.ehpDelta >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>{fmtSignedPct(g.row.ehpPct)}</strong>
+                              <div className="tl-pool-deltas">
+                                <span className={`tl-delta-pill ${deltaToneClass(g.row.dpsDelta, g.row.dpsPct)}`}>
+                                  DPS {fmtSignedPct(g.row.dpsPct)}
+                                </span>
+                                <span
+                                  className={`tl-delta-pill ${
+                                    deltaToneClass(g.row.ehpDelta, g.row.ehpPct) === 'pos'
+                                      ? 'ehp-pos'
+                                      : deltaToneClass(g.row.ehpDelta, g.row.ehpPct)
+                                  }`}
+                                >
+                                  EHP {fmtSignedPct(g.row.ehpPct)}
+                                </span>
                               </div>
                             </div>
                             <div className="tl-seed-tags">
                               {Object.entries(g.row.notableCounts).map(([lid, cnt]) => {
                                 const info = findTimelessNotableById(catalog, lid);
+                                const isDesec = lid.startsWith('abyss_notable_override_');
                                 return (
-                                  <span key={lid} className="meta-chip">
+                                  <span key={lid} className={`tl-micro-chip ${isDesec ? 'desecrated' : ''}`}>
                                     {info?.nameKo ?? lid}
                                     {cnt > 1 ? ` ×${cnt}` : ''}
                                   </span>
@@ -1640,7 +1822,7 @@ export function TimelessJewelModal({
                           >
                             이전 페이지
                           </button>
-                          <span className="num" style={{ fontSize: 12, alignSelf: 'center' }}>
+                          <span className="num" style={{ fontSize: 12, alignSelf: 'center', color: 'var(--text-secondary)' }}>
                             {searchPage + 1} / {Math.ceil(searchRes.totalGroups / searchRes.pageSize)}
                           </span>
                           <button
@@ -1656,51 +1838,73 @@ export function TimelessJewelModal({
                     </div>
                   )}
 
-                  {(resultView === 'pool' || (coverage?.knownSeeds ?? 0) === 0) && (
-                    <div className="tl-pool-grid" aria-label="내 빌드 기준 군단주얼 주요 노드 랭킹">
-                      {poolRankings.notables.slice(0, resultView === 'pool' ? 40 : 12).map((n) => (
-                        <div key={n.id} className="tl-pool-card">
-                          <div className="tl-pool-card-head">
-                            <strong>{n.nameKo}</strong>
-                            <span className="num" style={{ fontSize: 11 }}>
-                              <strong style={{ color: n.dpsDelta > 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
-                                DPS {fmtSignedPct(n.dpsPct)}
-                              </strong>
-                              {' · '}
-                              <span style={{ color: n.ehpDelta > 0 ? 'var(--jade-bright)' : 'var(--text-muted)' }}>
-                                EHP {fmtSignedPct(n.ehpPct)}
-                              </span>
-                            </span>
-                          </div>
-                          <div className="tl-pool-card-stat">{n.statsKo.join(' / ')}</div>
-                        </div>
-                      ))}
-                    </div>
+                  {(resultView === 'pool' || knownSeeds === 0) && (
+                    <>
+                      <div className="tl-section-head">
+                        <span className="tl-section-title">
+                          내 빌드 PoB2 실측 주요 패시브 랭킹 · {mode === 'best_ehp' ? 'EHP 순' : 'DPS 순'} (
+                          {resultView === 'pool' ? `${poolRankings.notables.length}종` : `상위 12 / ${poolRankings.notables.length}종`})
+                        </span>
+                        {resultView !== 'pool' && poolRankings.notables.length > 12 && (
+                          <button type="button" className="tl-quiet-btn" onClick={() => setResultView('pool')}>
+                            전체 {poolRankings.notables.length}종 펼치기 →
+                          </button>
+                        )}
+                      </div>
+                      <div className="tl-pool-grid" aria-label="내 빌드 기준 군단주얼 주요 노드 랭킹">
+                        {poolRankings.notables.slice(0, resultView === 'pool' ? 40 : 12).map((n, idx) => {
+                          const primaryGain = mode === 'best_ehp' ? Math.max(0, n.ehpPct ?? 0) : Math.max(0, n.dpsPct ?? 0);
+                          const barWidth = primaryGain > 0 ? Math.max(8, Math.min(100, (primaryGain / maxPoolMagnitude) * 100)) : 0;
+                          const rankCls = idx === 0 ? 'r1' : idx === 1 ? 'r2' : idx === 2 ? 'r3' : '';
+                          return (
+                            <div key={n.id} className="tl-pool-card">
+                              {barWidth > 0 && <div className="tl-pool-card-bar" style={{ width: `${barWidth}%` }} />}
+                              <div className="tl-pool-card-head">
+                                <span className="tl-pool-card-title">
+                                  <span className={`tl-rank-badge ${rankCls}`}>{idx + 1}</span>
+                                  <strong title={`${n.nameKo} (${n.nameEn})`}>{n.nameKo}</strong>
+                                </span>
+                                <PoolDeltaBadges item={n} />
+                              </div>
+                              <div className="tl-pool-card-stat">{n.statsKo.join(' / ')}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
                   )}
                 </>
               )}
             </div>
 
-            {/* RIGHT PANEL: READOUT + RADIUS PREVIEW */}
+            {/* RIGHT PANEL: SOLVED EXILE READOUT HERO + ALWAYS-VISIBLE RADIUS PREVIEW */}
             <aside className="tl-right">
               <div className="tl-readout-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <div className="tl-readout-hero">
+                  <div className="tl-seed-nav">
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="tl-icon-btn"
                       aria-label="이전 시드"
                       disabled={activePageIdx <= 0}
                       onClick={() => setSelectedSeed(pageSeeds[activePageIdx - 1])}
                     >
                       <ChevronLeft size={13} />
                     </button>
-                    <strong className="num" style={{ fontSize: 14, color: 'var(--gold-bright)' }}>
-                      {activeSeedNumber !== null ? `시드 #${activeSeedNumber}` : '시드 미선택'}
-                    </strong>
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="tl-seed-badge-btn num"
+                      disabled={activeSeedNumber === null}
+                      title={activeSeedNumber !== null ? '클릭하여 시드 번호 복사' : undefined}
+                      onClick={() => void handleCopySeedNumber()}
+                    >
+                      <TimelessJewelEmblem family={family} size={15} />
+                      <span>{activeSeedNumber !== null ? `시드 #${activeSeedNumber}` : '시드 미선택'}</span>
+                      {activeSeedNumber !== null && <Copy size={11} style={{ color: 'var(--text-muted)' }} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="tl-icon-btn"
                       aria-label="다음 시드"
                       disabled={activePageIdx < 0 || activePageIdx >= pageSeeds.length - 1}
                       onClick={() => setSelectedSeed(pageSeeds[activePageIdx + 1])}
@@ -1708,58 +1912,83 @@ export function TimelessJewelModal({
                       <ChevronRight size={13} />
                     </button>
                   </div>
-                  <div style={{ display: 'inline-flex', gap: 5 }}>
-                    {isEquippedExact && <span className="tag tag-jade">PoB2 실측 장착 중</span>}
-                    {family === 'hate' && <span className="tag tag-quiet num">공물 {effectiveTribute}</span>}
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    {isEquippedExact && <span className="tl-micro-pill alloc">PoB2 실측 장착 중</span>}
+                    {family === 'hate' && <span className="tl-micro-pill desecrated num">공물 {effectiveTribute}</span>}
                   </div>
                 </div>
 
                 <div className="tl-readout-metrics">
                   <div className="tl-metric-pill">
-                    <span className="kpi-label">예상 DPS 변화</span>
-                    <strong className="num" style={{ color: activeImpact.dpsDelta >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>
-                      {fmtSignedPct(activeImpact.dpsPct)} ({fmtSigned(activeImpact.dpsDelta)})
+                    <span className="tl-metric-label">예상 DPS 변화</span>
+                    <strong className={`tl-metric-val num ${deltaToneClass(activeImpact.dpsDelta, activeImpact.dpsPct)}`}>
+                      <span>{fmtSignedPct(activeImpact.dpsPct)}</span>
+                      {(activeImpact.dpsPct !== null || Math.abs(activeImpact.dpsDelta) >= 0.5) && (
+                        <span className="tl-metric-raw">({fmtSigned(activeImpact.dpsDelta)})</span>
+                      )}
                     </strong>
                   </div>
                   <div className="tl-metric-pill">
-                    <span className="kpi-label">예상 EHP 변화</span>
-                    <strong className="num" style={{ color: activeImpact.ehpDelta >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>
-                      {fmtSignedPct(activeImpact.ehpPct)} ({fmtSigned(activeImpact.ehpDelta)})
+                    <span className="tl-metric-label">예상 EHP 변화</span>
+                    <strong className={`tl-metric-val num ${deltaToneClass(activeImpact.ehpDelta, activeImpact.ehpPct)}`}>
+                      <span>{fmtSignedPct(activeImpact.ehpPct)}</span>
+                      {(activeImpact.ehpPct !== null || Math.abs(activeImpact.ehpDelta) >= 0.5) && (
+                        <span className="tl-metric-raw">({fmtSigned(activeImpact.ehpDelta)})</span>
+                      )}
                     </strong>
                   </div>
                 </div>
 
                 {/* Conqueror Keystone quick selector */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                <div className="tl-conqueror-strip">
                   {catalog.families[family].leaders.map((ld) => {
                     const ksRank = poolRankings.keystones.find((k) => k.leader === ld.nameEn);
                     const active = leader === ld.nameEn;
+                    const hasKsDps = ksRank && ksRank.dpsPct !== null && Math.abs(ksRank.dpsPct) >= 0.05;
                     return (
                       <button
                         key={ld.nameEn}
                         type="button"
-                        className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                        className={`tl-conqueror-chip ${active ? 'active' : ''}`}
                         title={`${ld.keystone.nameKo} (${ld.keystone.nameEn}): ${ld.keystone.statsKo.join(' / ')}`}
                         onClick={() => setLeader(active ? null : ld.nameEn)}
                       >
-                        {ld.nameKo} · {ld.keystone.nameKo}
-                        {ksRank && ksRank.dpsPct !== null && ksRank.dpsPct !== 0 ? ` (${fmtSignedPct(ksRank.dpsPct)})` : ''}
+                        <span>{ld.nameKo}</span>
+                        <span className="tl-conqueror-ks">· {ld.keystone.nameKo}</span>
+                        {hasKsDps && (
+                          <span
+                            className="num"
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              color: (ksRank.dpsPct ?? 0) > 0 ? '#58db96' : '#f06e72',
+                            }}
+                          >
+                            {fmtSignedPct(ksRank.dpsPct)}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
 
                 {/* Action buttons */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {activeSeedNumber !== null && (
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${pickedSeeds.has(activeSeedNumber) ? 'btn-primary' : ''}`}
-                      onClick={() => togglePickSeed(activeSeedNumber)}
-                    >
-                      {pickedSeeds.has(activeSeedNumber) ? '선택 해제' : '선택 (Pick)'}
-                    </button>
-                  )}
+                <div className="tl-readout-actions">
+                  <button
+                    type="button"
+                    className="tl-cta-primary"
+                    disabled={activeSeedNumber === null || !leader}
+                    title={
+                      activeSeedNumber === null
+                        ? '장착할 유효한 시드를 먼저 선택하세요'
+                        : !leader
+                          ? '정복자(키스톤)를 먼저 선택하세요'
+                          : undefined
+                    }
+                    onClick={handleEquipActiveSeed}
+                  >
+                    + 빌드에 장착
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -1775,21 +2004,15 @@ export function TimelessJewelModal({
                   >
                     <ClipboardCopy size={12} /> 아이템 텍스트 복사
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    disabled={activeSeedNumber === null || !leader}
-                    title={
-                      activeSeedNumber === null
-                        ? '장착할 유효한 시드를 먼저 선택하세요'
-                        : !leader
-                          ? '정복자(키스톤)를 먼저 선택하세요'
-                          : undefined
-                    }
-                    onClick={handleEquipActiveSeed}
-                  >
-                    + 빌드에 장착
-                  </button>
+                  {activeSeedNumber !== null && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${pickedSeeds.has(activeSeedNumber) ? 'tl-pick-active-btn' : ''}`}
+                      onClick={() => togglePickSeed(activeSeedNumber)}
+                    >
+                      {pickedSeeds.has(activeSeedNumber) ? '선택 해제' : '선택 (Pick)'}
+                    </button>
+                  )}
                   {equippedInSocket && (
                     <button
                       type="button"
@@ -1816,7 +2039,7 @@ export function TimelessJewelModal({
                 onToggleNotable={handleToggleNotable}
                 onToggleSmall={handleToggleSmall}
                 onApplyPreset={handleApplyPreset}
-                onFocusNotableEditor={mode === 'inspect' ? (nid) => setFocusedNotableId(nid) : undefined}
+                onFocusNotableEditor={mode === 'inspect' ? handleFocusNotableRow : undefined}
               />
             </aside>
           </div>

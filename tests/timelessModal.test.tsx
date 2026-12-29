@@ -114,6 +114,73 @@ describe('TimelessJewelModal, ScatterMap, RadiusPreview, TradeDock & Tree Render
     expect(html).toContain('PoB2 실측 완료');
     expect(html).toContain('+ 빌드에 장착');
     expect(html).toContain('아이템 텍스트 복사');
+    expect(html).toContain('data-family="heroic"');
+  });
+
+  it('preserves measured DPS pill alongside partial-parse tag on partially parsed pool notables', () => {
+    const local = new LocalLedgerProvider(catalog, createMemoryVaultBackend());
+    const lut = new OpenLutBinaryProvider();
+    const partialProbe: TimelessProbeResult = {
+      ...SAMPLE_PROBE,
+      notables: [
+        ...SAMPLE_PROBE.notables,
+        { id: 'kalguur_notable2', name: 'Powerful Energy', parsed: false, dpsDelta100: 50000, ehpDelta100: 0 },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <TimelessJewelModal
+        open
+        onClose={() => undefined}
+        store={makeMockStore(false)}
+        bundle={bundle}
+        initialSocketId="28544"
+        initialCatalog={catalog}
+        initialProvider={{ local, lut }}
+        initialProbe={partialProbe}
+      />,
+    );
+    expect(html).toContain('DPS +5.0%');
+    expect(html).toContain('부분');
+  });
+
+  it('distinguishes unavailable (null probe) impact as — instead of false 0.0% and keeps zero tone for null percentages', () => {
+    const local = new LocalLedgerProvider(catalog, createMemoryVaultBackend());
+    const lut = new OpenLutBinaryProvider();
+    const unprobedHtml = renderToStaticMarkup(
+      <TimelessJewelModal
+        open
+        onClose={() => undefined}
+        store={makeMockStore(false)}
+        bundle={bundle}
+        initialSocketId="28544"
+        initialCatalog={catalog}
+        initialProvider={{ local, lut }}
+        initialProbe={null}
+      />,
+    );
+    expect(unprobedHtml).toContain('<span class="tl-delta-pill zero">—</span>');
+    expect(unprobedHtml).toContain('class="tl-metric-val num zero"><span>—</span>');
+    expect(unprobedHtml).not.toContain('<span class="tl-delta-pill zero">0.0%</span>');
+
+    // Zero baseline DPS with positive raw delta keeps neutral zero tone & — percent
+    const zeroBaseProbe: TimelessProbeResult = {
+      ...SAMPLE_PROBE,
+      baseDps: 0,
+      baseEhp: 0,
+    };
+    const zeroBaseHtml = renderToStaticMarkup(
+      <TimelessJewelModal
+        open
+        onClose={() => undefined}
+        store={makeMockStore(true)}
+        bundle={bundle}
+        initialSocketId="28544"
+        initialCatalog={catalog}
+        initialProvider={{ local, lut }}
+        initialProbe={zeroBaseProbe}
+      />,
+    );
+    expect(zeroBaseHtml).toContain('class="tl-metric-val num zero"><span>—</span>');
   });
 
   it('renders TimelessScatterMap with Q1 highlight, origin crosshair, and seed dots', () => {

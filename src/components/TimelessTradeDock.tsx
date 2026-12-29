@@ -41,7 +41,7 @@ export interface TimelessTradeDockProps {
 }
 
 function fmtSignedPct(v: number | null): string {
-  if (v === null || !Number.isFinite(v)) return '';
+  if (v === null || !Number.isFinite(v) || Math.abs(v) < 0.05) return '';
   return `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
 }
 
@@ -207,10 +207,10 @@ export function TimelessTradeDock({
   return (
     <div className="tl-trade-dock" aria-label="PoE 2 거래소 자동 분할 검색">
       <div className="tl-trade-row">
-        <div className="segmented" role="group" aria-label="검색 대상 시드 범위">
+        <div className="tl-subtabs" role="group" aria-label="검색 대상 시드 범위">
           <button
             type="button"
-            className={`segmented-btn ${scope === 'page' ? 'active' : ''}`}
+            className={`tl-subtab ${scope === 'page' ? 'active' : ''}`}
             disabled={pageSeeds.length === 0}
             onClick={() => setScope('page')}
           >
@@ -218,7 +218,7 @@ export function TimelessTradeDock({
           </button>
           <button
             type="button"
-            className={`segmented-btn ${scope === 'picked' ? 'active' : ''}`}
+            className={`tl-subtab ${scope === 'picked' ? 'active' : ''}`}
             disabled={pickedSeeds.length === 0}
             onClick={() => setScope('picked')}
           >
@@ -226,7 +226,7 @@ export function TimelessTradeDock({
           </button>
           <button
             type="button"
-            className={`segmented-btn ${scope === 'seed' ? 'active' : ''}`}
+            className={`tl-subtab ${scope === 'seed' ? 'active' : ''}`}
             disabled={activeSeed === null}
             onClick={() => setScope('seed')}
           >
@@ -234,13 +234,15 @@ export function TimelessTradeDock({
           </button>
           <button
             type="button"
-            className={`segmented-btn ${scope === 'alternatives' ? 'active' : ''}`}
+            className={`tl-subtab ${scope === 'alternatives' ? 'active' : ''}`}
             disabled={activeSeed === null || activeAlternativeSeeds.length === 0}
             onClick={() => setScope('alternatives')}
           >
             동등 ({activeSeed !== null ? 1 + activeAlternativeSeeds.length : 0})
           </button>
         </div>
+
+        <span className="tl-trade-divider" aria-hidden="true" />
 
         <select
           className="select tl-trade-leader-select"
@@ -255,8 +257,8 @@ export function TimelessTradeDock({
             const ksRank = keystoneRanks.find((k) => k.leader === ld.nameEn);
             const deltaText = ksRank
               ? [
-                  ksRank.dpsPct !== null && ksRank.dpsPct !== 0 ? `DPS ${fmtSignedPct(ksRank.dpsPct)}` : '',
-                  ksRank.ehpPct !== null && ksRank.ehpPct !== 0 ? `EHP ${fmtSignedPct(ksRank.ehpPct)}` : '',
+                  fmtSignedPct(ksRank.dpsPct) ? `DPS ${fmtSignedPct(ksRank.dpsPct)}` : '',
+                  fmtSignedPct(ksRank.ehpPct) ? `EHP ${fmtSignedPct(ksRank.ehpPct)}` : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')
@@ -270,24 +272,24 @@ export function TimelessTradeDock({
           })}
         </select>
 
-        <div className="segmented" role="group" aria-label="거래소 서버">
+        <div className="tl-subtabs" role="group" aria-label="거래소 서버">
           <button
             type="button"
-            className={`segmented-btn ${realm === 'kakao' ? 'active' : ''}`}
+            className={`tl-subtab ${realm === 'kakao' ? 'active' : ''}`}
             onClick={() => setRealm('kakao')}
           >
             카카오
           </button>
           <button
             type="button"
-            className={`segmented-btn ${realm === 'global' ? 'active' : ''}`}
+            className={`tl-subtab ${realm === 'global' ? 'active' : ''}`}
             onClick={() => setRealm('global')}
           >
             글로벌
           </button>
         </div>
 
-        <label className="tl-instant-toggle">
+        <label className={`tl-instant-toggle ${instantBuy ? 'checked' : ''}`}>
           <input
             type="checkbox"
             checked={instantBuy}
@@ -304,12 +306,12 @@ export function TimelessTradeDock({
             title="현재 배치 시드들의 실시간 거래소 최저가 매물을 1회 조회합니다"
             onClick={() => void handleLivePriceCheck()}
           >
-            <Search size={13} />
+            <Search size={12} />
             {liveLoading ? '시세 조회 중…' : '라이브 최저가 조회'}
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className="tl-icon-btn"
             aria-label="이전 배치"
             disabled={!currentBatch || safeIdx <= 0}
             onClick={() => setBatchIdx((i) => Math.max(0, i - 1))}
@@ -318,7 +320,7 @@ export function TimelessTradeDock({
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-primary"
+            className="tl-trade-open-btn"
             disabled={!currentBatch}
             onClick={() => void handleOpenBatch()}
           >
@@ -329,7 +331,7 @@ export function TimelessTradeDock({
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className="tl-icon-btn"
             aria-label="다음 배치"
             disabled={!currentBatch || safeIdx >= plan.batches.length - 1}
             onClick={() => setBatchIdx((i) => Math.min(plan.batches.length - 1, i + 1))}
@@ -345,9 +347,16 @@ export function TimelessTradeDock({
             <span style={{ color: 'var(--crimson)' }}>{liveError}</span>
           ) : liveResult ? (
             <>
-              <span className="num">
-                <strong>라이브 매물 {liveResult.total.toLocaleString()}건</strong>
-                {liveResult.lowestPriceLabel ? ` · 최저 ${liveResult.lowestPriceLabel}` : ' · 매물 없음'}
+              <span className="num" style={{ color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>라이브 매물 {liveResult.total.toLocaleString()}건</strong>
+                {liveResult.lowestPriceLabel ? (
+                  <>
+                    {' · 최저 '}
+                    <strong style={{ color: 'var(--gold-bright)' }}>{liveResult.lowestPriceLabel}</strong>
+                  </>
+                ) : (
+                  ' · 매물 없음'
+                )}
                 {liveResult.cached ? ' (캐시)' : ''}
               </span>
               <div className="tl-trade-live-chips">
@@ -359,14 +368,14 @@ export function TimelessTradeDock({
                     title={`${item.accountName} · 클릭하여 귓속말 복사`}
                     onClick={() => void handleCopyListingWhisper(item)}
                   >
-                    <ClipboardCopy size={11} />
+                    <ClipboardCopy size={11} style={{ color: 'var(--text-muted)' }} />
                     <span>
                       {item.seed !== null ? `#${item.seed}` : '시드'}
-                      {item.leader ? ` ${item.leader}` : ''} · <strong>{item.priceLabel}</strong>
+                      {item.leader ? ` ${item.leader}` : ''} · <strong style={{ color: 'var(--gold-bright)' }}>{item.priceLabel}</strong>
                     </span>
-                    {item.instantBuy && <span className="tag tag-jade" style={{ fontSize: 10 }}>즉시</span>}
+                    {item.instantBuy && <span className="tl-micro-pill alloc">즉시</span>}
                     {item.matchedDesecratedIds.length > 0 && (
-                      <span className="tag tag-gold" style={{ fontSize: 10 }}>
+                      <span className="tl-micro-pill desecrated">
                         훼손 {item.matchedDesecratedIds.length}일치
                       </span>
                     )}
