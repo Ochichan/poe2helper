@@ -188,6 +188,20 @@ export function CommandPalette({
             },
           ]
         : []),
+      {
+        id: 'act-open-timeless-jewel',
+        groupKo: '빌드 분석',
+        titleKo: '군단주얼 분석·검색기 열기 (영웅적인 비극 · 죽지 않는 증오)',
+        subtitleKo: 'PoB2 실측 랭킹 · 2D DPS/EHP 산점도 · 공물/훼손 편집 · 카카오/글로벌 거래소 분할 검색',
+        keywords: 'timeless jewel heroic tragedy undying hate 군단주얼 무궁한 주얼 영웅적인 비극 죽지 않는 증오 공물 훼손 시드',
+        run: () => {
+          store.setActiveView('build');
+          store.setBuildSubTab('tree');
+          window.setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('wl:open-timeless-modal', { detail: { socketId: null } }));
+          }, 0);
+        },
+      },
       ...(store.isDesktop
         ? [
             ...(craftOverlay.status.visible && craftOverlay.status.clickThrough

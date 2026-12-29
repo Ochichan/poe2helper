@@ -5,6 +5,7 @@ import type {
   Pob2TreeHeatmapResult,
   Pob2TreeNode,
 } from '../types/pob2';
+import type { Pob2TimelessSocketOverride } from '../types/timeless';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import { isPassiveNodeAvailableForVariants } from './passiveVariantBranches';
 
@@ -167,6 +168,7 @@ export interface TreeRenderFrameArgs {
   hoveredId: string | null;
   socketedJewels: Record<string, string>;
   jewelItems?: Record<string, string>;
+  timelessOverrides?: Record<string, Pob2TimelessSocketOverride>;
   jewelMap: Map<string, Pob2JewelItem>;
   cls?: Pob2ClassDef;
 }
@@ -174,6 +176,9 @@ export interface TreeRenderFrameArgs {
 /** Infers passive-tree radius (in PoE2 tree coordinate units) for raw pasted/imported jewel text. */
 export function inferRawJewelRadius(rawText: string): { radius: number; isTimelost: boolean } | null {
   if (!rawText || !rawText.trim()) return null;
+  if (/timeless jewel|heroic tragedy|undying hate|무궁한 주얼|영웅적인 비극|죽지 않는 증오/i.test(rawText)) {
+    return { radius: 1260, isTimelost: false };
+  }
   const isTimelost = /time-lost|시간\s*상실/i.test(rawText);
   const explicit = rawText.match(/Radius:\s*(Very Large|Large|Medium|Small)/i)?.[1]?.toLowerCase();
   if (explicit === 'very large') return { radius: 2100, isTimelost };
@@ -207,7 +212,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     powerHighlightIds: pw, proposalAddedIds: pAdd = EMPTY_ID_SET, proposalRemovedIds: pRem = EMPTY_ID_SET,
     proposalMovedIds: pMove = EMPTY_ID_SET,
     proposalRentTempIds: pRent = EMPTY_ID_SET,
-    heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelItems: ji, jewelMap, cls,
+    heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelItems: ji, timelessOverrides: tlOvr, jewelMap, cls,
   } = a;
 
   const w = size.width, h = size.height, hw = w * 0.5, hh = h * 0.5, cx = camera.x, cy = camera.y, z = camera.zoom;
@@ -264,6 +269,23 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]);
     ctx.strokeStyle = tl ? 'rgba(71,201,148,0.68)' : 'rgba(224,180,92,0.7)'; ctx.stroke(); ctx.restore();
   };
+  const timelessConqueredIds = new Set<string>();
+  if (tlOvr) {
+    for (const sockId in tlOvr) {
+      const ovr = tlOvr[sockId];
+      if (!ovr || !al.has(sockId) || !cache.visibleNodeSet.has(sockId)) continue;
+      const sock = tree.nodes[sockId];
+      if (sock) {
+        drawnRadiusSockets.add(sockId);
+        const isHate = ovr.family === 'hate';
+        ctx.save(); ctx.beginPath(); ctx.arc(sxOf(sock.x), syOf(sock.y), 1260 * z, 0, PI2);
+        ctx.fillStyle = isHate ? 'rgba(167,139,250,0.09)' : 'rgba(212,168,83,0.085)'; ctx.fill();
+        ctx.lineWidth = 1.6; ctx.setLineDash([7, 5]);
+        ctx.strokeStyle = isHate ? 'rgba(167,139,250,0.72)' : 'rgba(224,180,92,0.75)'; ctx.stroke(); ctx.restore();
+      }
+      for (const nid in ovr.conqueredNotables) timelessConqueredIds.add(nid);
+    }
+  }
   for (const sockId in sj) {
     const jId = sj[sockId];
     if (!jId) continue;
@@ -344,7 +366,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     const n = nodes[i], id = n.id;
     if (n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
     if (al.has(id) || w1.has(id) || w2.has(id) || w3.has(id) || anoId === id || (n.kind === 'start' && id === cls?.startNodeId)) { allocL.push(n); continue; }
-    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id) || pMove.has(id) || pRent.has(id);
+    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id) || pMove.has(id) || pRent.has(id) || timelessConqueredIds.has(id);
     if (n.kind === 'small' || n.kind === 'ascSmall') {
       if (spec) specUn.push(n); else { const sx = sxOf(n.x), sy = syOf(n.y); ctx.moveTo(sx + rSm, sy); ctx.arc(sx, sy, rSm, 0, PI2); anySm = true; }
     } else if (!spec && n.kind === 'notable') plainNb.push(n);
@@ -367,7 +389,8 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       const alloc = al.has(id), in1 = w1.has(id), in2 = w2.has(id), in3 = w3.has(id), ano = anoId === id;
       const mat = sm.has(id), pow = pw.has(id), sel = selId === id, hov = hovId === id;
       const propAdd = pAdd.has(id), propRem = pRem.has(id), propMove = pMove.has(id), propRent = pRent.has(id);
-      const actS = k === 'start' && id === cls?.startNodeId, hasJ = k === 'jewel' && Boolean(sj[id]);
+      const actS = k === 'start' && id === cls?.startNodeId, hasTimeless = k === 'jewel' && Boolean(tlOvr?.[id]), hasJ = k === 'jewel' && (Boolean(sj[id]) || hasTimeless);
+      const isTimelessConquered = timelessConqueredIds.has(id);
       const isNb = k === 'notable' || k === 'ascNotable';
       const r = Math.max(k === 'small' || k === 'ascSmall' ? 2.5 : k === 'notable' ? 4.8 : 6.0,
         (k === 'start' ? 140 : k === 'keystone' ? 102 : k === 'jewel' ? 88 : isNb || k === 'ascStart' ? 76 : 42) * z);
@@ -426,6 +449,17 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
         ctx.restore();
       }
 
+      if (isTimelessConquered) {
+        ctx.save();
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 4.5, 0, PI2);
+        ctx.strokeStyle = '#c4b5fd';
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (propRent) {
         ctx.save();
         ctx.setLineDash([4, 3]);
@@ -452,7 +486,12 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       else if (propRent && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `임시임대 +${localizePoe2NodeNameKo(n)}`, 94, true, r]);
       else if (propAdd && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `AI +${localizePoe2NodeNameKo(n)}`, 93, true, r]);
       else if (propRem && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `AI -${localizePoe2NodeNameKo(n)}`, 91, true, r]);
-      else if (k === 'jewel' && (hasJ || alloc)) labels.push([sx, sy, hasJ ? jewelMap.get(sj[id])?.nameKo.split('(')[0]?.trim() || '주얼 장착됨' : '주얼 소켓', 90, true, r]);
+      else if (k === 'jewel' && (hasJ || alloc)) {
+        const tlLabel = tlOvr?.[id]
+          ? `${tlOvr[id].family === 'heroic' ? '영웅적인 비극' : '죽지 않는 증오'} #${tlOvr[id].seed}`
+          : null;
+        labels.push([sx, sy, tlLabel ?? (hasJ ? jewelMap.get(sj[id])?.nameKo.split('(')[0]?.trim() || '주얼 장착됨' : '주얼 소켓'), 90, true, r]);
+      }
       else if (mat) labels.push([sx, sy, localizePoe2NodeNameKo(n), 85, true, r]);
       else if (z >= 0.065 && alloc && (isNb || k === 'keystone')) labels.push([sx, sy, localizePoe2NodeNameKo(n), 70, true, r]);
       else if (z >= 0.070 && k === 'keystone') labels.push([sx, sy, localizePoe2NodeNameKo(n), 50, false, r]);
