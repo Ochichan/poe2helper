@@ -230,12 +230,23 @@ local function normalize_override_map(raw)
 					end
 				end
 			end
-			if notableCount > 0 then
+			local tributeOverride = nil
+			if
+				entry.family == "hate"
+				and type(entry.tributeOverride) == "number"
+				and finite(entry.tributeOverride)
+				and entry.tributeOverride >= 0
+				and entry.tributeOverride <= 1000
+			then
+				tributeOverride = round_int(entry.tributeOverride)
+			end
+			if notableCount > 0 or tributeOverride ~= nil then
 				out[socketId] = {
 					family = entry.family,
 					seed = entry.seed,
 					leader = entry.leader,
 					conqueredNotables = notables,
+					tributeOverride = tributeOverride,
 				}
 				hasAny = true
 			end
@@ -300,6 +311,7 @@ local function extract_overrides_from_doc(doc)
 					seed = tonumber(sock.attrib.seed),
 					leader = sock.attrib.leader,
 					conqueredNotables = conquered,
+					tributeOverride = tonumber(sock.attrib.tributeOverride),
 				}
 			end
 		end
@@ -341,7 +353,8 @@ local function apply_to_spec(spec)
 			and item.jewelData.conqueredBy ~= nil
 			and not item.jewelData.limitDisabled
 		if isActiveTimeless then
-			local expectedType = item.jewelData.conqueredBy.conqueror and item.jewelData.conqueredBy.conqueror.type
+			local jewelConquered = item.jewelData.conqueredBy
+			local expectedType = jewelConquered.conqueror and jewelConquered.conqueror.type
 			local nodeIds = {}
 			for nodeId in pairs(override.conqueredNotables) do
 				nodeIds[#nodeIds + 1] = nodeId
@@ -353,10 +366,53 @@ local function apply_to_spec(spec)
 				local legionNode = byId[legionId]
 				local familyOk = (expectedType == "kalguur" and string.sub(legionId, 1, 8) == "kalguur_")
 					or (expectedType == "abyss" and string.sub(legionId, 1, 6) == "abyss_")
-				if node and node.type == "Notable" and node.conqueredBy and legionNode and familyOk then
+				if
+					node
+					and node.type == "Notable"
+					and node.conqueredBy == jewelConquered
+					and legionNode
+					and familyOk
+				then
 					spec:ReplaceNode(node, legionNode)
 					applied[tostring(nodeId)] = { id = legionId, name = legionNode.dn }
 					appliedCount = appliedCount + 1
+				end
+			end
+
+			if expectedType == "abyss" and override.tributeOverride ~= nil then
+				local socketNode = spec.nodes[socketId]
+				if socketNode then
+					local naturalTribute = 0
+					for allocId, allocNode in pairs(spec.allocNodes) do
+						if allocId ~= socketId and allocNode and allocNode.modList then
+							naturalTribute = naturalTribute + allocNode.modList:Sum("BASE", nil, "Tribute")
+						end
+					end
+					local delta = override.tributeOverride - naturalTribute
+					if delta ~= 0 then
+						local nextModList = new("ModList"):ModList()
+						if socketNode.modList then
+							nextModList:AddList(socketNode.modList)
+						end
+						local tributeMod = modLib.createMod("Tribute", "BASE", delta, "Tree:WlTimelessTributeOverride")
+						nextModList:AddMod(tributeMod)
+						local sign = delta > 0 and "+" or ""
+						local line = sign .. tostring(delta) .. " to Tribute"
+						local nextSd = copy_array(socketNode.sd or {})
+						nextSd[#nextSd + 1] = line
+						spec:ReplaceNode(socketNode, {
+							overlay = socketNode.overlay,
+							icon = socketNode.icon,
+							dn = socketNode.dn,
+							sd = nextSd,
+							mods = socketNode.mods,
+							modKey = (socketNode.modKey or "") .. "[" .. modLib.formatMod(tributeMod) .. "]",
+							modList = nextModList,
+							keystoneMod = socketNode.keystoneMod,
+							activeEffectImage = socketNode.activeEffectImage,
+							reminderText = socketNode.reminderText,
+						})
+					end
 				end
 			end
 		end

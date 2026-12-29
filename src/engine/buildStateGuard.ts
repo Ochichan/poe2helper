@@ -1,5 +1,11 @@
 import { hasThirdWeaponSet } from './activeGear';
 import { POE2_ATLAS_NODES, resolveAtlasNodeId } from '../data/poe2AtlasTree';
+import {
+  isValidTimelessFamily,
+  isValidTimelessLeader,
+  isValidTimelessLegionNodeId,
+  isValidTimelessSeed,
+} from './timelessCatalog';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2';
 
 export const BUILD_NOTES_MAX_CHARS = 20000;
@@ -241,8 +247,6 @@ const isPassivePointBudget = (value: unknown): boolean =>
     isWholeInRange(value.questPassivePoints, 0, 24) &&
     (value.ordinaryPoints === undefined || isWholeInRange(value.ordinaryPoints, 0, 300)) &&
     (value.source === 'character' || value.source === 'manual' || value.source === 'assumed_endgame'));
-
-import { isValidTimelessFamily, isValidTimelessLeader, isValidTimelessLegionNodeId, isValidTimelessSeed } from './timelessCatalog';
 
 const isTimelessOverrides = (value: unknown): boolean =>
   value === undefined ||

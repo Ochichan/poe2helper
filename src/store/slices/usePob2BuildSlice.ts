@@ -486,8 +486,9 @@ export function usePob2BuildSlice({
 
   const setPob2TimelessOverride = useCallback(
     (socketNodeId: string, override: Pob2TimelessSocketOverride | null) => {
-      setPob2State((prev) => {
-        if (!override) {
+      if (!override) {
+        if (!pob2StateRef.current.timelessOverrides?.[socketNodeId]) return;
+        setPob2State((prev) => {
           if (!prev.timelessOverrides?.[socketNodeId]) return prev;
           const nextTimeless = { ...prev.timelessOverrides };
           delete nextTimeless[socketNodeId];
@@ -498,9 +499,13 @@ export function usePob2BuildSlice({
             timelessOverrides: Object.keys(nextTimeless).length > 0 ? nextTimeless : undefined,
             jewelItems: nextJewelItems && Object.keys(nextJewelItems).length > 0 ? nextJewelItems : undefined,
           };
-        }
-        const normalized = normalizeTimelessSocketOverride(override);
-        if (!normalized) return prev;
+        });
+        pushToast('jade', '군단 주얼 해제 완료', '소켓의 군단 주얼 설정을 제거했습니다.');
+        return;
+      }
+      const normalized = normalizeTimelessSocketOverride(override);
+      if (!normalized) return;
+      setPob2State((prev) => {
         const nextJewels = { ...prev.socketedJewels };
         delete nextJewels[socketNodeId];
         return {
@@ -523,10 +528,8 @@ export function usePob2BuildSlice({
       });
       pushToast(
         'jade',
-        override ? '군단 주얼 적용 완료' : '군단 주얼 해제 완료',
-        override
-          ? `${override.family === 'heroic' ? '영웅적인 비극' : '죽지 않는 증오'} #${override.seed} (${override.leader}) 설정이 PoB2 계산에 반영됩니다.`
-          : '소켓의 군단 주얼 설정을 제거했습니다.',
+        '군단 주얼 적용 완료',
+        `${normalized.family === 'heroic' ? '영웅적인 비극' : '죽지 않는 증오'} #${normalized.seed} (${normalized.leader}) 설정이 PoB2 계산에 반영됩니다.`,
       );
     },
     [pushToast, setPob2State],

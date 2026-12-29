@@ -2050,6 +2050,68 @@ Energy Shield: 350
         "Ancient Bastion must scale further at 110 Tribute vs 30 Tribute: at30={hate_ovr_es}, at110={hate_100_es}"
     );
 
+    // 2b. Persisted tributeOverride on <TimelessSocket> must apply in runtime without customMods
+    //     (both above natural Tribute=30 and below natural Tribute=30).
+    let hate_tribute_ovr_110_xml = make_xml(
+        hate_jewel_clean,
+        r#"<WlTimelessOverrides version="1">
+				<TimelessSocket socketId="28544" family="hate" seed="12345" leader="Amanamu" desecrated="abyss_notable_override_8" tributeOverride="110">
+					<Notable nodeId="13542" legionId="abyss_notable_25"/>
+					<Notable nodeId="33922" legionId="abyss_notable_override_8"/>
+				</TimelessSocket>
+			</WlTimelessOverrides>"#,
+        "",
+    );
+    ok_result(
+        internal(
+            engine,
+            "loadBuild",
+            json!({ "xml": hate_tribute_ovr_110_xml }),
+        )
+        .expect("load hate tributeOverride 110"),
+    );
+    let hate_tribute_ovr_110 = ok_result(
+        internal(engine, "outputs", json!({})).expect("outputs hate tributeOverride 110"),
+    );
+    assert_eq!(
+        hate_tribute_ovr_110["player"]["Tribute"].as_f64(),
+        Some(110.0),
+        "persisted tributeOverride=110 must set player.Tribute to 110"
+    );
+    assert_eq!(
+        hate_tribute_ovr_110["player"]["Life"].as_f64(),
+        Some(hate_100_life),
+        "persisted tributeOverride=110 must activate Calloused Marrow identically to +80 Tribute"
+    );
+    assert_eq!(
+        hate_tribute_ovr_110["player"]["EnergyShield"].as_f64(),
+        Some(hate_100_es),
+        "persisted tributeOverride=110 must scale Ancient Bastion identically to +80 Tribute"
+    );
+
+    let hate_tribute_ovr_10_xml = make_xml(
+        hate_jewel_clean,
+        r#"<WlTimelessOverrides version="1">
+				<TimelessSocket socketId="28544" family="hate" seed="12345" leader="Amanamu" tributeOverride="10"/>
+			</WlTimelessOverrides>"#,
+        "",
+    );
+    ok_result(
+        internal(
+            engine,
+            "loadBuild",
+            json!({ "xml": hate_tribute_ovr_10_xml }),
+        )
+        .expect("load hate tributeOverride 10"),
+    );
+    let hate_tribute_ovr_10 =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs hate tributeOverride 10"));
+    assert_eq!(
+        hate_tribute_ovr_10["player"]["Tribute"].as_f64(),
+        Some(10.0),
+        "persisted tributeOverride=10 must lower Tribute below natural 30 even with no conqueredNotables"
+    );
+
     // 3. Removal loss probes must evaluate against the same extraTribute-boosted baseline.
     ok_result(
         internal(engine, "loadBuild", json!({ "xml": hate_ovr_xml })).expect("reload hate ovr 30"),
