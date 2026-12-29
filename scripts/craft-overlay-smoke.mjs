@@ -97,10 +97,17 @@ async function main() {
       ...rootMeta,
     });
 
-    // 2. Load Korean Evasion Coat 1:1 Comparison Scenario & verify dual-column comparison, P/S badges, eye preview switch
+    // 2. Load Korean Evasion Coat 1:1 Comparison Scenario & verify P0 filters, histogram, outlier, hover preview, whisper copy
     await page.getByLabel('제작 가이드 체험 샘플').selectOption('sample-evasion-coat-ko');
     await page.waitForSelector('.iao-compare-head:not(.is-single)');
     await page.getByText('증오의 장막').first().waitFor();
+
+    // Activate clickable base filter + verify smart EV promotion, inline min/max, histogram, quick-sell ~b/o, and outlier toggle
+    await page.getByRole('button', { name: /해적 외투/ }).click();
+    await page.waitForSelector('.iao-prop-cell.is-filter-active');
+    await page.waitForSelector('.iao-hist-wrap');
+    await page.waitForSelector('.iao-bound-input');
+    await page.waitForSelector('.iao-sell-chip');
 
     const compareText = await page.locator('.craft-overlay-body').innerText();
     const hasSideBySide =
@@ -110,31 +117,101 @@ async function main() {
       compareText.includes('증오의 장막') &&
       compareText.includes('S1') &&
       compareText.includes('추정 가격') &&
-      compareText.includes('표로 보기');
+      compareText.includes('표로 보기') &&
+      compareText.includes('이상치') &&
+      compareText.includes('합산 필터') &&
+      compareText.includes('급처') &&
+      compareText.includes('≥1,994');
     await page.screenshot({ path: path.join(OUT_DIR, '01-overlay-1080x700-compare.png'), animations: 'disabled' });
 
-    // Click another listing eye button (밤의 장막) and verify right column swaps immediately
+    // Verify 1-click outlier exclusion toggle removes outlier row and restores it cleanly
+    await page.getByRole('button', { name: /저가 이상치 1건 제외/ }).click();
+    const rowsWithoutOutlier = await page.locator('.iao-table tbody tr').count();
+    await page.getByRole('button', { name: /이상치 1건 제외됨/ }).click();
+    const rowsRestored = await page.locator('.iao-table tbody tr').count();
+
+    // Hover a different table row (밤의 장막) to verify live hover preview without clicking, then click to pin
+    const firstRow = page.locator('.iao-table tbody tr').first();
+    await firstRow.hover();
+    await page.waitForSelector('.iao-col-head.is-hover-preview');
+    const hoveredTitle = await page.locator('.iao-item-title-cell').nth(1).innerText();
     await page.getByRole('button', { name: /밤의 장막 매물 비교 보기/ }).click();
     await page.getByText('밤의 장막').first().waitFor();
     const swappedTitle = await page.locator('.iao-item-title-cell').nth(1).innerText();
 
-    // Toggle "옵션 펼치기" view mode
-    await page.getByRole('button', { name: '옵션 펼치기' }).click();
-    await page.waitForSelector('.iao-expanded-list');
-    await page.screenshot({ path: path.join(OUT_DIR, '02-overlay-expanded-mods.png'), animations: 'disabled' });
-    await page.getByRole('button', { name: '표로 보기' }).click();
+    // Test keyboard ArrowDown stepping to next listing
+    await page.keyboard.press('ArrowDown');
+    const afterArrowTitle = await page.locator('.iao-item-title-cell').nth(1).innerText();
+
+    // Check P1 Waystone danger card + recent appraisal history strip
+    await page.getByLabel('제작 가이드 체험 샘플').selectOption('sample-waystone-t15-ko');
+    await page.waitForSelector('.iao-specialty-card.is-waystone');
+    await page.waitForSelector('.iao-history-strip');
+    const waystoneText = await page.locator('.iao-specialty-card.is-waystone').innerText();
+    await page.screenshot({ path: path.join(OUT_DIR, '02-overlay-waystone-danger.png'), animations: 'disabled' });
+
+    // Test P2 Craft Before-After Diff (paste an upgraded coat with same base 해적 외투)
+    await page.getByRole('button', { name: '역병 가죽' }).click();
+    await page.getByRole('button', { name: '원문' }).click();
+    const upgradedCoat = [
+      '아이템 종류: 갑옷',
+      '아이템 희귀도: 희귀',
+      '역병 가죽',
+      '해적 외투',
+      '--------',
+      '퀄리티: +20%',
+      '회피: 2510',
+      '룬 소켓: 2',
+      '--------',
+      '요구 레벨: 80',
+      '--------',
+      '아이템 레벨: 81',
+      '--------',
+      '이동 속도 5% 증가 (implicit)',
+      '--------',
+      '회피 +82',
+      '회피 39% 증가',
+      '회피 104% 증가',
+      '회피 +272 (훼손)',
+      '카오스 저항 +27%',
+      '1초마다 생명력 13.8 재생',
+      '번개 저항 +39%',
+      '화염 저항 +42%',
+    ].join('\n');
+    await page.getByLabel('감정할 아이템 원문 입력').fill(upgradedCoat);
+    await page.getByRole('button', { name: '원문' }).click();
+    await page.getByRole('button', { name: '제작 전후 1:1 비교 보기' }).click();
+    await page.waitForSelector('.iao-col-head.is-craft-diff');
+    const diffText = await page.locator('.iao-compare-card').innerText();
+    await page.screenshot({ path: path.join(OUT_DIR, '03-overlay-craft-diff.png'), animations: 'disabled' });
 
     checks.push({
-      name: 'overlay_side_by_side_price_comparison',
-      pass: hasSideBySide && swappedTitle.includes('밤의 장막'),
+      name: 'overlay_p0_p1_p2_compare_hover_waystone_diff',
+      pass:
+        hasSideBySide &&
+        rowsWithoutOutlier === 4 &&
+        rowsRestored === 5 &&
+        hoveredTitle.includes('밤의 장막') &&
+        swappedTitle.includes('밤의 장막') &&
+        afterArrowTitle.includes('증오의 장막') &&
+        waystoneText.includes('피해 반사') &&
+        diffText.includes('방금 제작 결과') &&
+        diffText.includes('+ 신규'),
       hasSideBySide,
+      rowsWithoutOutlier,
+      rowsRestored,
+      hoveredTitle,
       swappedTitle,
+      afterArrowTitle,
+      hasWaystoneReflect: waystoneText.includes('피해 반사'),
+      hasCraftDiffNew: diffText.includes('+ 신규'),
     });
 
-    // 3. Switch to Bow sample & Craft Guide tab inside the overlay and verify full Phase 1 craft diagnosis + ceiling
+    // 3. Switch to Bow sample & Craft Guide tab inside the overlay and verify compact 4 sub-tabs + open slot jump
     await page.getByLabel('제작 가이드 체험 샘플').selectOption('sample-bow-ilvl78');
     await page.getByRole('tab', { name: '제작 가이드' }).click();
     await page.waitForSelector('.craft-guide-root.is-compact');
+    await page.waitForSelector('.craft-compact-subtabs');
     await page.getByText('분열 고정').first().waitFor();
     const diagText = await page.getByLabel('현재 상태 진단 및 아이템 레벨 커트라인').innerText();
     const ilvl82Btn = page.getByRole('button', { name: /iLv 82로 천장 미리보기/ }).first();
@@ -145,9 +222,9 @@ async function main() {
     const bowText = await page.locator('.craft-overlay-body').innerText();
     const hasBow = /Dualstring Bow|복합 활|이중시위 활|이중 시위 활/.test(bowText);
     const hasT1Lock = /잠겨 있는 T1 옵션/.test(diagText);
-    await page.screenshot({ path: path.join(OUT_DIR, '03-overlay-craft-guide-tab.png'), animations: 'disabled' });
+    await page.screenshot({ path: path.join(OUT_DIR, '04-overlay-craft-guide-subtabs.png'), animations: 'disabled' });
     checks.push({
-      name: 'overlay_craft_guide_tab_parity',
+      name: 'overlay_craft_guide_compact_subtabs',
       pass: hasBow && hasT1Lock && bowText.includes('분열 고정') && bowText.includes('최대 총 DPS'),
       hasBow,
       hasT1Lock,
@@ -168,7 +245,7 @@ async function main() {
     await page.getByRole('button', { name: /클릭 통과 켜기/ }).click();
     await page.waitForSelector('.craft-overlay-clickthrough-banner');
     const clickThroughActive = await page.locator('.craft-overlay-shell.is-click-through').count();
-    await page.screenshot({ path: path.join(OUT_DIR, '04-overlay-compact-clickthrough.png'), animations: 'disabled' });
+    await page.screenshot({ path: path.join(OUT_DIR, '05-overlay-compact-clickthrough.png'), animations: 'disabled' });
     await page.getByRole('button', { name: '미리보기 해제' }).click();
     const bannerAfterUnlock = await page.locator('.craft-overlay-clickthrough-banner').count();
     checks.push({
@@ -214,7 +291,7 @@ async function main() {
     await mainPage.getByLabel('제작 가이드 체험 샘플').selectOption('sample-evasion-coat-ko');
     await mainPage.waitForSelector('.iao-compare-head:not(.is-single)');
     const hasLaunchBtn = (await mainPage.getByRole('button', { name: /오버레이로 띄우기/ }).count()) > 0;
-    await mainPage.screenshot({ path: path.join(OUT_DIR, '05-main-appraisal-workbench.png'), animations: 'disabled' });
+    await mainPage.screenshot({ path: path.join(OUT_DIR, '06-main-appraisal-workbench.png'), animations: 'disabled' });
 
     await mainPage.getByRole('button', { name: '설정 및 게임 연동' }).click();
     await mainPage.waitForSelector('.settings-modal');
@@ -233,10 +310,11 @@ async function main() {
       pageErrors,
       screenshots: [
         'docs/evidence/craft-overlay/01-overlay-1080x700-compare.png',
-        'docs/evidence/craft-overlay/02-overlay-expanded-mods.png',
-        'docs/evidence/craft-overlay/03-overlay-craft-guide-tab.png',
-        'docs/evidence/craft-overlay/04-overlay-compact-clickthrough.png',
-        'docs/evidence/craft-overlay/05-main-appraisal-workbench.png',
+        'docs/evidence/craft-overlay/02-overlay-waystone-danger.png',
+        'docs/evidence/craft-overlay/03-overlay-craft-diff.png',
+        'docs/evidence/craft-overlay/04-overlay-craft-guide-subtabs.png',
+        'docs/evidence/craft-overlay/05-overlay-compact-clickthrough.png',
+        'docs/evidence/craft-overlay/06-main-appraisal-workbench.png',
       ],
     };
     fs.writeFileSync(path.join(OUT_DIR, 'results.json'), JSON.stringify(summary, null, 2));

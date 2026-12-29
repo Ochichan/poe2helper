@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-26T07:02:23.563Z",
+  "checkedAt": "2026-12-26T14:32:32.853Z",
   "checks": [
     {
       "name": "overlay_window_boot_1080x700",
@@ -10,13 +10,19 @@
       "clientWidth": 1080
     },
     {
-      "name": "overlay_side_by_side_price_comparison",
+      "name": "overlay_p0_p1_p2_compare_hover_waystone_diff",
       "pass": true,
       "hasSideBySide": true,
-      "swappedTitle": "밤의 장막\n해적 외투"
+      "rowsWithoutOutlier": 4,
+      "rowsRestored": 5,
+      "hoveredTitle": "밤의 장막\n해적 외투",
+      "swappedTitle": "밤의 장막\n해적 외투",
+      "afterArrowTitle": "증오의 장막\n해적 외투",
+      "hasWaystoneReflect": true,
+      "hasCraftDiffNew": true
     },
     {
-      "name": "overlay_craft_guide_tab_parity",
+      "name": "overlay_craft_guide_compact_subtabs",
       "pass": true,
       "hasBow": true,
       "hasT1Lock": true,
@@ -47,9 +53,10 @@
   "pageErrors": [],
   "screenshots": [
     "docs/evidence/craft-overlay/01-overlay-1080x700-compare.png",
-    "docs/evidence/craft-overlay/02-overlay-expanded-mods.png",
-    "docs/evidence/craft-overlay/03-overlay-craft-guide-tab.png",
-    "docs/evidence/craft-overlay/04-overlay-compact-clickthrough.png",
-    "docs/evidence/craft-overlay/05-main-appraisal-workbench.png"
+    "docs/evidence/craft-overlay/02-overlay-waystone-danger.png",
+    "docs/evidence/craft-overlay/03-overlay-craft-diff.png",
+    "docs/evidence/craft-overlay/04-overlay-craft-guide-subtabs.png",
+    "docs/evidence/craft-overlay/05-overlay-compact-clickthrough.png",
+    "docs/evidence/craft-overlay/06-main-appraisal-workbench.png"
   ]
 }

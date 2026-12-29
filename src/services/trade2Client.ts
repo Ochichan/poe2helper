@@ -141,6 +141,8 @@ export interface Trade2ClientOptions {
 
 export interface Trade2SearchAndFetchOptions extends Trade2ClientOptions {
   maxResults?: number;
+  /** Skip short-TTL in-memory query cache (e.g. explicit manual refresh). */
+  bypassCache?: boolean;
 }
 
 export type Trade2ApiResult<T> =
@@ -167,6 +169,7 @@ export interface Trade2SearchAndFetchData {
   total: number;
   entries: Trade2ApiListingEntry[];
   fetchedAt: string;
+  cached?: boolean;
 }
 
 const REALM_HOSTS: Record<Trade2Realm, { apiBase: string; webBase: string }> = {
@@ -692,6 +695,21 @@ export async function fetchTrade2Listings(
   }
 }
 
+const QUERY_CACHE_TTL_MS = 60_000;
+const QUERY_CACHE_MAX_ENTRIES = 24;
+
+interface CachedSearchEntry {
+  expiresAt: number;
+  browserUrl: string;
+  data: Trade2SearchAndFetchData;
+}
+
+const searchQueryCache = new Map<string, CachedSearchEntry>();
+
+export function clearTrade2QueryCacheForTests(): void {
+  searchQueryCache.clear();
+}
+
 export async function searchAndFetchTrade2Listings(
   league: string,
   query: Trade2SearchQuery,
@@ -699,6 +717,21 @@ export async function searchAndFetchTrade2Listings(
 ): Promise<Trade2ApiResult<Trade2SearchAndFetchData>> {
   const realm = options.realm ?? 'kakao';
   const maxResults = Math.max(1, Math.min(20, Math.floor(options.maxResults ?? 10)));
+  const cacheKey = `${realm}::${league}::${maxResults}::${JSON.stringify(query)}`;
+
+  if (!options.bypassCache && !options.fetcher) {
+    const hit = searchQueryCache.get(cacheKey);
+    if (hit && hit.expiresAt > Date.now()) {
+      return {
+        ok: true,
+        data: { ...hit.data, cached: true },
+        status: 200,
+        browserUrl: hit.browserUrl,
+        rateLimit: buildRealmStatus(realm),
+      };
+    }
+    if (hit) searchQueryCache.delete(cacheKey);
+  }
 
   const searchRes = await searchTrade2(league, query, options);
   if (!searchRes.ok) return searchRes;
@@ -735,14 +768,29 @@ export async function searchAndFetchTrade2Listings(
     lastRateLimit = fetchRes.rateLimit;
   }
 
+  const resultData: Trade2SearchAndFetchData = {
+    searchId: searchRes.data.id,
+    total: searchRes.data.total,
+    entries,
+    fetchedAt: new Date().toISOString(),
+    cached: false,
+  };
+
+  if (!options.fetcher) {
+    if (searchQueryCache.size >= QUERY_CACHE_MAX_ENTRIES) {
+      const oldestKey = searchQueryCache.keys().next().value;
+      if (oldestKey) searchQueryCache.delete(oldestKey);
+    }
+    searchQueryCache.set(cacheKey, {
+      expiresAt: Date.now() + QUERY_CACHE_TTL_MS,
+      browserUrl: searchRes.browserUrl,
+      data: resultData,
+    });
+  }
+
   return {
     ok: true,
-    data: {
-      searchId: searchRes.data.id,
-      total: searchRes.data.total,
-      entries,
-      fetchedAt: new Date().toISOString(),
-    },
+    data: resultData,
     status: 200,
     browserUrl: searchRes.browserUrl,
     rateLimit: lastRateLimit,

@@ -53,6 +53,8 @@ import type { PobItemSwapPower } from '../types/pobPrecise';
 import { POB_SLOT_OF_GEAR, pobItemTypeKo } from './build/pobSlots';
 import './craftGuide.css';
 
+export type CraftGuideCompactSubTab = 'diagnosis' | 'roadmap' | 'catalog' | 'ladder';
+
 export interface CraftGuidePanelProps {
   store: AppStore;
   db: CraftDb;
@@ -68,6 +70,11 @@ export interface CraftGuidePanelProps {
   overlayClickThrough?: boolean;
   onUnlockOverlayClickThrough?: () => void;
   compact?: boolean;
+  useCompactSubTabs?: boolean;
+  compactSubTab?: CraftGuideCompactSubTab;
+  onCompactSubTabChange?: (next: CraftGuideCompactSubTab) => void;
+  externalModSideRequest?: { side: 'all' | 'Prefix' | 'Suffix'; nonce: number } | null;
+  hideDuplicateCurrentMods?: boolean;
 }
 
 const RARITY_LABEL_KO: Record<InspectedCraftItem['rarity'], string> = {
@@ -114,7 +121,18 @@ export function CraftGuidePanel({
   overlayClickThrough = false,
   onUnlockOverlayClickThrough,
   compact = false,
+  useCompactSubTabs = false,
+  compactSubTab: controlledCompactSubTab,
+  onCompactSubTabChange,
+  externalModSideRequest = null,
+  hideDuplicateCurrentMods = false,
 }: CraftGuidePanelProps) {
+  const [internalCompactSubTab, setInternalCompactSubTab] = useState<CraftGuideCompactSubTab>('diagnosis');
+  const activeCompactSubTab = controlledCompactSubTab ?? internalCompactSubTab;
+  const setCompactSubTab = (next: CraftGuideCompactSubTab) => {
+    if (onCompactSubTabChange) onCompactSubTabChange(next);
+    else setInternalCompactSubTab(next);
+  };
   const [rawText, setRawText] = useState(initialRawText);
   const [previousInspected, setPreviousInspected] = useState<InspectedCraftItem | null>(null);
   const [qualityOverride, setQualityOverride] = useState<number | null>(null);
@@ -207,6 +225,13 @@ export function CraftGuidePanel({
   useEffect(() => {
     setIlvlDetailsOpen(ilvlReport.status !== 't1_complete');
   }, [activeBase.id, ilvlReport.status]);
+
+  useEffect(() => {
+    if (!externalModSideRequest) return;
+    setModSideFilter(externalModSideRequest.side);
+    if (compact) setCompactSubTab('catalog');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalModSideRequest?.nonce]);
 
   const modCatalog = useMemo(
     () =>
@@ -574,10 +599,60 @@ export function CraftGuidePanel({
   }
 
   const lockedT1Count = ilvlReport.lockedT1Mods.length;
+  const tabbed = compact && useCompactSubTabs;
+  const showDiagnosis = !tabbed || activeCompactSubTab === 'diagnosis';
+  const showCatalog = !tabbed || activeCompactSubTab === 'catalog';
+  const showLadder = !tabbed || activeCompactSubTab === 'ladder';
+  const showRoadmap = !tabbed || activeCompactSubTab === 'roadmap';
 
   return (
     <div className={`craft-guide-root ${compact ? 'is-compact' : ''}`} aria-label="친절한 제작 가이드">
+      {tabbed && (
+        <div className="craft-compact-subtabs" role="tablist" aria-label="제작 가이드 세부 보기">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCompactSubTab === 'diagnosis'}
+            className={`craft-compact-subtab ${activeCompactSubTab === 'diagnosis' ? 'active' : ''}`}
+            onClick={() => setCompactSubTab('diagnosis')}
+          >
+            진단 · 천장
+            {lockedT1Count > 0 && <span className="craft-subtab-badge is-warn">iLv</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCompactSubTab === 'roadmap'}
+            className={`craft-compact-subtab ${activeCompactSubTab === 'roadmap' ? 'active' : ''}`}
+            onClick={() => setCompactSubTab('roadmap')}
+          >
+            단계별 레시피
+            <span className="craft-subtab-badge">{guidedPlan.steps.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCompactSubTab === 'catalog'}
+            className={`craft-compact-subtab ${activeCompactSubTab === 'catalog' ? 'active' : ''}`}
+            onClick={() => setCompactSubTab('catalog')}
+          >
+            옵션 도감
+            <span className="craft-subtab-badge">{targetModObjects.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCompactSubTab === 'ladder'}
+            className={`craft-compact-subtab ${activeCompactSubTab === 'ladder' ? 'active' : ''}`}
+            onClick={() => setCompactSubTab('ladder')}
+          >
+            가치 사다리
+          </button>
+        </div>
+      )}
+
       {/* 1. Base & Pasted Item Input */}
+      {showDiagnosis && (
       <section className="panel panel-body craft-guide-card" aria-label="베이스 및 아이템 투입">
         <div className="craft-guide-card-head">
           <div>
@@ -819,9 +894,10 @@ export function CraftGuidePanel({
           </div>
         </div>
       </section>
+      )}
 
       {/* Progress Diff Banner when user pastes an updated craft result */}
-      {progressDiff && (
+      {showDiagnosis && progressDiff && (
         <section className="panel panel-body craft-guide-diff" aria-label="제작 진행 변화 비교">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <div>
@@ -853,6 +929,7 @@ export function CraftGuidePanel({
       )}
 
       {/* 2. Current Item Diagnosis & iLv Cutoffs */}
+      {showDiagnosis && (
       <section className="panel panel-body craft-guide-card" aria-label="현재 상태 진단 및 아이템 레벨 커트라인">
         <div className="craft-guide-card-head">
           <div>
@@ -874,52 +951,68 @@ export function CraftGuidePanel({
           </span>
         </div>
 
-        {/* Currently rolled mods */}
+        {/* Currently rolled mods (condensed strip in compact overlay when left pane already lists full mods) */}
         {inspected.mods.length > 0 ? (
-          <div className="craft-inspected-mods">
-            <h4 className="craft-subhead">현재 붙은 옵션 분석 ({inspected.mods.length}개)</h4>
-            <div className="craft-inspected-list">
+          hideDuplicateCurrentMods ? (
+            <div className="craft-compact-mod-pills" aria-label="핵심 옵션 티어 요약">
               {inspected.mods.map((entry) => (
-                <div key={entry.mod.id} className="craft-inspected-row">
-                  <div className="craft-inspected-row-top">
-                    <span className={`tag ${entry.side === 'Prefix' ? 'tag-gold' : 'tag-quiet'}`}>
-                      {entry.side === 'Prefix' ? '접두' : '접미'}
-                    </span>
-                    <span className={`tag ${entry.isTrueT1 ? 'tag-jade' : 'tag-quiet'}`}>
-                      {entry.tier ? `T${entry.tier}` : `iLv ${entry.mod.level}`}
-                      {entry.tierCountOverall > 1 ? ` / ${entry.tierCountOverall}` : ''}
-                    </span>
-                    {entry.isFractured && (
-                      <span className="tag tag-gold">
-                        <Lock size={11} style={{ marginRight: 3 }} />
-                        분열 고정
-                      </span>
-                    )}
-                    <strong>{entry.labelKo}</strong>
-                  </div>
-                  <div className="craft-inspected-row-meta">
-                    <span className="mono">{entry.rawLine}</span>
-                    {entry.rollPercent !== null && (
-                      <span className="craft-roll-badge" title="현재 티어 범위 내 수치 위치">
-                        롤 {entry.rollPercent}%
-                        <span className="craft-roll-bar">
-                          <span style={{ width: `${entry.rollPercent}%` }} />
-                        </span>
-                      </span>
-                    )}
-                    {entry.canDivineImprove && (
-                      <span className="tag tag-quiet">신성 오브 개선 여지</span>
-                    )}
-                    {entry.higherTierIlvlRequired !== null && (
-                      <span className="panel-hint">
-                        최고 T1 요구 iLv {entry.higherTierIlvlRequired}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                <span key={entry.mod.id} className="craft-compact-mod-pill">
+                  <span className={`tag ${entry.side === 'Prefix' ? 'tag-gold' : 'tag-quiet'}`}>
+                    {entry.side === 'Prefix' ? 'P' : 'S'}
+                    {entry.tier ?? ''}
+                  </span>
+                  {entry.isFractured && <span className="tag tag-gold">분열 고정</span>}
+                  <span>{entry.labelKo}</span>
+                  {entry.rollPercent !== null && <small className="mono">{entry.rollPercent}%</small>}
+                </span>
               ))}
             </div>
-          </div>
+          ) : (
+            <div className="craft-inspected-mods">
+              <h4 className="craft-subhead">현재 붙은 옵션 분석 ({inspected.mods.length}개)</h4>
+              <div className="craft-inspected-list">
+                {inspected.mods.map((entry) => (
+                  <div key={entry.mod.id} className="craft-inspected-row">
+                    <div className="craft-inspected-row-top">
+                      <span className={`tag ${entry.side === 'Prefix' ? 'tag-gold' : 'tag-quiet'}`}>
+                        {entry.side === 'Prefix' ? '접두' : '접미'}
+                      </span>
+                      <span className={`tag ${entry.isTrueT1 ? 'tag-jade' : 'tag-quiet'}`}>
+                        {entry.tier ? `T${entry.tier}` : `iLv ${entry.mod.level}`}
+                        {entry.tierCountOverall > 1 ? ` / ${entry.tierCountOverall}` : ''}
+                      </span>
+                      {entry.isFractured && (
+                        <span className="tag tag-gold">
+                          <Lock size={11} style={{ marginRight: 3 }} />
+                          분열 고정
+                        </span>
+                      )}
+                      <strong>{entry.labelKo}</strong>
+                    </div>
+                    <div className="craft-inspected-row-meta">
+                      <span className="mono">{entry.rawLine}</span>
+                      {entry.rollPercent !== null && (
+                        <span className="craft-roll-badge" title="현재 티어 범위 내 수치 위치">
+                          롤 {entry.rollPercent}%
+                          <span className="craft-roll-bar">
+                            <span style={{ width: `${entry.rollPercent}%` }} />
+                          </span>
+                        </span>
+                      )}
+                      {entry.canDivineImprove && (
+                        <span className="tag tag-quiet">신성 오브 개선 여지</span>
+                      )}
+                      {entry.higherTierIlvlRequired !== null && (
+                        <span className="panel-hint">
+                          최고 T1 요구 iLv {entry.higherTierIlvlRequired}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )
         ) : (
           <p className="panel-hint">
             현재 붙은 비고정 옵션이 없는 깔끔한 베이스 상태입니다. 아래 추천 프리셋이나 옵션 도감에서 목표 옵션을 선택해 스펙 천장과 시세를 확인하세요.
@@ -985,9 +1078,13 @@ export function CraftGuidePanel({
           </div>
         )}
       </section>
+      )}
 
       {/* 3. Spec Ceiling & Goal Presets & Friendly Mod Catalog */}
+      {(showDiagnosis || showCatalog) && (
       <section className="panel panel-body craft-guide-card" aria-label="스펙 천장 및 목표 옵션 선택">
+        {showDiagnosis && (
+        <>
         <div className="craft-guide-card-head">
           <div>
             <h3 className="panel-title">
@@ -1233,8 +1330,11 @@ export function CraftGuidePanel({
             </p>
           )}
         </div>
+        </>
+        )}
 
         {/* Friendly Categorized Affix Catalog (Replaces external PoE2DB lookups) */}
+        {showCatalog && (
         <div className="craft-catalog-section">
           <div className="craft-catalog-toolbar">
             <h4 className="craft-subhead">
@@ -1387,9 +1487,12 @@ export function CraftGuidePanel({
             </p>
           )}
         </div>
+        )}
       </section>
+      )}
 
       {/* 4. Value Ladder (In-App Live Trade2 Price Ceiling) */}
+      {showLadder && (
       <CraftValueLadderCard
         store={store}
         stages={valueLadderStages}
@@ -1400,9 +1503,13 @@ export function CraftGuidePanel({
         onChangeSecurableOnly={setSecurableOnly}
         compact={compact}
       />
+      )}
 
       {/* 5. Step-by-Step Friendly Crafting Roadmap + 4-Strategy Cost + 1.0 Materials + Glossary */}
+      {(showRoadmap || (tabbed && showLadder)) && (
       <section className="panel panel-body craft-guide-card" aria-label="단계별 제작 레시피 및 전략 비교">
+        {showRoadmap && (
+        <>
         <div className="craft-guide-card-head">
           <div>
             <h3 className="panel-title">4. 지금 상태에서 어떻게 만드나? (단계별 친절 레시피)</h3>
@@ -1565,6 +1672,9 @@ export function CraftGuidePanel({
         )}
 
         {/* Built-in Beginner Crafting Glossary */}
+        </>
+        )}
+        {(!tabbed || showRoadmap || showLadder) && (
         <details
           className="craft-glossary-box"
           open={glossaryOpen}
@@ -1592,7 +1702,9 @@ export function CraftGuidePanel({
             ))}
           </div>
         </details>
+        )}
       </section>
+      )}
     </div>
   );
 }
