@@ -3,6 +3,55 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+
+const __dbDir = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_TIMELESS_CATALOG_PATH = path.resolve(__dbDir, '..', 'public', 'data', 'poe2-timeless-catalog.json');
+
+let cachedTimelessCatalogIndex = null;
+
+function buildTimelessCatalogIndex(rawCatalog) {
+  if (!rawCatalog || typeof rawCatalog !== 'object') return null;
+  const socketsByTree = { '1_0': new Map(), '0_5': new Map() };
+  for (const tv of ['1_0', '0_5']) {
+    const rawSockets = rawCatalog.sockets?.[tv];
+    if (rawSockets && typeof rawSockets === 'object') {
+      for (const [sid, sock] of Object.entries(rawSockets)) {
+        if (sock && Array.isArray(sock.notableIds)) {
+          socketsByTree[tv].set(sid, new Set(sock.notableIds));
+        }
+      }
+    }
+  }
+  const notablesByFamily = { heroic: new Set(), hate: new Set() };
+  for (const fam of ['heroic', 'hate']) {
+    const list = rawCatalog.families?.[fam]?.notables;
+    if (Array.isArray(list)) {
+      for (const n of list) {
+        if (n && typeof n.id === 'string') notablesByFamily[fam].add(n.id);
+      }
+    }
+  }
+  return { socketsByTree, notablesByFamily };
+}
+
+function getDefaultTimelessCatalogIndex() {
+  if (cachedTimelessCatalogIndex !== null) return cachedTimelessCatalogIndex;
+  try {
+    const raw = JSON.parse(fs.readFileSync(DEFAULT_TIMELESS_CATALOG_PATH, 'utf8'));
+    cachedTimelessCatalogIndex = buildTimelessCatalogIndex(raw);
+  } catch {
+    cachedTimelessCatalogIndex = null;
+  }
+  return cachedTimelessCatalogIndex;
+}
+
+function createItemError(message, statusCode = 400) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  err.isTimelessItemError = true;
+  return err;
+}
 
 /** 0 means unlimited total server users (configurable via MAX_USERS env or options.maxUsers). */
 export const DEFAULT_MAX_USERS = 0;
@@ -15,6 +64,17 @@ const PUBLIC_SHARE_KINDS = new Set(['build', 'regex', 'craft_recipe', 'cheat']);
 const COMMUNITY_ENTRY_KINDS = new Set(['build', 'craft_recipe', 'regex', 'cheat_note']);
 const COMMUNITY_BUDGET_TIERS = new Set(['starter', 'budget', 'mid', 'endgame']);
 const MAX_COMMUNITY_COMMENT_CHARS = 500;
+const TIMELESS_TREE_VERSIONS = new Set(['1_0', '0_5']);
+const TIMELESS_SEED_BOUNDS = {
+  heroic: { min: 100, max: 8000 },
+  hate: { min: 79, max: 30977 },
+};
+const TIMELESS_LEADERS = {
+  heroic: new Set(['Vorana', 'Medved', 'Olroth']),
+  hate: new Set(['Amanamu', 'Kulemak', 'Kurgal', 'Tecrod', 'Ulaman']),
+};
+const MAX_TIMELESS_SEED_BATCH = 200;
+const MAX_TIMELESS_NOTABLES_PER_SEED = 64;
 
 export function hashPassword(password, saltHex) {
   const salt = saltHex || crypto.randomBytes(16).toString('hex');
@@ -58,6 +118,9 @@ export function createSquadDb(dbPath, options = {}) {
     options.defaultInviteCode !== undefined
       ? String(options.defaultInviteCode).trim()
       : String(process.env.SQUAD_INVITE_CODE ?? 'wraeclast10').trim();
+  const timelessCatalogIndex = options.timelessCatalog
+    ? buildTimelessCatalogIndex(options.timelessCatalog)
+    : getDefaultTimelessCatalogIndex();
 
   const resolved =
     dbPath ||
@@ -188,6 +251,26 @@ export function createSquadDb(dbPath, options = {}) {
       created_at TEXT NOT NULL,
       FOREIGN KEY (entry_id) REFERENCES community_entries(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS timeless_seeds (
+      squad_id TEXT NOT NULL,
+      tree_version TEXT NOT NULL,
+      socket_id TEXT NOT NULL,
+      family TEXT NOT NULL,
+      seed INTEGER NOT NULL,
+      leader TEXT,
+      notables_json TEXT NOT NULL,
+      author_id TEXT NOT NULL,
+      author_name TEXT NOT NULL,
+      confirmers_json TEXT NOT NULL DEFAULT '[]',
+      confirmations INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (squad_id, tree_version, socket_id, family, seed),
+      FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_timeless_seeds_lookup
+      ON timeless_seeds (squad_id, tree_version, socket_id, family, seed);
   `);
 
   // Seamlessly migrate older SQLite schemas that predate multi-squad rooms.
@@ -1092,6 +1175,360 @@ export function createSquadDb(dbPath, options = {}) {
     };
   }
 
+  function sanitizeTimelessSeedInput(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw createItemError('군단주얼 시드 데이터가 올바른 객체가 아닙니다.');
+    }
+    const treeVersion = String(raw.treeVersion || '').trim();
+    if (!TIMELESS_TREE_VERSIONS.has(treeVersion)) {
+      throw createItemError('지원하지 않는 트리 버전입니다 (1_0 또는 0_5).');
+    }
+    const socketId = String(raw.socketId || '').trim();
+    if (!/^\d{1,10}$/.test(socketId)) {
+      throw createItemError('소켓 ID가 올바르지 않습니다.');
+    }
+    const allowedSocketNodes = timelessCatalogIndex
+      ? timelessCatalogIndex.socketsByTree[treeVersion]?.get(socketId) ?? null
+      : null;
+    if (timelessCatalogIndex && !allowedSocketNodes) {
+      throw createItemError(`소켓 #${socketId}이(가) ${treeVersion} 트리에 존재하지 않습니다.`);
+    }
+    const family = String(raw.family || '').trim();
+    if (family !== 'heroic' && family !== 'hate') {
+      throw createItemError('군단주얼 패밀리는 heroic 또는 hate여야 합니다.');
+    }
+    const seed = Number(raw.seed);
+    const bounds = TIMELESS_SEED_BOUNDS[family];
+    if (!Number.isInteger(seed) || seed < bounds.min || seed > bounds.max) {
+      throw createItemError(`시드 번호는 ${bounds.min}~${bounds.max} 사이의 정수여야 합니다.`);
+    }
+    let leader = null;
+    if (raw.leader !== undefined && raw.leader !== null && String(raw.leader).trim() !== '') {
+      const candidate = String(raw.leader).trim();
+      if (!TIMELESS_LEADERS[family].has(candidate)) {
+        throw createItemError(`유효하지 않은 정복자입니다: ${candidate}`);
+      }
+      leader = candidate;
+    }
+    if (!raw.notables || typeof raw.notables !== 'object' || Array.isArray(raw.notables)) {
+      throw createItemError('정복 주요 패시브 매핑(`notables`)이 필요합니다.');
+    }
+    const legionRe = family === 'heroic' ? /^kalguur_notable\d{1,2}$/ : /^abyss_notable_\d{1,2}$/;
+    const allowedNotables = timelessCatalogIndex ? timelessCatalogIndex.notablesByFamily[family] : null;
+    const entries = Object.entries(raw.notables);
+    if (entries.length === 0 || entries.length > MAX_TIMELESS_NOTABLES_PER_SEED) {
+      throw createItemError(`정복 주요 패시브는 1~${MAX_TIMELESS_NOTABLES_PER_SEED}개 사이여야 합니다.`);
+    }
+    const parsedEntries = entries.map(([k, v]) => [String(k).trim(), String(v ?? '').trim()]);
+    const sortedEntries = parsedEntries
+      .filter(([k]) => /^\d{1,10}$/.test(k))
+      .sort((a, b) => Number(a[0]) - Number(b[0]));
+    if (sortedEntries.length !== parsedEntries.length) {
+      throw createItemError('정복 주요 패시브 노드 ID가 올바르지 않습니다.');
+    }
+    const cleanNotables = {};
+    for (const [nodeId, val] of sortedEntries) {
+      if (allowedSocketNodes && !allowedSocketNodes.has(nodeId)) {
+        throw createItemError(`노드 #${nodeId}이(가) 소켓 #${socketId} 반경 내에 존재하지 않습니다.`);
+      }
+      if (!legionRe.test(val) || (allowedNotables && !allowedNotables.has(val))) {
+        throw createItemError(`유효하지 않은 군단 주요 패시브 ID입니다: ${val}`);
+      }
+      cleanNotables[nodeId] = val;
+    }
+    if (Object.keys(cleanNotables).length === 0) {
+      throw createItemError('유효한 정복 주요 패시브 매핑이 1개 이상 필요합니다.');
+    }
+    return {
+      treeVersion,
+      socketId,
+      family,
+      seed,
+      leader,
+      notables: cleanNotables,
+      notablesJson: JSON.stringify(cleanNotables),
+    };
+  }
+
+  function mapTimelessSeedRow(row) {
+    let notables = {};
+    try {
+      notables = JSON.parse(row.notables_json || '{}');
+    } catch {
+      notables = {};
+    }
+    const updatedMs = Date.parse(row.updated_at);
+    return {
+      squadId: row.squad_id,
+      treeVersion: row.tree_version,
+      socketId: row.socket_id,
+      family: row.family,
+      seed: Number(row.seed),
+      ...(row.leader ? { leader: row.leader } : {}),
+      notables,
+      source: 'squad',
+      authorId: row.author_id,
+      authorName: row.author_name,
+      confirmations: Number(row.confirmations ?? 1),
+      updatedAt: Number.isFinite(updatedMs) ? updatedMs : Date.now(),
+      updatedAtIso: row.updated_at,
+    };
+  }
+
+  function upsertTimelessSeedInternal(user, raw) {
+    const clean = sanitizeTimelessSeedInput(raw);
+    const squadId = user.squadId || DEFAULT_SQUAD_ID;
+    const now = new Date().toISOString();
+    const existing = db
+      .prepare(
+        `SELECT leader, notables_json, author_id, author_name, confirmers_json, confirmations
+         FROM timeless_seeds
+         WHERE squad_id = ? AND tree_version = ? AND socket_id = ? AND family = ? AND seed = ?`,
+      )
+      .get(squadId, clean.treeVersion, clean.socketId, clean.family, clean.seed);
+
+    let confirmers = [user.id];
+    let leader = clean.leader;
+    let authorId = user.id;
+    let authorName = user.displayName;
+    if (existing) {
+      const sameMapping = existing.notables_json === clean.notablesJson;
+      if (sameMapping) {
+        let prev = [];
+        try {
+          prev = JSON.parse(existing.confirmers_json || '[]');
+        } catch {
+          prev = [];
+        }
+        const set = new Set(Array.isArray(prev) ? prev.filter((x) => typeof x === 'string') : []);
+        set.add(existing.author_id);
+        set.add(user.id);
+        confirmers = [...set];
+        authorId = existing.author_id;
+        authorName = existing.author_name;
+        if (!leader && existing.leader) {
+          leader = existing.leader;
+        }
+      } else {
+        const squad = db.prepare('SELECT owner_user_id FROM squads WHERE id = ?').get(squadId);
+        const isOwner = Boolean(squad?.owner_user_id && squad.owner_user_id === user.id);
+        if (existing.author_id !== user.id && !isOwner) {
+          throw createItemError(
+            `시드 #${clean.seed}은(는) 이미 ${existing.author_name}님이 등록한 다른 매핑(검증 ${existing.confirmations}명)이 있습니다. 작성자 또는 방장만 덮어쓸 수 있습니다.`,
+            409,
+          );
+        }
+        // Author/owner updating the mapping: preserve author ownership if owner updated another's row? Keep editor as author for the new mapping, and do NOT carry over stale leader from the replaced mapping.
+        confirmers = [user.id];
+        authorId = user.id;
+        authorName = user.displayName;
+        leader = clean.leader;
+      }
+      db.prepare(
+        `UPDATE timeless_seeds
+         SET leader = ?, notables_json = ?, author_id = ?, author_name = ?,
+             confirmers_json = ?, confirmations = ?, updated_at = ?
+         WHERE squad_id = ? AND tree_version = ? AND socket_id = ? AND family = ? AND seed = ?`,
+      ).run(
+        leader,
+        clean.notablesJson,
+        authorId,
+        authorName,
+        JSON.stringify(confirmers),
+        confirmers.length,
+        now,
+        squadId,
+        clean.treeVersion,
+        clean.socketId,
+        clean.family,
+        clean.seed,
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO timeless_seeds (
+          squad_id, tree_version, socket_id, family, seed, leader,
+          notables_json, author_id, author_name, confirmers_json, confirmations, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        squadId,
+        clean.treeVersion,
+        clean.socketId,
+        clean.family,
+        clean.seed,
+        leader,
+        clean.notablesJson,
+        authorId,
+        authorName,
+        JSON.stringify(confirmers),
+        confirmers.length,
+        now,
+      );
+    }
+    const savedRow = db
+      .prepare(
+        `SELECT * FROM timeless_seeds
+         WHERE squad_id = ? AND tree_version = ? AND socket_id = ? AND family = ? AND seed = ?`,
+      )
+      .get(squadId, clean.treeVersion, clean.socketId, clean.family, clean.seed);
+    return mapTimelessSeedRow(savedRow);
+  }
+
+  function upsertTimelessSeed(user, payload) {
+    return upsertTimelessSeedInternal(user, payload);
+  }
+
+  function upsertTimelessSeedsBatch(user, rawRecords) {
+    if (!Array.isArray(rawRecords) || rawRecords.length === 0) {
+      throw createItemError('저장할 시드 배열(`records`)이 비어 있습니다.');
+    }
+    if (rawRecords.length > MAX_TIMELESS_SEED_BATCH) {
+      throw createItemError(`한 번에 최대 ${MAX_TIMELESS_SEED_BATCH}개의 시드만 업로드할 수 있습니다.`);
+    }
+    const savedRecords = [];
+    const errors = [];
+    let skipped = 0;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (let i = 0; i < rawRecords.length; i += 1) {
+        const item = rawRecords[i];
+        try {
+          savedRecords.push(upsertTimelessSeedInternal(user, item));
+        } catch (err) {
+          if (err && typeof err === 'object' && err.isTimelessItemError) {
+            skipped += 1;
+            const rawSeed = item && typeof item === 'object' && typeof item.seed === 'number' ? item.seed : undefined;
+            errors.push({
+              index: i,
+              ...(rawSeed !== undefined ? { seed: rawSeed } : {}),
+              status: err.statusCode ?? 400,
+              error: err.message,
+            });
+          } else {
+            // Unexpected SQLite/runtime failure: abort and roll back the entire transaction.
+            if (err && typeof err === 'object' && !err.statusCode) {
+              err.statusCode = 500;
+            }
+            throw err;
+          }
+        }
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback errors if SQLite already rolled back.
+      }
+      throw err;
+    }
+    return { saved: savedRecords.length, skipped, records: savedRecords, errors };
+  }
+
+  function listTimelessSeeds(squadId, filters = {}) {
+    const cleanSquad = squadId || DEFAULT_SQUAD_ID;
+    const baseWhere = ['squad_id = ?'];
+    const baseParams = [cleanSquad];
+
+    if (filters.treeVersion !== undefined && filters.treeVersion !== null && String(filters.treeVersion).trim() !== '') {
+      const tv = String(filters.treeVersion).trim();
+      if (!TIMELESS_TREE_VERSIONS.has(tv)) {
+        throw createItemError('지원하지 않는 트리 버전 필터입니다 (1_0 또는 0_5).');
+      }
+      baseWhere.push('tree_version = ?');
+      baseParams.push(tv);
+    }
+    if (filters.socketId !== undefined && filters.socketId !== null && String(filters.socketId).trim() !== '') {
+      const sid = String(filters.socketId).trim();
+      if (!/^\d{1,10}$/.test(sid)) {
+        throw createItemError('소켓 ID 필터가 올바르지 않습니다.');
+      }
+      baseWhere.push('socket_id = ?');
+      baseParams.push(sid);
+    }
+    if (filters.family !== undefined && filters.family !== null && String(filters.family).trim() !== '') {
+      const fam = String(filters.family).trim();
+      if (fam !== 'heroic' && fam !== 'hate') {
+        throw createItemError('군단주얼 패밀리 필터는 heroic 또는 hate여야 합니다.');
+      }
+      baseWhere.push('family = ?');
+      baseParams.push(fam);
+    }
+    if (filters.seed !== undefined && filters.seed !== null && String(filters.seed).trim() !== '') {
+      const s = Number(filters.seed);
+      if (!Number.isInteger(s) || s <= 0) {
+        throw createItemError('시드 번호 필터가 올바르지 않습니다.');
+      }
+      baseWhere.push('seed = ?');
+      baseParams.push(s);
+    }
+
+    const pageWhere = [...baseWhere];
+    const pageParams = [...baseParams];
+    if (filters.afterSeed !== undefined && filters.afterSeed !== null && String(filters.afterSeed).trim() !== '') {
+      const after = Number(filters.afterSeed);
+      if (!Number.isInteger(after) || after < 0) {
+        throw createItemError('페이지네이션 커서(`afterSeed`)가 올바르지 않습니다.');
+      }
+      pageWhere.push('seed > ?');
+      pageParams.push(after);
+    }
+
+    const limit = Math.max(1, Math.min(2000, parseNonNegativeInt(filters.limit, 500) || 500));
+    const countRow = db
+      .prepare(`SELECT COUNT(*) as cnt FROM timeless_seeds WHERE ${baseWhere.join(' AND ')}`)
+      .get(...baseParams);
+    const rawRows = db
+      .prepare(`SELECT * FROM timeless_seeds WHERE ${pageWhere.join(' AND ')} ORDER BY seed ASC LIMIT ?`)
+      .all(...pageParams, limit + 1);
+    const hasMore = rawRows.length > limit;
+    const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows;
+    const records = pageRows.map(mapTimelessSeedRow);
+    const nextAfterSeed = hasMore && records.length > 0 ? records[records.length - 1].seed : null;
+    return {
+      total: Number(countRow?.cnt ?? records.length),
+      records,
+      hasMore,
+      nextAfterSeed,
+    };
+  }
+
+  function deleteTimelessSeed(user, { treeVersion, socketId, family, seed }) {
+    const squadId = user.squadId || DEFAULT_SQUAD_ID;
+    const cleanTree = String(treeVersion || '').trim();
+    const cleanSocket = String(socketId || '').trim();
+    const cleanFamily = String(family || '').trim();
+    const rawSeed = seed === null || seed === undefined ? '' : String(seed).trim();
+    const cleanSeed = rawSeed === '' ? Number.NaN : Number(rawSeed);
+    if (
+      !TIMELESS_TREE_VERSIONS.has(cleanTree) ||
+      !/^\d{1,10}$/.test(cleanSocket) ||
+      (cleanFamily !== 'heroic' && cleanFamily !== 'hate') ||
+      !Number.isInteger(cleanSeed) ||
+      cleanSeed <= 0
+    ) {
+      throw new Error('삭제할 시드 식별자가 올바르지 않습니다.');
+    }
+    const squad = db.prepare('SELECT owner_user_id FROM squads WHERE id = ?').get(squadId);
+    const isOwner = Boolean(squad?.owner_user_id && squad.owner_user_id === user.id);
+    const res = isOwner
+      ? db
+          .prepare(
+            `DELETE FROM timeless_seeds
+             WHERE squad_id = ? AND tree_version = ? AND socket_id = ? AND family = ? AND seed = ?`,
+          )
+          .run(squadId, cleanTree, cleanSocket, cleanFamily, cleanSeed)
+      : db
+          .prepare(
+            `DELETE FROM timeless_seeds
+             WHERE squad_id = ? AND tree_version = ? AND socket_id = ? AND family = ? AND seed = ? AND author_id = ?`,
+          )
+          .run(squadId, cleanTree, cleanSocket, cleanFamily, cleanSeed, user.id);
+    if (res.changes === 0) {
+      throw new Error('본인이 등록한 시드(또는 방장 권한)만 삭제할 수 있습니다.');
+    }
+    return { deleted: true };
+  }
+
   return {
     db,
     maxUsers,
@@ -1115,6 +1552,10 @@ export function createSquadDb(dbPath, options = {}) {
     listSharedItems,
     createSharedItem,
     deleteSharedItem,
+    upsertTimelessSeed,
+    upsertTimelessSeedsBatch,
+    listTimelessSeeds,
+    deleteTimelessSeed,
     createPublicShare,
     getPublicShare,
     listPublicShares,

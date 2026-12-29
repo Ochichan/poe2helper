@@ -12,6 +12,7 @@ import {
   Save,
   Sparkles,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +30,7 @@ import {
   CompositeTimelessSeedProvider,
   LocalLedgerProvider,
   OpenLutBinaryProvider,
+  SquadServerSeedProvider,
   resolveSeedFromTable,
 } from '../engine/timelessSeedProvider';
 import { buildTimelessReferenceUrls } from '../engine/timelessTrade';
@@ -66,7 +68,11 @@ export interface TimelessJewelModalProps {
   /** Optional pre-loaded catalog (primarily for synchronous unit tests). */
   initialCatalog?: TimelessCatalog | null;
   /** Optional injected seed provider (primarily for unit tests). */
-  initialProvider?: { local: LocalLedgerProvider; lut: OpenLutBinaryProvider } | null;
+  initialProvider?: {
+    local: LocalLedgerProvider;
+    lut: OpenLutBinaryProvider;
+    squad?: SquadServerSeedProvider;
+  } | null;
   /** Optional injected probe result (primarily for unit tests). */
   initialProbe?: TimelessProbeResult | null;
 }
@@ -137,17 +143,30 @@ export function TimelessJewelModal({
   const [catalog, setCatalog] = useState<TimelessCatalog | null>(initialCatalog);
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
+  const squadConnRef = useRef({ serverUrl: store.serverUrl, token: store.squadToken ?? null });
+  squadConnRef.current = { serverUrl: store.serverUrl, token: store.squadToken ?? null };
+  const isSquadLoggedIn = Boolean(store.squadToken);
+  const [squadSyncing, setSquadSyncing] = useState(false);
+
   const providerRef = useRef<{
     local: LocalLedgerProvider;
     lut: OpenLutBinaryProvider;
+    squad: SquadServerSeedProvider;
     composite: CompositeTimelessSeedProvider;
   } | null>(null);
 
   if (catalog && !providerRef.current) {
     const local = initialProvider?.local ?? new LocalLedgerProvider(catalog);
     const lut = initialProvider?.lut ?? new OpenLutBinaryProvider();
-    providerRef.current = { local, lut, composite: new CompositeTimelessSeedProvider(local, lut) };
+    const squad = initialProvider?.squad ?? new SquadServerSeedProvider(catalog, () => squadConnRef.current);
+    providerRef.current = { local, lut, squad, composite: new CompositeTimelessSeedProvider(local, lut, squad) };
   }
+
+  // Clear cached squad seeds whenever server URL or auth token changes
+  useEffect(() => {
+    providerRef.current?.squad.clearCache();
+    setProviderTick((t) => t + 1);
+  }, [store.serverUrl, store.squadToken]);
 
   useEffect(() => {
     if (!open || catalog) return;
@@ -235,6 +254,8 @@ export function TimelessJewelModal({
     [sortedSockets, socketId],
   );
   const activeSocket = activeSocketChoice?.socket ?? null;
+  const activeSocketContextRef = useRef({ socketId: activeSocket?.socketId ?? '', family });
+  activeSocketContextRef.current = { socketId: activeSocket?.socketId ?? '', family };
   const equippedInSocket: Pob2TimelessSocketOverride | null =
     activeSocket ? pob.timelessOverrides?.[activeSocket.socketId] ?? null : null;
   const equippedInSocketRef = useRef<Pob2TimelessSocketOverride | null>(equippedInSocket);
@@ -300,6 +321,21 @@ export function TimelessJewelModal({
     return calculateTimelessTribute(activeSocket, countedSmallIds);
   }, [activeSocket, countedSmallIds]);
   const effectiveTribute = family === 'hate' ? (manualTribute ?? tributeBreakdown.total) : 0;
+
+  // Refresh active socket's shared squad seeds when logged into a squad server
+  useEffect(() => {
+    if (!open || !catalog || !activeSocket || !providerRef.current || !store.squadToken) return;
+    const controller = new AbortController();
+    void providerRef.current.squad
+      .refreshSocket(treeVersion, activeSocket.socketId, family, controller.signal)
+      .then(() => {
+        if (!controller.signal.aborted) setProviderTick((t) => t + 1);
+      })
+      .catch(() => {
+        // Offline or unreachable self-hosted squad server — continue silently with local + LUT.
+      });
+    return () => controller.abort();
+  }, [open, catalog, treeVersion, activeSocket?.socketId, family, store.serverUrl, store.squadToken]);
 
   // Load socket seed table from CompositeTimelessSeedProvider (clearing stale table immediately on switch)
   useEffect(() => {
@@ -707,6 +743,93 @@ export function TimelessJewelModal({
     setProviderTick((t) => t + 1);
     setSelectedSeed(seedNum);
     store.pushToast('jade', `로컬 장부 저장 · #${seedNum}`, `소켓 #${activeSocket.socketId} 주요 노드 ${Object.keys(nonEmpty).length}개를 저장했습니다.`);
+  };
+
+  const handleShareInspectSeedToSquad = async () => {
+    if (!activeSocket || !providerRef.current) return;
+    if (!store.squadToken) {
+      store.pushToast('crimson', '스쿼드 로그인 필요', '파티·길드 탭에서 스쿼드 서버에 로그인한 뒤 시드를 공유할 수 있습니다.');
+      return;
+    }
+    const seedNum = Number(inspectSeedInput);
+    if (!isValidTimelessSeed(family, seedNum)) {
+      const b = TIMELESS_SEED_BOUNDS[family];
+      store.pushToast('crimson', '시드 범위 오류', `${b.min} ~ ${b.max} 사이의 정수를 입력해 주세요.`);
+      return;
+    }
+    const nonEmpty: Record<string, string> = {};
+    for (const [nid, lid] of Object.entries(inspectNotables)) {
+      if (lid && !lid.startsWith('abyss_notable_override_')) nonEmpty[nid] = lid;
+    }
+    if (Object.keys(nonEmpty).length === 0) {
+      store.pushToast('crimson', '공유할 노드 없음', '최소 1개 이상의 정복 주요 패시브를 지정해 주세요.');
+      return;
+    }
+    const targetSocketId = activeSocket.socketId;
+    const targetFamily = family;
+    setSquadSyncing(true);
+    try {
+      await providerRef.current.local.saveSeed({
+        treeVersion,
+        socketId: targetSocketId,
+        family: targetFamily,
+        seed: seedNum,
+        notables: nonEmpty,
+        ...(leader ? { leader } : {}),
+        source: 'manual',
+      });
+      const shared = await providerRef.current.squad.publishSeed({
+        treeVersion,
+        socketId: targetSocketId,
+        family: targetFamily,
+        seed: seedNum,
+        notables: nonEmpty,
+        ...(leader ? { leader } : {}),
+      });
+      setProviderTick((t) => t + 1);
+      if (
+        activeSocketContextRef.current.socketId === targetSocketId &&
+        activeSocketContextRef.current.family === targetFamily
+      ) {
+        setSelectedSeed(seedNum);
+      }
+      store.pushToast(
+        'jade',
+        `스쿼드 시드 공유 완료 · #${seedNum}`,
+        `소켓 #${targetSocketId} · 검증 ${shared.confirmations}명 · 파티원 전체 장부에 반영됨.`,
+      );
+    } catch (err) {
+      store.pushToast('crimson', '스쿼드 공유 실패', err instanceof Error ? err.message : '스쿼드 서버 연결을 확인해 주세요.');
+    } finally {
+      setSquadSyncing(false);
+    }
+  };
+
+  const handleSyncSquadSeeds = async () => {
+    if (!activeSocket || !providerRef.current) return;
+    if (!store.squadToken) {
+      store.pushToast('gold', '스쿼드 미연결', '파티·길드 탭에서 스쿼드 서버에 로그인하면 팀원과 시드 장부를 동기화할 수 있습니다.');
+      return;
+    }
+    setSquadSyncing(true);
+    try {
+      const localAll = await providerRef.current.local.listAll();
+      const socketLocals = localAll.filter(
+        (r) => r.treeVersion === treeVersion && r.socketId === activeSocket.socketId && r.family === family,
+      );
+      const pushed = socketLocals.length > 0 ? await providerRef.current.squad.pushBatch(socketLocals) : { saved: 0, skipped: 0 };
+      const pulled = await providerRef.current.squad.refreshSocket(treeVersion, activeSocket.socketId, family);
+      setProviderTick((t) => t + 1);
+      store.pushToast(
+        'jade',
+        '스쿼드 시드 동기화 완료',
+        `업로드 ${pushed.saved}건 · 스쿼드 공유 시드 총 ${pulled.count.toLocaleString()}건 반영`,
+      );
+    } catch (err) {
+      store.pushToast('crimson', '스쿼드 동기화 실패', err instanceof Error ? err.message : '스쿼드 서버 응답을 확인해 주세요.');
+    } finally {
+      setSquadSyncing(false);
+    }
   };
 
   const handleEquipActiveSeed = () => {
@@ -1143,6 +1266,19 @@ export function TimelessJewelModal({
                   <button
                     type="button"
                     className="btn btn-sm"
+                    disabled={!isSquadLoggedIn || squadSyncing}
+                    title={
+                      isSquadLoggedIn
+                        ? '현재 소켓의 로컬 시드를 스쿼드 서버와 양방향 동기화'
+                        : '파티·길드 탭에서 스쿼드 서버 로그인 후 사용 가능'
+                    }
+                    onClick={() => void handleSyncSquadSeeds()}
+                  >
+                    <Users size={12} /> {squadSyncing ? '동기화 중…' : '스쿼드 동기화'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
                     onClick={() => lutFileInputRef.current?.click()}
                     title="오픈 LUT(.bin 또는 .json)를 불러와 전수 시드 검색 활성화"
                   >
@@ -1197,6 +1333,16 @@ export function TimelessJewelModal({
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleSaveInspectSeed()}>
                         <Save size={12} /> 로컬 장부에 저장
                       </button>
+                      {isSquadLoggedIn && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={squadSyncing}
+                          onClick={() => void handleShareInspectSeedToSquad()}
+                        >
+                          <Users size={12} /> 스쿼드 공유
+                        </button>
+                      )}
                     </div>
                   </div>
 

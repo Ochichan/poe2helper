@@ -371,7 +371,29 @@ export function rankTimelessSeeds(
   const matrix = table.matrix;
   const seeds = table.seeds;
   const strides = table.desecratedStrides;
-  const primaryMetric = request.mode === 'best_ehp' ? 'ehp' : 'dps';
+  const primaryMetric =
+    request.mode === 'best_ehp' ? 'ehp' : request.mode === 'best_balanced' ? 'balanced' : 'dps';
+  const baseDpsForBalance =
+    probe?.baseDps !== null && probe?.baseDps !== undefined && probe.baseDps > 0 && Number.isFinite(probe.baseDps)
+      ? probe.baseDps
+      : null;
+  const baseEhpForBalance =
+    probe?.baseEhp !== null && probe?.baseEhp !== undefined && probe.baseEhp > 0 && Number.isFinite(probe.baseEhp)
+      ? probe.baseEhp
+      : null;
+  const balancedValue = (d100: number, e100: number): number => {
+    const dTerm = baseDpsForBalance
+      ? d100 / baseDpsForBalance
+      : d100 !== 0
+        ? Math.sign(d100) * Math.log10(1 + Math.abs(d100) / 100)
+        : 0;
+    const eTerm = baseEhpForBalance
+      ? e100 / baseEhpForBalance
+      : e100 !== 0
+        ? Math.sign(e100) * Math.log10(1 + Math.abs(e100) / 100)
+        : 0;
+    return dTerm + eTerm;
+  };
 
   const groupMap = new Map<string, { best: ScoredCandidate; alternatives: number[] }>();
   let totalMatchedSeeds = 0;
@@ -391,6 +413,7 @@ export function rankTimelessSeeds(
       if (desecratedIds.length > 1 && s1 < colCount && selectedColLookup[s1] === 1 && s1 !== dCol0) dCol1 = s1;
     }
 
+    let unmappedCount = 0;
     for (let i = 0; i < selLen; i += 1) {
       const col = selectedCols[i];
       if (col === dCol0) {
@@ -407,7 +430,10 @@ export function rankTimelessSeeds(
       }
       const pal = matrix[base + col];
       rowVals[i] = pal;
-      if (pal === 0) continue;
+      if (pal === 0) {
+        unmappedCount += 1;
+        continue;
+      }
       dps100 -= selLostDps100[i];
       ehp100 -= selLostEhp100[i];
       const prev = counts[pal];
@@ -437,7 +463,14 @@ export function rankTimelessSeeds(
       let secondMinVal = Number.POSITIVE_INFINITY;
       for (let i = 0; i < selLen; i += 1) {
         const pal = rowVals[i];
-        const v = pal === 0 ? 0 : primaryMetric === 'ehp' ? firstEhp100[pal] : firstDps100[pal];
+        const v =
+          pal === 0
+            ? 0
+            : primaryMetric === 'ehp'
+              ? firstEhp100[pal]
+              : primaryMetric === 'balanced'
+                ? balancedValue(firstDps100[pal], firstEhp100[pal])
+                : firstDps100[pal];
         if (v < firstMinVal) {
           secondMinVal = firstMinVal;
           secondMinIdx = firstMinIdx;
@@ -462,6 +495,7 @@ export function rankTimelessSeeds(
           // Previously unmapped node is now conquered by the Desecrated override, so subtract its original loss.
           dps100 -= selLostDps100[idx];
           ehp100 -= selLostEhp100[idx];
+          unmappedCount -= 1;
         }
         rowVals[idx] = 0;
         if (di === 0) dCol0 = selectedCols[idx];
@@ -521,15 +555,17 @@ export function rankTimelessSeeds(
           if (c > 0) sig += `${sig ? ',' : ''}${pal}x${c}`;
         }
         // On partial local records, include unmapped selected columns so rows with different removal losses do not merge.
-        let unmappedMask = '';
-        for (let i = 0; i < selLen; i += 1) {
-          const col = selectedCols[i];
-          if (rowVals[i] === 0 && col !== dCol0 && col !== dCol1) {
-            unmappedMask += `${unmappedMask ? ',' : ''}${col}`;
+        if (unmappedCount > 0) {
+          let unmappedMask = '';
+          for (let i = 0; i < selLen; i += 1) {
+            const col = selectedCols[i];
+            if (rowVals[i] === 0 && col !== dCol0 && col !== dCol1) {
+              unmappedMask += `${unmappedMask ? ',' : ''}${col}`;
+            }
           }
-        }
-        if (unmappedMask) {
-          sig += `|u:${unmappedMask}`;
+          if (unmappedMask) {
+            sig += `|u:${unmappedMask}`;
+          }
         }
       }
       if (desecratedIds.length > 0) {
@@ -539,9 +575,11 @@ export function rankTimelessSeeds(
       const score =
         request.mode === 'best_ehp'
           ? ehp100
-          : request.mode === 'pick_stats'
-            ? matchedStatTotal * 1_000_000_000 + dps100
-            : dps100;
+          : request.mode === 'best_balanced'
+            ? Math.round(balancedValue(dps100, ehp100) * 1_000_000)
+            : request.mode === 'pick_stats'
+              ? matchedStatTotal * 1_000_000_000 + dps100
+              : dps100;
 
       const seed = seeds[row];
       const existing = groupMap.get(sig);

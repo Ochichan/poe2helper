@@ -13,6 +13,7 @@ import type {
   SquadSharedItem,
   SquadUser,
 } from '../types/poe2';
+import type { SquadTimelessSeedRecord, TimelessFamily, TimelessLeader } from '../types/timeless';
 import { isTauriRuntime } from './nativeBridge';
 
 const DEFAULT_SELF_HOST_SERVER_URL = 'http://127.0.0.1:8787';
@@ -219,6 +220,99 @@ export const squadApi = {
   },
   deleteShared(serverUrl: string, token: string, id: string) {
     return apiRequest<{ deleted: boolean }>(serverUrl, `/api/squad/shared/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      token,
+    });
+  },
+  listTimelessSeeds(
+    serverUrl: string,
+    token: string,
+    params: {
+      treeVersion?: '1_0' | '0_5';
+      socketId?: string;
+      family?: TimelessFamily;
+      seed?: number;
+      afterSeed?: number;
+      limit?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) {
+    const qs = new URLSearchParams();
+    if (params.treeVersion) qs.set('treeVersion', params.treeVersion);
+    if (params.socketId) qs.set('socketId', params.socketId);
+    if (params.family) qs.set('family', params.family);
+    if (params.seed !== undefined) qs.set('seed', String(params.seed));
+    if (params.afterSeed !== undefined) qs.set('afterSeed', String(params.afterSeed));
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    const q = qs.size ? `?${qs}` : '';
+    return apiRequest<{
+      records: SquadTimelessSeedRecord[];
+      total: number;
+      hasMore?: boolean;
+      nextAfterSeed?: number | null;
+    }>(
+      serverUrl,
+      `/api/squad/timeless-seeds${q}`,
+      { token, signal },
+    );
+  },
+  saveTimelessSeed(
+    serverUrl: string,
+    token: string,
+    payload: {
+      treeVersion: '1_0' | '0_5';
+      socketId: string;
+      family: TimelessFamily;
+      seed: number;
+      notables: Record<string, string>;
+      leader?: TimelessLeader;
+    },
+  ) {
+    return apiRequest<{ record: SquadTimelessSeedRecord }>(serverUrl, '/api/squad/timeless-seeds', {
+      method: 'POST',
+      token,
+      body: payload,
+    });
+  },
+  saveTimelessSeedsBatch(
+    serverUrl: string,
+    token: string,
+    records: ReadonlyArray<{
+      treeVersion: '1_0' | '0_5';
+      socketId: string;
+      family: TimelessFamily;
+      seed: number;
+      notables: Record<string, string>;
+      leader?: TimelessLeader;
+    }>,
+  ) {
+    return apiRequest<{
+      saved: number;
+      skipped: number;
+      records: SquadTimelessSeedRecord[];
+      errors?: Array<{ index: number; seed?: number; status?: number; error: string }>;
+    }>(
+      serverUrl,
+      '/api/squad/timeless-seeds',
+      {
+        method: 'POST',
+        token,
+        body: { records },
+      },
+    );
+  },
+  deleteTimelessSeed(
+    serverUrl: string,
+    token: string,
+    params: { treeVersion: '1_0' | '0_5'; socketId: string; family: TimelessFamily; seed: number },
+  ) {
+    const qs = new URLSearchParams({
+      treeVersion: params.treeVersion,
+      socketId: params.socketId,
+      family: params.family,
+      seed: String(params.seed),
+    });
+    return apiRequest<{ deleted: boolean }>(serverUrl, `/api/squad/timeless-seeds?${qs}`, {
       method: 'DELETE',
       token,
     });

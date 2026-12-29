@@ -2026,6 +2026,42 @@ export function createSquadServer(options = {}) {
           return;
         }
 
+        if (pathname === '/api/squad/timeless-seeds' && method === 'GET') {
+          const result = store.listTimelessSeeds(user.squadId, {
+            treeVersion: url.searchParams.get('treeVersion') || undefined,
+            socketId: url.searchParams.get('socketId') || undefined,
+            family: url.searchParams.get('family') || undefined,
+            seed: url.searchParams.get('seed') || undefined,
+            afterSeed: url.searchParams.get('afterSeed') || undefined,
+            limit: url.searchParams.get('limit') || undefined,
+          });
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (pathname === '/api/squad/timeless-seeds' && method === 'POST') {
+          const body = await readJsonBody(req);
+          if (Array.isArray(body?.records)) {
+            const result = store.upsertTimelessSeedsBatch(user, body.records);
+            sendJson(res, 201, result);
+            return;
+          }
+          const record = store.upsertTimelessSeed(user, body);
+          sendJson(res, 201, { record });
+          return;
+        }
+
+        if (pathname === '/api/squad/timeless-seeds' && method === 'DELETE') {
+          const result = store.deleteTimelessSeed(user, {
+            treeVersion: url.searchParams.get('treeVersion'),
+            socketId: url.searchParams.get('socketId'),
+            family: url.searchParams.get('family'),
+            seed: url.searchParams.get('seed'),
+          });
+          sendJson(res, 200, result);
+          return;
+        }
+
         sendJson(res, 404, { error: '요청한 API 경로를 찾을 수 없습니다.' });
         return;
       }
@@ -2097,7 +2133,11 @@ export function createSquadServer(options = {}) {
         fs.createReadStream(filePath).pipe(res);
       }
     } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+      const status =
+        err && typeof err === 'object' && Number.isInteger(err.statusCode) && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 400;
+      sendJson(res, status, { error: err instanceof Error ? err.message : String(err) });
     }
   });
 

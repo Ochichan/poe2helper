@@ -1,8 +1,14 @@
-import { buildTrade2BrowserUrl } from '../services/trade2Client';
+import {
+  buildTrade2BrowserUrl,
+  type Trade2ApiListingEntry,
+  type Trade2ApiModEntry,
+} from '../services/trade2Client';
 import type {
   TimelessCatalog,
   TimelessFamily,
   TimelessLeader,
+  TimelessLivePriceListing,
+  TimelessLivePriceSummary,
   TimelessTradeBatch,
   TimelessTradePlan,
   TimelessTradeRealm,
@@ -13,7 +19,7 @@ import {
   isValidTimelessLeader,
   isValidTimelessSeed,
 } from './timelessCatalog';
-import { KNOWN_DESECRATED_OVERRIDES } from './timelessItemParser';
+import { KNOWN_DESECRATED_OVERRIDES, parseTimelessJewelText } from './timelessItemParser';
 
 /** PoE 2 Trade2 hard limit on stat filters inside a single `count` group. */
 export const TIMELESS_TRADE_MAX_FILTERS = 20;
@@ -161,5 +167,134 @@ export function buildTimelessReferenceUrls(family: TimelessFamily): { poe2dbKoUr
   return {
     poe2dbKoUrl: `https://poe2db.tw/kr/${slug}`,
     poe2dbEnUrl: `https://poe2db.tw/us/${slug}`,
+  };
+}
+
+const CURRENCY_LABELS_KO: Record<string, string> = {
+  exalted: '엑잘',
+  ex: '엑잘',
+  divine: '디바인',
+  div: '디바인',
+  chaos: '카오스',
+  regal: '제왕',
+  alchemy: '연금',
+  alch: '연금',
+  annul: '소멸',
+  vaal: '바알',
+  mirror: '거울',
+};
+
+function extractModLines(mods: readonly Trade2ApiModEntry[] | undefined): string[] {
+  if (!Array.isArray(mods)) return [];
+  const lines: string[] = [];
+  for (const m of mods) {
+    if (typeof m === 'string') {
+      lines.push(m);
+    } else if (m && typeof m === 'object' && typeof m.description === 'string') {
+      lines.push(m.description);
+    }
+  }
+  return lines;
+}
+
+function formatLivePriceLabel(amount: number | null, currency: string | null): string {
+  if (amount === null || !Number.isFinite(amount) || amount <= 0 || !currency) return '가격 미표기';
+  const rounded = Number.isInteger(amount) ? String(amount) : String(Math.round(amount * 10) / 10);
+  const curKo = CURRENCY_LABELS_KO[currency.toLowerCase()];
+  return curKo ? `${rounded} ${curKo}` : `${rounded} ${currency}`;
+}
+
+/**
+ * Summarizes live PoE 2 Trade2 listing entries for a Timeless Jewel batch into compact
+ * UI-ready rows (seed, leader, price, instant-buy flag, and matched Undying Hate Desecrated mods).
+ */
+export function summarizeTimelessLiveListings(
+  entries: readonly Trade2ApiListingEntry[],
+  options: {
+    family: TimelessFamily;
+    total: number;
+    browserUrl: string;
+    fetchedAt: string;
+    cached?: boolean;
+    desecratedIds?: readonly string[];
+    catalog?: TimelessCatalog | null;
+    maxListings?: number;
+  },
+): TimelessLivePriceSummary {
+  const dict = options.catalog?.desecratedOverrides ?? KNOWN_DESECRATED_OVERRIDES;
+  const wantedDesecrated =
+    options.family === 'hate' && options.desecratedIds?.length
+      ? options.desecratedIds
+          .slice(0, 2)
+          .map((id) => dict.find((d) => d.id === id))
+          .filter((d): d is NonNullable<typeof d> => Boolean(d))
+      : [];
+
+  const maxListings = Math.max(1, Math.min(10, options.maxListings ?? 5));
+  const listings: TimelessLivePriceListing[] = [];
+
+  for (const entry of entries) {
+    if (listings.length >= maxListings) break;
+    const item = entry.item;
+    const listing = entry.listing;
+    const modLines = [
+      item?.name ?? '',
+      item?.typeLine ?? '',
+      item?.baseType ?? '',
+      ...extractModLines(item?.explicitMods),
+      ...extractModLines(item?.desecratedMods),
+      ...extractModLines(item?.implicitMods),
+      ...extractModLines(item?.enchantMods),
+    ].filter(Boolean);
+    const joinedText = modLines.join('\n');
+    const parsed = parseTimelessJewelText(joinedText, options.catalog ?? null);
+
+    const matchedDesecratedIds: string[] = [];
+    if (wantedDesecrated.length > 0) {
+      const parsedSet = new Set(parsed?.desecratedIds ?? []);
+      const lowerJoined = joinedText.toLowerCase();
+      for (const want of wantedDesecrated) {
+        if (
+          parsedSet.has(want.id) ||
+          lowerJoined.includes(want.nameEn.toLowerCase()) ||
+          lowerJoined.includes(want.nameKo.toLowerCase())
+        ) {
+          matchedDesecratedIds.push(want.id);
+        }
+      }
+    }
+
+    const amount =
+      typeof listing?.price?.amount === 'number' && Number.isFinite(listing.price.amount)
+        ? listing.price.amount
+        : null;
+    const currency = typeof listing?.price?.currency === 'string' ? listing.price.currency : null;
+    const instantBuy = listing?.method === 'securable' || (typeof listing?.fee === 'number' && listing.fee > 0);
+    const accountName = listing?.account?.lastCharacterName || listing?.account?.name || '판매자';
+
+    listings.push({
+      id: entry.id,
+      seed: parsed && parsed.family === options.family ? parsed.seed : null,
+      leader: parsed && parsed.family === options.family ? parsed.leader : null,
+      priceAmount: amount,
+      priceCurrency: currency,
+      priceLabel: formatLivePriceLabel(amount, currency),
+      accountName,
+      indexed: listing?.indexed ?? null,
+      instantBuy,
+      whisper: typeof listing?.whisper === 'string' && listing.whisper.trim() ? listing.whisper : null,
+      matchedDesecratedIds,
+    });
+  }
+
+  const lowestPriced = listings.find((l) => l.priceAmount !== null && l.priceCurrency !== null);
+  return {
+    total: Math.max(options.total, entries.length),
+    fetched: entries.length,
+    lowestPriceLabel: lowestPriced ? lowestPriced.priceLabel : null,
+    listings,
+    browserUrl: options.browserUrl,
+    fetchedAt: options.fetchedAt,
+    cached: Boolean(options.cached),
   };
 }

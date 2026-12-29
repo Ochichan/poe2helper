@@ -35,6 +35,7 @@ pub const ALLOWED_MCP_TOOLS: &[&str] = &[
     "advise_waystone_regex",
     "evaluate_craft_program",
     "simulate_party_synergy",
+    "analyze_timeless_socket",
     "search_poe2_knowledge",
     "propose_build_changes",
     "render_a2ui_surface",
