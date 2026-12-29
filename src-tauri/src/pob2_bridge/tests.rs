@@ -2050,8 +2050,55 @@ Energy Shield: 350
         "Ancient Bastion must scale further at 110 Tribute vs 30 Tribute: at30={hate_ovr_es}, at110={hate_100_es}"
     );
 
+    // 3. Removal loss probes must evaluate against the same extraTribute-boosted baseline.
+    ok_result(
+        internal(engine, "loadBuild", json!({ "xml": hate_ovr_xml })).expect("reload hate ovr 30"),
+    );
+    let loss_at_30 = ok_result(
+        internal(
+            engine,
+            "timelessProbe",
+            json!({
+                "family": "hate",
+                "extraTribute": 0,
+                "includeKeystones": false,
+                "lossNodeIds": [13542, 33922]
+            }),
+        )
+        .expect("timelessProbe loss at 30 tribute"),
+    );
+    let loss_at_110 = ok_result(
+        internal(
+            engine,
+            "timelessProbe",
+            json!({
+                "family": "hate",
+                "extraTribute": 80,
+                "includeKeystones": false,
+                "lossNodeIds": [13542, 33922]
+            }),
+        )
+        .expect("timelessProbe loss at 110 tribute"),
+    );
+    let calloused_loss_30 = loss_at_30["lostEhp100"]["33922"].as_i64().unwrap_or(-1);
+    let calloused_loss_110 = loss_at_110["lostEhp100"]["33922"].as_i64().unwrap_or(-1);
+    let bastion_loss_30 = loss_at_30["lostEhp100"]["13542"].as_i64().unwrap_or(-1);
+    let bastion_loss_110 = loss_at_110["lostEhp100"]["13542"].as_i64().unwrap_or(-1);
+    assert_eq!(
+        calloused_loss_30, 0,
+        "Calloused Marrow is dormant at 30 Tribute so removing it loses 0 EHP"
+    );
+    assert!(
+        calloused_loss_110 > 0,
+        "Calloused Marrow activates at 110 probedTribute so removing it must lose EHP: {calloused_loss_110}"
+    );
+    assert!(
+        bastion_loss_110 > bastion_loss_30,
+        "Ancient Bastion removal loss must grow with extraTribute: at30={bastion_loss_30}, at110={bastion_loss_110}"
+    );
+
     eprintln!(
-        "[TIMELESS_LOAD_EVIDENCE] heroic DPS: {:.1} -> {:.1} | hate Tribute=30 ES: {:.0} -> {:.0}, Life={:.0} | hate Tribute=110 ES: {:.0}, Life: {:.0} -> {:.0}",
-        base_dps, ovr_dps, hate_base_es, hate_ovr_es, hate_ovr_life, hate_100_es, hate_ovr_life, hate_100_life
+        "[TIMELESS_LOAD_EVIDENCE] heroic DPS: {:.1} -> {:.1} | hate Tribute=30 ES: {:.0} -> {:.0}, Life={:.0} | hate Tribute=110 ES: {:.0}, Life: {:.0} -> {:.0} | lossEhp100 Calloused: {} -> {}, Bastion: {} -> {}",
+        base_dps, ovr_dps, hate_base_es, hate_ovr_es, hate_ovr_life, hate_100_es, hate_ovr_life, hate_100_life, calloused_loss_30, calloused_loss_110, bastion_loss_30, bastion_loss_110
     );
 }

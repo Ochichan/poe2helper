@@ -673,26 +673,28 @@ function M.timelessProbe(args)
 	local lostDps100 = obj()
 	local lostEhp100 = obj()
 	if lossIds and #lossIds > 0 then
-		local rawBaseDps = read_dps(b, calcBase, dpsMetric)
-		local rawBaseEhp = read_ehp(calcBase)
 		local nodes = b.spec.nodes
 		for _, nid in ipairs(lossIds) do
 			local node = nodes[nid]
 			if node and node.alloc == true then
-				local okR, outR = pcall(calcFunc, { removeNodes = { [node] = true } }, withFull)
+				local override = { removeNodes = { [node] = true } }
+				if tributeNode then
+					override.addNodes = { [tributeNode] = true }
+				end
+				local okR, outR = pcall(calcFunc, override, withFull)
 				restore_granted_gems(gemSnap)
 				if okR then
 					calcs = calcs + 1
-					if rawBaseDps and rawBaseDps > 0 then
+					if baseDps and baseDps > 0 then
 						local afterDps = read_dps(b, outR, dpsMetric)
-						local delta = afterDps and scale100(rawBaseDps - afterDps) or nil
+						local delta = afterDps and scale100(baseDps - afterDps) or nil
 						if delta ~= nil then
 							lostDps100[tostring(nid)] = delta
 						end
 					end
-					if rawBaseEhp and rawBaseEhp > 0 then
+					if baseEhp and baseEhp > 0 then
 						local afterEhp = read_ehp(outR)
-						local delta = afterEhp and scale100(rawBaseEhp - afterEhp) or nil
+						local delta = afterEhp and scale100(baseEhp - afterEhp) or nil
 						if delta ~= nil then
 							lostEhp100[tostring(nid)] = delta
 						end

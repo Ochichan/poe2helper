@@ -20,9 +20,9 @@
     "__wl_host/wl/timeless.lua"
   ],
   "rawBytes": 49915126,
-  "bundleBytes": 6192020,
-  "bundleSha256": "537fc64bcb10a52e4d1b72f42cd3922728cc4934319c07d9de7e3e76488a3397",
-  "containerSha256": "10028308bf966a619deb679d73b7bfd20d23bd8e6156bf197926e3241d2e7efc",
+  "bundleBytes": 6192005,
+  "bundleSha256": "5477899ccf689c6cd5765740ecb4a3d38425e1bc1fe09b6448204193fb63b373",
+  "containerSha256": "ab9dd309aec2d3540e2bc004bb81f867963dfc3408ae57a5d2ac65b57d94d13e",
   "transpiledCompoundOps": 28,
   "transpiledOptChainOps": 16,
   "transpiledBareContinueOps": 4,
