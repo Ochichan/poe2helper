@@ -1,7 +1,10 @@
 import { getLocalVault, type LocalVaultBackend } from '../services/localVaultDb';
+import { squadApi } from '../services/squadApi';
 import type {
+  SquadTimelessSeedRecord,
   TimelessCatalog,
   TimelessFamily,
+  TimelessLeader,
   TimelessSeedCoverage,
   TimelessSeedRecord,
   TimelessSeedTable,
@@ -895,24 +898,404 @@ export class OpenLutBinaryProvider implements TimelessSeedProvider {
   }
 }
 
+export interface TimelessSquadConnection {
+  serverUrl: string;
+  token: string | null;
+}
+
+export interface TimelessSquadTransport {
+  listTimelessSeeds: typeof squadApi.listTimelessSeeds;
+  saveTimelessSeed: typeof squadApi.saveTimelessSeed;
+  saveTimelessSeedsBatch: typeof squadApi.saveTimelessSeedsBatch;
+  deleteTimelessSeed: typeof squadApi.deleteTimelessSeed;
+}
+
 /**
- * Merges a loaded Open LUT base with local player-recorded overrides (local records win per seed).
+ * Self-hosted Squad server seed provider backed by `GET/POST/DELETE /api/squad/timeless-seeds`.
+ * Keeps an in-memory cache per `(treeVersion, socketId, family)` so search/ranking remains instant
+ * and never triggers background network traffic without explicit modal sync or login context.
+ */
+export class SquadServerSeedProvider implements TimelessSeedProvider {
+  readonly id = 'squad-server';
+  readonly labelKo = '스쿼드 공유 시드';
+
+  private readonly catalog: TimelessCatalog;
+  private readonly getConnection: () => TimelessSquadConnection;
+  private readonly transport: TimelessSquadTransport;
+  private readonly cache = new Map<string, SquadTimelessSeedRecord[]>();
+
+  constructor(
+    catalog: TimelessCatalog,
+    getConnection: () => TimelessSquadConnection,
+    transport: TimelessSquadTransport = squadApi,
+  ) {
+    this.catalog = catalog;
+    this.getConnection = getConnection;
+    this.transport = transport;
+  }
+
+  private requireAuth(): { serverUrl: string; token: string } {
+    const conn = this.getConnection();
+    if (!conn.serverUrl || !conn.token) {
+      throw new Error('스쿼드 서버에 로그인되어 있지 않습니다.');
+    }
+    return { serverUrl: conn.serverUrl, token: conn.token };
+  }
+
+  private sanitizeRemoteRecord(rec: SquadTimelessSeedRecord): SquadTimelessSeedRecord | null {
+    if (!isValidTimelessFamily(rec.family) || !isValidTimelessSeed(rec.family, rec.seed)) return null;
+    if (rec.treeVersion !== '1_0' && rec.treeVersion !== '0_5') return null;
+    const socket = this.catalog.sockets[rec.treeVersion]?.[rec.socketId];
+    if (!socket) return null;
+    const notables = validateNotablesForFamily(rec.family, rec.notables, new Set(socket.notableIds));
+    if (Object.keys(notables).length === 0) return null;
+    return {
+      ...rec,
+      notables,
+      ...(rec.leader && isValidTimelessLeader(rec.family, rec.leader) ? { leader: rec.leader } : { leader: undefined }),
+      source: 'squad',
+    };
+  }
+
+  private upsertIntoCache(rec: SquadTimelessSeedRecord): void {
+    const clean = this.sanitizeRemoteRecord(rec);
+    if (!clean) return;
+    const key = socketTableKey(clean.treeVersion, clean.socketId, clean.family);
+    const list = this.cache.get(key) ?? [];
+    const next = list.filter((r) => r.seed !== clean.seed);
+    next.push(clean);
+    next.sort((a, b) => a.seed - b.seed);
+    this.cache.set(key, next);
+  }
+
+  clearCache(): void {
+    this.cache.clear();
+  }
+
+  getCachedRecords(
+    treeVersion: '1_0' | '0_5',
+    socketId: string,
+    family: TimelessFamily,
+  ): SquadTimelessSeedRecord[] {
+    return [...(this.cache.get(socketTableKey(treeVersion, socketId, family)) ?? [])];
+  }
+
+  async refreshSocket(
+    treeVersion: '1_0' | '0_5',
+    socketId: string,
+    family: TimelessFamily,
+    signal?: AbortSignal,
+  ): Promise<{ count: number; total: number }> {
+    const conn = this.getConnection();
+    const key = socketTableKey(treeVersion, socketId, family);
+    if (!conn.serverUrl || !conn.token) {
+      this.cache.delete(key);
+      return { count: 0, total: 0 };
+    }
+    const res = await this.transport.listTimelessSeeds(
+      conn.serverUrl,
+      conn.token,
+      { treeVersion, socketId, family, limit: 2000 },
+      signal,
+    );
+    const cleaned: SquadTimelessSeedRecord[] = [];
+    for (const raw of res.records ?? []) {
+      const ok = this.sanitizeRemoteRecord(raw);
+      if (ok) cleaned.push(ok);
+    }
+    cleaned.sort((a, b) => a.seed - b.seed);
+    this.cache.set(key, cleaned);
+    return { count: cleaned.length, total: res.total ?? cleaned.length };
+  }
+
+  async publishSeed(payload: {
+    treeVersion: '1_0' | '0_5';
+    socketId: string;
+    family: TimelessFamily;
+    seed: number;
+    notables: Record<string, string>;
+    leader?: TimelessLeader;
+  }): Promise<SquadTimelessSeedRecord> {
+    const { serverUrl, token } = this.requireAuth();
+    const socket = this.catalog.sockets[payload.treeVersion]?.[payload.socketId];
+    const allowedNodes = socket ? new Set(socket.notableIds) : undefined;
+    const filtered: Record<string, string> = {};
+    for (const [nid, lid] of Object.entries(validateNotablesForFamily(payload.family, payload.notables, allowedNodes))) {
+      if (!lid.startsWith('abyss_notable_override_')) filtered[nid] = lid;
+    }
+    const res = await this.transport.saveTimelessSeed(serverUrl, token, {
+      ...payload,
+      notables: filtered,
+    });
+    this.upsertIntoCache(res.record);
+    return res.record;
+  }
+
+  async pushBatch(records: readonly TimelessSeedRecord[]): Promise<{ saved: number; skipped: number }> {
+    const { serverUrl, token } = this.requireAuth();
+    const prepared: Array<{
+      treeVersion: '1_0' | '0_5';
+      socketId: string;
+      family: TimelessFamily;
+      seed: number;
+      notables: Record<string, string>;
+      leader?: TimelessLeader;
+    }> = [];
+    for (const rec of records) {
+      if (!isValidTimelessFamily(rec.family) || !isValidTimelessSeed(rec.family, rec.seed)) continue;
+      const socket = this.catalog.sockets[rec.treeVersion]?.[rec.socketId];
+      if (!socket) continue;
+      const filtered: Record<string, string> = {};
+      for (const [nid, lid] of Object.entries(
+        validateNotablesForFamily(rec.family, rec.notables, new Set(socket.notableIds)),
+      )) {
+        if (!lid.startsWith('abyss_notable_override_')) filtered[nid] = lid;
+      }
+      if (Object.keys(filtered).length === 0) continue;
+      prepared.push({
+        treeVersion: rec.treeVersion,
+        socketId: rec.socketId,
+        family: rec.family,
+        seed: rec.seed,
+        notables: filtered,
+        ...(rec.leader && isValidTimelessLeader(rec.family, rec.leader) ? { leader: rec.leader } : {}),
+      });
+    }
+    if (prepared.length === 0) return { saved: 0, skipped: 0 };
+    let totalSaved = 0;
+    let totalSkipped = 0;
+    for (let i = 0; i < prepared.length; i += 200) {
+      const chunk = prepared.slice(i, i + 200);
+      const res = await this.transport.saveTimelessSeedsBatch(serverUrl, token, chunk);
+      totalSaved += res.saved;
+      totalSkipped += res.skipped;
+      for (const rec of res.records ?? []) this.upsertIntoCache(rec);
+    }
+    return { saved: totalSaved, skipped: totalSkipped };
+  }
+
+  async resolveSeed(query: TimelessSeedQuery): Promise<Record<string, string> | null> {
+    const list = this.cache.get(socketTableKey(query.treeVersion, query.socketId, query.family));
+    if (!list || list.length === 0) return null;
+    const hit = list.find((r) => r.seed === query.seed);
+    return hit ? { ...hit.notables } : null;
+  }
+
+  async getSocketTable(
+    treeVersion: '1_0' | '0_5',
+    socketId: string,
+    family: TimelessFamily,
+  ): Promise<TimelessSeedTable | null> {
+    const list = this.cache.get(socketTableKey(treeVersion, socketId, family));
+    if (!list || list.length === 0) return null;
+    return buildSeedTableFromRecords(
+      this.catalog,
+      treeVersion,
+      socketId,
+      family,
+      list,
+      'crowd_local',
+      this.labelKo,
+    );
+  }
+
+  async coverage(
+    treeVersion: '1_0' | '0_5',
+    socketId: string,
+    family: TimelessFamily,
+  ): Promise<TimelessSeedCoverage> {
+    const list = this.cache.get(socketTableKey(treeVersion, socketId, family));
+    const knownSeeds = list?.length ?? 0;
+    const totalSeeds = totalSeedsForFamily(family);
+    return {
+      knownSeeds,
+      totalSeeds,
+      kind: knownSeeds >= totalSeeds ? 'full_lut' : 'crowd_local',
+      labelKo: this.labelKo,
+    };
+  }
+}
+
+/**
+ * Merges two sorted `TimelessSeedTable` instances into a single strictly ascending table.
+ * For any overlapping seed, `overlay` replaces the entire notable mapping (matching `resolveSeed`),
+ * while preserving `base.desecratedStrides` if present.
+ */
+export function mergeSortedSeedTables(
+  base: TimelessSeedTable,
+  overlay: TimelessSeedTable,
+  labelKo: string,
+): TimelessSeedTable {
+  if (overlay.seeds.length === 0) return base;
+  if (base.seeds.length === 0) return { ...overlay, coverage: { ...overlay.coverage, labelKo } };
+
+  const notableNodeIds = [...base.notableNodeIds];
+  const colByNode = new Map<string, number>();
+  notableNodeIds.forEach((id, idx) => colByNode.set(id, idx));
+  for (const id of overlay.notableNodeIds) {
+    if (!colByNode.has(id)) {
+      colByNode.set(id, notableNodeIds.length);
+      notableNodeIds.push(id);
+    }
+  }
+
+  const notablePalette = [...base.notablePalette];
+  const palById = new Map<string, number>();
+  notablePalette.forEach((id, idx) => palById.set(id, idx + 1));
+  for (const id of overlay.notablePalette) {
+    if (!palById.has(id)) {
+      notablePalette.push(id);
+      palById.set(id, notablePalette.length);
+    }
+  }
+
+  const colCount = notableNodeIds.length;
+  const baseColCount = base.notableNodeIds.length;
+  const overlayColCount = overlay.notableNodeIds.length;
+  const fastBaseCopy = colCount === baseColCount;
+
+  const baseLen = base.seeds.length;
+  const overlayLen = overlay.seeds.length;
+  const mergedPlan: Array<{ seed: number; baseRow: number; overlayRow: number }> = [];
+  let bi = 0;
+  let oi = 0;
+  while (bi < baseLen && oi < overlayLen) {
+    const bs = base.seeds[bi];
+    const os = overlay.seeds[oi];
+    if (bs < os) {
+      mergedPlan.push({ seed: bs, baseRow: bi, overlayRow: -1 });
+      bi += 1;
+    } else if (os < bs) {
+      mergedPlan.push({ seed: os, baseRow: -1, overlayRow: oi });
+      oi += 1;
+    } else {
+      mergedPlan.push({ seed: bs, baseRow: bi, overlayRow: oi });
+      bi += 1;
+      oi += 1;
+    }
+  }
+  while (bi < baseLen) {
+    mergedPlan.push({ seed: base.seeds[bi], baseRow: bi, overlayRow: -1 });
+    bi += 1;
+  }
+  while (oi < overlayLen) {
+    mergedPlan.push({ seed: overlay.seeds[oi], baseRow: -1, overlayRow: oi });
+    oi += 1;
+  }
+
+  const totalRows = mergedPlan.length;
+  const seeds = new Int32Array(totalRows);
+  const matrix = new Uint16Array(totalRows * colCount);
+  const hasStrides = Boolean(base.desecratedStrides || overlay.desecratedStrides);
+  const desecratedStrides = hasStrides ? new Uint8Array(totalRows * 2) : undefined;
+
+  const writeOverlayRow = (destRow: number, overlayRow: number) => {
+    const destBase = destRow * colCount;
+    const srcBase = overlayRow * overlayColCount;
+    for (let oc = 0; oc < overlayColCount; oc += 1) {
+      const pal = overlay.matrix[srcBase + oc];
+      if (pal === 0) continue;
+      const destCol = colByNode.get(overlay.notableNodeIds[oc]);
+      const destPal = palById.get(overlay.notablePalette[pal - 1]);
+      if (destCol !== undefined && destPal !== undefined) {
+        matrix[destBase + destCol] = destPal;
+      }
+    }
+  };
+
+  for (let dst = 0; dst < totalRows; dst += 1) {
+    const { seed, baseRow, overlayRow } = mergedPlan[dst];
+    seeds[dst] = seed;
+    if (baseRow >= 0) {
+      if (overlayRow < 0) {
+        if (fastBaseCopy) {
+          const srcOff = baseRow * baseColCount;
+          matrix.set(base.matrix.subarray(srcOff, srcOff + baseColCount), dst * colCount);
+        } else {
+          const destBase = dst * colCount;
+          const srcBase = baseRow * baseColCount;
+          for (let bc = 0; bc < baseColCount; bc += 1) {
+            matrix[destBase + bc] = base.matrix[srcBase + bc];
+          }
+        }
+      }
+      if (desecratedStrides) {
+        if (base.desecratedStrides) {
+          desecratedStrides[dst * 2] = base.desecratedStrides[baseRow * 2];
+          desecratedStrides[dst * 2 + 1] = base.desecratedStrides[baseRow * 2 + 1];
+        } else if (overlayRow >= 0 && overlay.desecratedStrides) {
+          const s0 = overlay.desecratedStrides[overlayRow * 2];
+          const s1 = overlay.desecratedStrides[overlayRow * 2 + 1];
+          desecratedStrides[dst * 2] = s0 < overlayColCount ? (colByNode.get(overlay.notableNodeIds[s0]) ?? 255) : 255;
+          desecratedStrides[dst * 2 + 1] = s1 < overlayColCount ? (colByNode.get(overlay.notableNodeIds[s1]) ?? 255) : 255;
+        } else {
+          desecratedStrides[dst * 2] = 255;
+          desecratedStrides[dst * 2 + 1] = 255;
+        }
+      }
+    } else if (desecratedStrides) {
+      if (overlay.desecratedStrides && overlayRow >= 0) {
+        const s0 = overlay.desecratedStrides[overlayRow * 2];
+        const s1 = overlay.desecratedStrides[overlayRow * 2 + 1];
+        const mapped0 = s0 < overlayColCount ? (colByNode.get(overlay.notableNodeIds[s0]) ?? 255) : 255;
+        const mapped1 = s1 < overlayColCount ? (colByNode.get(overlay.notableNodeIds[s1]) ?? 255) : 255;
+        desecratedStrides[dst * 2] = mapped0;
+        desecratedStrides[dst * 2 + 1] = mapped1;
+      } else {
+        desecratedStrides[dst * 2] = 255;
+        desecratedStrides[dst * 2 + 1] = 255;
+      }
+    }
+    if (overlayRow >= 0) {
+      matrix.fill(0, dst * colCount, (dst + 1) * colCount);
+      writeOverlayRow(dst, overlayRow);
+    }
+  }
+
+  const totalSeeds = totalSeedsForFamily(base.family);
+  return {
+    treeVersion: base.treeVersion,
+    socketId: base.socketId,
+    family: base.family,
+    notableNodeIds,
+    notablePalette,
+    seeds,
+    matrix,
+    ...(desecratedStrides ? { desecratedStrides } : {}),
+    coverage: {
+      knownSeeds: totalRows,
+      totalSeeds,
+      kind: totalRows >= totalSeeds ? 'full_lut' : 'crowd_local',
+      labelKo,
+    },
+  };
+}
+
+/**
+ * Merges up to three Timeless seed sources with deterministic precedence per seed:
+ * Local Ledger (highest) > Squad Shared Server > Open LUT (base).
  */
 export class CompositeTimelessSeedProvider implements TimelessSeedProvider {
   readonly id = 'composite';
-  readonly labelKo = '로컬 장부 + 오픈 LUT';
+  readonly labelKo = '로컬 장부 + 스쿼드 + 오픈 LUT';
 
   private readonly local: LocalLedgerProvider;
   private readonly lut: OpenLutBinaryProvider;
+  private readonly squad?: SquadServerSeedProvider;
 
-  constructor(local: LocalLedgerProvider, lut: OpenLutBinaryProvider) {
+  constructor(local: LocalLedgerProvider, lut: OpenLutBinaryProvider, squad?: SquadServerSeedProvider) {
     this.local = local;
     this.lut = lut;
+    this.squad = squad;
   }
 
   async resolveSeed(query: TimelessSeedQuery): Promise<Record<string, string> | null> {
     const fromLocal = await this.local.resolveSeed(query);
     if (fromLocal) return fromLocal;
+    if (this.squad) {
+      const fromSquad = await this.squad.resolveSeed(query);
+      if (fromSquad) return fromSquad;
+    }
     return this.lut.resolveSeed(query);
   }
 
@@ -921,107 +1304,33 @@ export class CompositeTimelessSeedProvider implements TimelessSeedProvider {
     socketId: string,
     family: TimelessFamily,
   ): Promise<TimelessSeedTable | null> {
-    const [lutTable, localTable] = await Promise.all([
+    const [lutTable, squadTable, localTable] = await Promise.all([
       this.lut.getSocketTable(treeVersion, socketId, family),
+      this.squad ? this.squad.getSocketTable(treeVersion, socketId, family) : Promise.resolve(null),
       this.local.getSocketTable(treeVersion, socketId, family),
     ]);
-    if (!lutTable) return localTable;
-    if (!localTable || localTable.seeds.length === 0) return lutTable;
 
-    // Sorted two-pointer merge keeping `seeds` strictly ascending for O(log N) binary search.
-    const colCount = lutTable.notableNodeIds.length;
-    const lutColByNode = new Map<string, number>();
-    lutTable.notableNodeIds.forEach((id, idx) => lutColByNode.set(id, idx));
-    const lutPalById = new Map<string, number>();
-    lutTable.notablePalette.forEach((id, idx) => lutPalById.set(id, idx + 1));
-
-    const lutLen = lutTable.seeds.length;
-    const localLen = localTable.seeds.length;
-    const mergedPlan: Array<{ seed: number; lutRow: number; localRow: number }> = [];
-    let li = 0;
-    let ri = 0;
-    while (li < lutLen && ri < localLen) {
-      const ls = lutTable.seeds[li];
-      const rs = localTable.seeds[ri];
-      if (ls < rs) {
-        mergedPlan.push({ seed: ls, lutRow: li, localRow: -1 });
-        li += 1;
-      } else if (rs < ls) {
-        mergedPlan.push({ seed: rs, lutRow: -1, localRow: ri });
-        ri += 1;
-      } else {
-        mergedPlan.push({ seed: ls, lutRow: li, localRow: ri });
-        li += 1;
-        ri += 1;
-      }
+    const layers: Array<{ table: TimelessSeedTable; tag: string }> = [];
+    if (lutTable && lutTable.seeds.length > 0) {
+      layers.push({ table: lutTable, tag: lutTable.coverage.labelKo });
     }
-    while (li < lutLen) {
-      mergedPlan.push({ seed: lutTable.seeds[li], lutRow: li, localRow: -1 });
-      li += 1;
+    if (squadTable && squadTable.seeds.length > 0) {
+      layers.push({ table: squadTable, tag: `스쿼드 ${squadTable.seeds.length}건` });
     }
-    while (ri < localLen) {
-      mergedPlan.push({ seed: localTable.seeds[ri], lutRow: -1, localRow: ri });
-      ri += 1;
+    if (localTable && localTable.seeds.length > 0) {
+      layers.push({ table: localTable, tag: `로컬 ${localTable.seeds.length}건` });
     }
 
-    const totalRows = mergedPlan.length;
-    const seeds = new Int32Array(totalRows);
-    const matrix = new Uint16Array(totalRows * colCount);
-    const desecratedStrides = lutTable.desecratedStrides ? new Uint8Array(totalRows * 2) : undefined;
+    if (layers.length === 0) return localTable ?? lutTable ?? squadTable;
+    if (layers.length === 1) return layers[0].table;
 
-    const writeLocalRow = (destRow: number, localRow: number) => {
-      const destBase = destRow * colCount;
-      const srcBase = localRow * localTable.notableNodeIds.length;
-      for (let lc = 0; lc < localTable.notableNodeIds.length; lc += 1) {
-        const pal = localTable.matrix[srcBase + lc];
-        if (pal === 0) continue;
-        const destCol = lutColByNode.get(localTable.notableNodeIds[lc]);
-        const destPal = lutPalById.get(localTable.notablePalette[pal - 1]);
-        if (destCol !== undefined && destPal !== undefined) {
-          matrix[destBase + destCol] = destPal;
-        }
-      }
-    };
-
-    for (let dst = 0; dst < totalRows; dst += 1) {
-      const { seed, lutRow, localRow } = mergedPlan[dst];
-      seeds[dst] = seed;
-      if (lutRow >= 0) {
-        const srcOff = lutRow * colCount;
-        matrix.set(lutTable.matrix.subarray(srcOff, srcOff + colCount), dst * colCount);
-        if (desecratedStrides && lutTable.desecratedStrides) {
-          desecratedStrides[dst * 2] = lutTable.desecratedStrides[lutRow * 2];
-          desecratedStrides[dst * 2 + 1] = lutTable.desecratedStrides[lutRow * 2 + 1];
-        }
-      } else if (desecratedStrides) {
-        desecratedStrides[dst * 2] = 255;
-        desecratedStrides[dst * 2 + 1] = 255;
-      }
-      if (localRow >= 0) {
-        // Local record replaces the entire notable mapping for this seed (matching `resolveSeed`),
-        // while preserving any LUT `desecratedStrides` copied above.
-        matrix.fill(0, dst * colCount, (dst + 1) * colCount);
-        writeLocalRow(dst, localRow);
-      }
+    let acc = layers[0].table;
+    let label = layers[0].tag;
+    for (let i = 1; i < layers.length; i += 1) {
+      label = `${label} + ${layers[i].tag}`;
+      acc = mergeSortedSeedTables(acc, layers[i].table, label);
     }
-
-    const totalSeeds = totalSeedsForFamily(family);
-    return {
-      treeVersion,
-      socketId,
-      family,
-      notableNodeIds: lutTable.notableNodeIds,
-      notablePalette: lutTable.notablePalette,
-      seeds,
-      matrix,
-      ...(desecratedStrides ? { desecratedStrides } : {}),
-      coverage: {
-        knownSeeds: totalRows,
-        totalSeeds,
-        kind: totalRows >= totalSeeds ? 'full_lut' : lutTable.coverage.kind,
-        labelKo: `${lutTable.coverage.labelKo} + 로컬 ${localTable.seeds.length}건`,
-      },
-    };
+    return acc;
   }
 
   async coverage(
@@ -1029,17 +1338,9 @@ export class CompositeTimelessSeedProvider implements TimelessSeedProvider {
     socketId: string,
     family: TimelessFamily,
   ): Promise<TimelessSeedCoverage> {
-    const [lutCov, localCov] = await Promise.all([
-      this.lut.coverage(treeVersion, socketId, family),
-      this.local.coverage(treeVersion, socketId, family),
-    ]);
-    if (lutCov.knownSeeds === 0) return localCov;
-    if (localCov.knownSeeds === 0) return lutCov;
-    return {
-      knownSeeds: Math.min(lutCov.totalSeeds, Math.max(lutCov.knownSeeds, localCov.knownSeeds)),
-      totalSeeds: lutCov.totalSeeds,
-      kind: lutCov.kind,
-      labelKo: `${lutCov.labelKo} + 로컬 ${localCov.knownSeeds}건`,
-    };
+    const merged = await this.getSocketTable(treeVersion, socketId, family);
+    if (merged) return merged.coverage;
+    const totalSeeds = totalSeedsForFamily(family);
+    return { knownSeeds: 0, totalSeeds, kind: 'crowd_local', labelKo: this.local.labelKo };
   }
 }

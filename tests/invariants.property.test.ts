@@ -1225,6 +1225,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
     vi.stubGlobal('fetch', (url: unknown) => {
       if (url === '/data/poe2-craft-db.json') return Promise.resolve(new Response(fs.readFileSync('public/data/poe2-craft-db.json', 'utf8')));
       if (url === '/data/poe2-release-craft-db.json') return Promise.resolve(new Response(fs.readFileSync('public/data/poe2-release-craft-db.json', 'utf8')));
+      if (url === '/data/poe2-timeless-catalog.json') return Promise.resolve(new Response(fs.readFileSync('public/data/poe2-timeless-catalog.json', 'utf8')));
       return fetchSpy();
     });
     vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) => runCraftSimulation(db, plan));

@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
-import { buildTimelessTradeBatches, timelessTradeBatchSize } from '../engine/timelessTrade';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Search } from 'lucide-react';
+import {
+  buildTimelessTradeBatches,
+  summarizeTimelessLiveListings,
+  timelessTradeBatchSize,
+} from '../engine/timelessTrade';
 import { openAllowedExternalUrl } from '../services/aiBridge';
+import { writeClipboard } from '../services/nativeBridge';
+import { searchAndFetchTrade2Listings, type Trade2SearchQuery } from '../services/trade2Client';
 import type {
   TimelessCatalog,
   TimelessFamily,
   TimelessLeader,
+  TimelessLivePriceListing,
+  TimelessLivePriceSummary,
   TimelessPoolNotableRank,
   TimelessTradeRealm,
 } from '../types/timeless';
@@ -25,6 +33,8 @@ export interface TimelessTradeDockProps {
   activeSeed: number | null;
   activeAlternativeSeeds: readonly number[];
   onNotify?: (tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => void;
+  /** Optional Trade2 fetcher override (primarily for deterministic unit tests). */
+  liveFetcher?: typeof searchAndFetchTrade2Listings;
 }
 
 function fmtSignedPct(v: number | null): string {
@@ -45,12 +55,17 @@ export function TimelessTradeDock({
   activeSeed,
   activeAlternativeSeeds,
   onNotify,
+  liveFetcher = searchAndFetchTrade2Listings,
 }: TimelessTradeDockProps) {
   const [scope, setScope] = useState<TimelessTradeScope>('page');
   const [realm, setRealm] = useState<TimelessTradeRealm>('kakao');
   const [instantBuy, setInstantBuy] = useState(true);
   const [batchIdx, setBatchIdx] = useState(0);
   const [visitedBatches, setVisitedBatches] = useState<Record<string, boolean>>({});
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveResult, setLiveResult] = useState<TimelessLivePriceSummary | null>(null);
+  const liveFetchGenRef = useRef(0);
 
   // Auto-select the best non-empty scope when switching between search results & single seed inspect.
   const effectiveSeeds = useMemo(() => {
@@ -86,16 +101,94 @@ export function TimelessTradeDock({
 
   const safeIdx = Math.min(batchIdx, Math.max(0, plan.batches.length - 1));
   const currentBatch = plan.batches[safeIdx] ?? null;
-  const visitKey = currentBatch ? `${family}:${leader ?? 'any'}:${realm}:${safeIdx}:${currentBatch.seeds.join(',')}` : '';
+  const visitKey = currentBatch
+    ? `${league}:${family}:${leader ?? 'any'}:${realm}:${instantBuy ? 'sec' : 'on'}:${safeIdx}:${currentBatch.seeds.join(',')}`
+    : '';
   const isVisited = Boolean(visitKey && visitedBatches[visitKey]);
 
-  const handleOpenBatch = async () => {
-    if (!currentBatch) return;
-    setVisitedBatches((prev) => ({ ...prev, [visitKey]: true }));
-    const res = await openAllowedExternalUrl(currentBatch.url);
+  // Clear stale live price summary when the active batch or search parameters change
+  useEffect(() => {
+    liveFetchGenRef.current += 1;
+    setLiveLoading(false);
+    setLiveError(null);
+    setLiveResult(null);
+  }, [visitKey]);
+
+  const handleOpenBatch = async (overrideUrl?: string) => {
+    const targetUrl = overrideUrl ?? currentBatch?.url;
+    if (!targetUrl) return;
+    if (!overrideUrl && visitKey) {
+      setVisitedBatches((prev) => ({ ...prev, [visitKey]: true }));
+    }
+    const res = await openAllowedExternalUrl(targetUrl);
     if (!res.ok) {
       onNotify?.('crimson', '거래소 열기 실패', res.error ?? '브라우저에서 URL을 열 수 없습니다.');
     }
+  };
+
+  /**
+   * Explicit user-click live Trade2 price check for the current batch (never polled automatically).
+   */
+  const handleLivePriceCheck = async () => {
+    if (!currentBatch) return;
+    const gen = ++liveFetchGenRef.current;
+    setLiveLoading(true);
+    setLiveError(null);
+    try {
+      const res = await liveFetcher(league, currentBatch.query as unknown as Trade2SearchQuery, {
+        realm,
+        maxResults: 10,
+      });
+      if (liveFetchGenRef.current !== gen) return;
+      if (!res.ok) {
+        setLiveResult(null);
+        setLiveError(res.error);
+        onNotify?.(
+          res.desktopRequired ? 'gold' : 'crimson',
+          res.desktopRequired ? '데스크톱 앱 전용 라이브 시세' : '라이브 시세 조회 실패',
+          res.error,
+        );
+        return;
+      }
+      const summary = summarizeTimelessLiveListings(res.data.entries, {
+        family,
+        total: res.data.total,
+        browserUrl: res.browserUrl,
+        fetchedAt: res.data.fetchedAt,
+        cached: res.data.cached,
+        desecratedIds,
+        catalog,
+        maxListings: 5,
+      });
+      setLiveResult(summary);
+      if (summary.total === 0) {
+        onNotify?.('gold', '라이브 매물 없음', `배치 ${safeIdx + 1}의 ${currentBatch.seeds.length}개 시드에 등록된 매물이 없습니다.`);
+      }
+    } catch (err) {
+      if (liveFetchGenRef.current !== gen) return;
+      setLiveResult(null);
+      const msg = err instanceof Error ? err.message : '라이브 시세 조회 중 오류가 발생했습니다.';
+      setLiveError(msg);
+      onNotify?.('crimson', '라이브 시세 조회 실패', msg);
+    } finally {
+      if (liveFetchGenRef.current === gen) {
+        setLiveLoading(false);
+      }
+    }
+  };
+
+  const handleCopyListingWhisper = async (item: TimelessLivePriceListing) => {
+    const text =
+      item.whisper ??
+      (realm === 'kakao'
+        ? `@${item.accountName} 안녕하세요, ${league} 리그의 군단주얼${item.seed ? ` (#${item.seed})` : ''} (${item.priceLabel}) 구매하고 싶습니다.`
+        : `@${item.accountName} Hi, I would like to buy your Timeless Jewel${item.seed ? ` (#${item.seed})` : ''} listed for ${item.priceLabel} in ${league}`);
+    const ok = await writeClipboard(text);
+    onNotify?.(
+      ok ? 'jade' : 'crimson',
+      ok ? '귓속말 복사 완료' : '클립보드 복사 실패',
+      ok ? `${item.accountName} · ${item.priceLabel}` : '클립보드에 복사하지 못했습니다.',
+    );
   };
 
   const leaders = catalog.families[family].leaders;
@@ -198,6 +291,16 @@ export function TimelessTradeDock({
           <button
             type="button"
             className="btn btn-sm"
+            disabled={!currentBatch || liveLoading}
+            title="현재 배치 시드들의 실시간 거래소 최저가 매물을 1회 조회합니다"
+            onClick={() => void handleLivePriceCheck()}
+          >
+            <Search size={13} />
+            {liveLoading ? '시세 조회 중…' : '라이브 최저가 조회'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
             aria-label="이전 배치"
             disabled={!currentBatch || safeIdx <= 0}
             onClick={() => setBatchIdx((i) => Math.max(0, i - 1))}
@@ -226,6 +329,53 @@ export function TimelessTradeDock({
           </button>
         </div>
       </div>
+
+      {(liveResult || liveError) && (
+        <div className="tl-trade-live-strip" aria-live="polite">
+          {liveError ? (
+            <span style={{ color: 'var(--crimson)' }}>{liveError}</span>
+          ) : liveResult ? (
+            <>
+              <span className="num">
+                <strong>라이브 매물 {liveResult.total.toLocaleString()}건</strong>
+                {liveResult.lowestPriceLabel ? ` · 최저 ${liveResult.lowestPriceLabel}` : ' · 매물 없음'}
+                {liveResult.cached ? ' (캐시)' : ''}
+              </span>
+              <div className="tl-trade-live-chips">
+                {liveResult.listings.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="tl-trade-live-chip num"
+                    title={`${item.accountName} · 클릭하여 귓속말 복사`}
+                    onClick={() => void handleCopyListingWhisper(item)}
+                  >
+                    <ClipboardCopy size={11} />
+                    <span>
+                      {item.seed !== null ? `#${item.seed}` : '시드'}
+                      {item.leader ? ` ${item.leader}` : ''} · <strong>{item.priceLabel}</strong>
+                    </span>
+                    {item.instantBuy && <span className="tag tag-jade" style={{ fontSize: 10 }}>즉시</span>}
+                    {item.matchedDesecratedIds.length > 0 && (
+                      <span className="tag tag-gold" style={{ fontSize: 10 }}>
+                        훼손 {item.matchedDesecratedIds.length}일치
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ marginLeft: 'auto' }}
+                onClick={() => void handleOpenBatch(liveResult.browserUrl)}
+              >
+                <ExternalLink size={12} /> 결과 열기
+              </button>
+            </>
+          ) : null}
+        </div>
+      )}
 
       {plan.desecratedManualCheck.length > 0 && (
         <div className="tl-trade-desecrated-note">

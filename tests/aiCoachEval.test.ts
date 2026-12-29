@@ -72,6 +72,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       rawText: 'Item Class: Helmets\nRarity: Unique\nGoldrim\nFelt Cap\n--------\n+30% to all Elemental Resistances',
       priceEx: 25, observedAt: '2026-12-11T00:00:00Z' }];
     vi.spyOn(craftLoader, 'loadCraftDb').mockResolvedValue(JSON.parse(fs.readFileSync('public/data/poe2-craft-db.json', 'utf8')));
+    vi.spyOn(craftLoader, 'loadTimelessCatalog').mockResolvedValue(JSON.parse(fs.readFileSync('public/data/poe2-timeless-catalog.json', 'utf8')));
     vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) => runCraftSimulation(db, plan));
     const proposals: BuildProposal[] = [];
     let round = 0;
@@ -108,6 +109,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
           ['advise_waystone_regex', { mode: 'waystone', lang: 'ko', compact: true }],
           ['evaluate_craft_program', { craftExpectedEx: 40, craftP50Ex: 30, craftP90Ex: 70, buyMarketEx: 60 }],
           ['simulate_party_synergy', { members: [{ name: '오라봇', role: 'aurabot', buffIds: ['sceptre-malice'] }] }],
+          ['analyze_timeless_socket', { family: 'both', objective: 'dps', topNotables: 3 }],
           ['search_poe2_knowledge', { topic: 'deaths' }],
           ['list_build_actions', { prefix: 'build.skill' }],
           ['run_build_action', { action: 'build.class.list' }],

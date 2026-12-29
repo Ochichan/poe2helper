@@ -330,6 +330,21 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
     },
   },
   {
+    name: 'analyze_timeless_socket',
+    description:
+      '현재 빌드의 주얼 소켓에서 PoE 2 군단주얼(영웅적인 비극 Heroic Tragedy · 죽지 않는 증오 Undying Hate)의 반경 내 할당 주요 패시브·핵심 노드·공물(Tribute) 합계와 내장 PoB2 실측 기준 최고 주요 패시브/정복자 키스톤/훼손 오버라이드 순위 및 로컬 기록 시드 상위 후보를 분석합니다 (읽기 전용).',
+    parameters: {
+      type: 'object',
+      properties: {
+        socketId: { type: 'string', description: '분석할 주얼 소켓 노드 ID (생략 시 장착/할당 우선순위가 가장 높은 소켓 자동 선택)' },
+        family: { type: 'string', enum: ['heroic', 'hate', 'both'], description: '분석할 군단주얼 종류 (기본 both)' },
+        objective: { type: 'string', enum: ['dps', 'ehp', 'balanced'], description: '정렬 목표 (기본 dps)' },
+        manualTribute: { type: 'number', minimum: 0, maximum: 500, description: '죽지 않는 증오 공물(Tribute) 수동 가정치 (생략 시 반경 내 할당 소형 노드로 자동 계산)' },
+        topNotables: { type: 'number', minimum: 1, maximum: 12, description: '패밀리별 상위 주요 패시브 반환 개수 (기본 5)' },
+      },
+    },
+  },
+  {
     name: 'search_poe2_knowledge',
     description: 'PoE 2 1.0 리그 치트시트(11종), 아틀라스 패시브 요약, 사망 로그 분석, 시세 정보를 조회합니다.',
     parameters: {

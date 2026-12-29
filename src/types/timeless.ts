@@ -320,3 +320,35 @@ export interface TimelessTradePlan {
   batches: TimelessTradeBatch[];
   desecratedManualCheck: Array<{ id: string; nameEn: string; nameKo: string }>;
 }
+
+export interface SquadTimelessSeedRecord extends TimelessSeedRecord {
+  squadId: string;
+  authorId: string;
+  authorName: string;
+  confirmations: number;
+  updatedAtIso: string;
+}
+
+export interface TimelessLivePriceListing {
+  id: string;
+  seed: number | null;
+  leader: TimelessLeader | null;
+  priceAmount: number | null;
+  priceCurrency: string | null;
+  priceLabel: string;
+  accountName: string;
+  indexed: string | null;
+  instantBuy: boolean;
+  whisper: string | null;
+  matchedDesecratedIds: string[];
+}
+
+export interface TimelessLivePriceSummary {
+  total: number;
+  fetched: number;
+  lowestPriceLabel: string | null;
+  listings: TimelessLivePriceListing[];
+  browserUrl: string;
+  fetchedAt: string;
+  cached: boolean;
+}

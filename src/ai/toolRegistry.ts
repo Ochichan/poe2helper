@@ -119,6 +119,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   advise_waystone_regex: '빌드 맞춤 경로석·150종 정규식 추천',
   evaluate_craft_program: '제작 vs 구매 · 베이지안 보정 평가',
   simulate_party_synergy: '파티 오라·저주 시너지 시뮬레이션',
+  analyze_timeless_socket: '군단주얼 소켓·스탯 정밀 분석',
   search_poe2_knowledge: '1.0 지식·사망·시세 조회',
   propose_build_changes: '빌드 변경 시뮬레이션 제안',
   render_a2ui_surface: 'A2UI 위젯 렌더링',
@@ -1727,6 +1728,11 @@ export async function executeAiToolAsync(
   if (toolName === 'query_craft_db' || toolName === 'simulate_craft_plan' || toolName === 'analyze_craft_guide') {
     const { runCraftTool } = await import('./craftTools');
     return runCraftTool(toolName, args, store, opts.signal);
+  }
+
+  if (toolName === 'analyze_timeless_socket') {
+    const { runAnalyzeTimelessSocketTool } = await import('./timelessTool');
+    return runAnalyzeTimelessSocketTool(args, store, { signal: opts.signal, onProgress: opts.onProgress });
   }
 
   const enginePref = typeof args.engine === 'string' ? args.engine : 'auto';

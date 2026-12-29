@@ -391,6 +391,7 @@ export function rankTimelessSeeds(
       if (desecratedIds.length > 1 && s1 < colCount && selectedColLookup[s1] === 1 && s1 !== dCol0) dCol1 = s1;
     }
 
+    let unmappedCount = 0;
     for (let i = 0; i < selLen; i += 1) {
       const col = selectedCols[i];
       if (col === dCol0) {
@@ -407,7 +408,10 @@ export function rankTimelessSeeds(
       }
       const pal = matrix[base + col];
       rowVals[i] = pal;
-      if (pal === 0) continue;
+      if (pal === 0) {
+        unmappedCount += 1;
+        continue;
+      }
       dps100 -= selLostDps100[i];
       ehp100 -= selLostEhp100[i];
       const prev = counts[pal];
@@ -462,6 +466,7 @@ export function rankTimelessSeeds(
           // Previously unmapped node is now conquered by the Desecrated override, so subtract its original loss.
           dps100 -= selLostDps100[idx];
           ehp100 -= selLostEhp100[idx];
+          unmappedCount -= 1;
         }
         rowVals[idx] = 0;
         if (di === 0) dCol0 = selectedCols[idx];
@@ -521,15 +526,17 @@ export function rankTimelessSeeds(
           if (c > 0) sig += `${sig ? ',' : ''}${pal}x${c}`;
         }
         // On partial local records, include unmapped selected columns so rows with different removal losses do not merge.
-        let unmappedMask = '';
-        for (let i = 0; i < selLen; i += 1) {
-          const col = selectedCols[i];
-          if (rowVals[i] === 0 && col !== dCol0 && col !== dCol1) {
-            unmappedMask += `${unmappedMask ? ',' : ''}${col}`;
+        if (unmappedCount > 0) {
+          let unmappedMask = '';
+          for (let i = 0; i < selLen; i += 1) {
+            const col = selectedCols[i];
+            if (rowVals[i] === 0 && col !== dCol0 && col !== dCol1) {
+              unmappedMask += `${unmappedMask ? ',' : ''}${col}`;
+            }
           }
-        }
-        if (unmappedMask) {
-          sig += `|u:${unmappedMask}`;
+          if (unmappedMask) {
+            sig += `|u:${unmappedMask}`;
+          }
         }
       }
       if (desecratedIds.length > 0) {
