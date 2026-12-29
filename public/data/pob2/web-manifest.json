@@ -9,19 +9,20 @@
     "coverage": "pob2-generated-data-at-commit"
   },
   "desktopBundleSha256": "6900a5cd35a33efd4aa402dd36af6bf949cfa8adcd56d435931cc8c2d278b261",
-  "files": 1301,
+  "files": 1302,
   "wlModules": [
     "__wl_host/wl/calcs.lua",
     "__wl_host/wl/core.lua",
     "__wl_host/wl/import_character.lua",
     "__wl_host/wl/items.lua",
     "__wl_host/wl/optimize.lua",
-    "__wl_host/wl/power.lua"
+    "__wl_host/wl/power.lua",
+    "__wl_host/wl/timeless.lua"
   ],
-  "rawBytes": 49889933,
-  "bundleBytes": 6185877,
-  "bundleSha256": "9e9e5acc0e4903ebc9083f69a150b27981d524f1787644145a5fed93a99e425e",
-  "containerSha256": "73fdfe6ad26c3dbf0772a73d1f9b9b583019371ad4e907241bcb0a32f55fe7e7",
+  "rawBytes": 49915126,
+  "bundleBytes": 6192020,
+  "bundleSha256": "537fc64bcb10a52e4d1b72f42cd3922728cc4934319c07d9de7e3e76488a3397",
+  "containerSha256": "10028308bf966a619deb679d73b7bfd20d23bd8e6156bf197926e3241d2e7efc",
   "transpiledCompoundOps": 28,
   "transpiledOptChainOps": 16,
   "transpiledBareContinueOps": 4,

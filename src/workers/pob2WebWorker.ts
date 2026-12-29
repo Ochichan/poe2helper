@@ -233,7 +233,7 @@ const ALLOWED_WEB_POB2_METHODS = new Set([
   'itemAffixes', 'itemBases', 'itemSwapPower', 'itemTypes', 'loadBuild', 'newBuild', 'nodePower',
   'outputs', 'parseItem', 'powerBase', 'rareTemplate', 'rareTemplates', 'scanUniqueSynergies',
   'setCalcMode', 'setCalcsSkill', 'setConfig', 'setFullDps', 'setItemRolls', 'setMainSkill',
-  'slotNames', 'socketables', 'statBreakdown', 'status', 'uniqueItem', 'uniques',
+  'slotNames', 'socketables', 'statBreakdown', 'status', 'timelessProbe', 'uniqueItem', 'uniques',
 ]);
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {

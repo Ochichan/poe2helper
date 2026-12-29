@@ -49,6 +49,7 @@ pub const POB2_METHODS: &[&str] = &[
     "socketables",
     "statBreakdown",
     "status",
+    "timelessProbe",
     "uniqueItem",
     "uniques",
 ];

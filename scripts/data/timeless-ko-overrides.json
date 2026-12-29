@@ -1,0 +1,999 @@
+{
+  "source": {
+    "name": "poe2db.tw (PoE 2 1.0.1 client strings)",
+    "pages": [
+      "https://poe2db.tw/us/Heroic_Tragedy",
+      "https://poe2db.tw/kr/Heroic_Tragedy",
+      "https://poe2db.tw/us/Undying_Hate",
+      "https://poe2db.tw/kr/Undying_Hate"
+    ],
+    "capturedAt": "2026-12-29"
+  },
+  "desecratedOverrides": [
+    {
+      "id": "abyss_notable_override_1",
+      "hash": 32578,
+      "nameEn": "Ephemeral Contact",
+      "nameKo": "덧없는 접촉",
+      "statsEn": [
+        "+1% to all maximum Resistances if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 모든 저항 최대치 +1%"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_2",
+      "hash": 50654,
+      "nameEn": "Ancient Reserve",
+      "nameKo": "고대 저수지",
+      "statsEn": [
+        "Non-Instant skills with Cooldowns have +1 Cooldown use if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 재사용 대기시간이 있는 비-즉시 시전 스킬의 재사용 횟수 +1회"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_3",
+      "hash": 45061,
+      "nameEn": "Unburdened Shadow",
+      "nameKo": "굴레를 벗은 그림자",
+      "statsEn": [
+        "Ignore all Movement Penalties from Armour if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방어구의 모든 이동 페널티 무시"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_4",
+      "hash": 15375,
+      "nameEn": "Unbuckling Resilience",
+      "nameKo": "휘청이지 않는 탄력성",
+      "statsEn": [
+        "+1 to Maximum Endurance Charges if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 인내 충전 최대치 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_5",
+      "hash": 24389,
+      "nameEn": "Uncompromising Efficacy",
+      "nameKo": "타협하지 않는 효력",
+      "statsEn": [
+        "+1 to Maximum Power Charges if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 권능 충전 최대치 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_6",
+      "hash": 14833,
+      "nameEn": "Unfettered Hysteria",
+      "nameKo": "제약 없는 발작",
+      "statsEn": [
+        "+1 to Maximum Frenzy Charges if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 격분 충전 최대치 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_7",
+      "hash": 11615,
+      "nameEn": "Enduring Threats",
+      "nameKo": "인내의 위협",
+      "statsEn": [
+        "Warcries Empower an additional Attack if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 함성이 추가 공격 1회 강화"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_8",
+      "hash": 9390,
+      "nameEn": "Calloused Marrow",
+      "nameKo": "못 박인 골수",
+      "statsEn": [
+        "5% increased maximum Life if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_9",
+      "hash": 26534,
+      "nameEn": "Vainglorious",
+      "nameKo": "허영심",
+      "statsEn": [
+        "40% increased Glory generation if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 영광 생성 40% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_10",
+      "hash": 63475,
+      "nameEn": "Twisted Steel",
+      "nameKo": "뒤틀린 강철",
+      "statsEn": [
+        "+40% of Armour also applies to Elemental Damage if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방어도의 +40%가 원소 피해에도 적용"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_11",
+      "hash": 57206,
+      "nameEn": "Grand Tribute",
+      "nameKo": "거창한 공물",
+      "statsEn": [
+        "Remnants can be collected from 80% further away if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 잔류물을 80% 더 먼 곳에서 획득할 수 있음"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_12",
+      "hash": 55477,
+      "nameEn": "Toll of Agony",
+      "nameKo": "고통의 대가",
+      "statsEn": [
+        "5% of Thorns Damage Leeched as Life if you have at least 100 Tribute",
+        "25% chance for Thorns to Retaliate against Non-Melee Hits if you have at least 200 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 가시 피해의 5%를 생명력으로 흡수",
+        "공물 점수가 200 이상인 경우 가시가 비-근접 명중에 대해 25% 확률로 보복"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_13",
+      "hash": 4617,
+      "nameEn": "Deep Venom",
+      "nameKo": "깊은 독액",
+      "statsEn": [
+        "Targets can be affected by +1 of your Poisons at the same time if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 대상이 동시에 영향을 받을 수 있는 플레이어의 중독 효과 개수 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_14",
+      "hash": 11642,
+      "nameEn": "Unrighteous Rally",
+      "nameKo": "부당한 집결",
+      "statsEn": [
+        "Minions Revive 20% faster if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 소환수의 부활 속도 20% 가속"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_15",
+      "hash": 38544,
+      "nameEn": "Terse Curses",
+      "nameKo": "간결한 저주",
+      "statsEn": [
+        "50% increased Curse Duration if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 저주 지속시간 50% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_16",
+      "hash": 58943,
+      "nameEn": "Heightened Shadows",
+      "nameKo": "고조된 그림자",
+      "statsEn": [
+        "15% increased Aura Magnitudes if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 오라 강도 15% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_17",
+      "hash": 55791,
+      "nameEn": "Stratified Wards",
+      "nameKo": "계층화된 수호",
+      "statsEn": [
+        "Charms gain 1 charges per Second if you have at least 200 Tribute",
+        "+1 Charm Slot if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 200 이상인 경우 1초마다 호신부 1 충전",
+        "공물 점수가 100 이상인 경우 호신부 슬롯 +1개"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_18",
+      "hash": 58078,
+      "nameEn": "Unsavored Feast",
+      "nameKo": "음미하지 못할 연회",
+      "statsEn": [
+        "Leech Life 35% faster if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 흡수 속도 35% 가속"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_19",
+      "hash": 20452,
+      "nameEn": "Certain Hand",
+      "nameKo": "어떤 손",
+      "statsEn": [
+        "20% increased Block chance if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 막기 확률 20% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_20",
+      "hash": 25341,
+      "nameEn": "Diabolical Opportunity",
+      "nameKo": "극악무도한 기회",
+      "statsEn": [
+        "5% increased Maximum Mana if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 마나 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_21",
+      "hash": 46501,
+      "nameEn": "Spiritkeeper",
+      "nameKo": "혼백수호자",
+      "statsEn": [
+        "8% increased Spirit if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 정신력 최대치 8% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_22",
+      "hash": 63656,
+      "nameEn": "Grim Grit",
+      "nameKo": "근엄한 근성",
+      "statsEn": [
+        "5% increased maximum Life if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_23",
+      "hash": 34953,
+      "nameEn": "Lavish Soul",
+      "nameKo": "아낌없는 영혼",
+      "statsEn": [
+        "5% increased Maximum Mana if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 마나 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_24",
+      "hash": 64435,
+      "nameEn": "Kingslayer",
+      "nameKo": "왕 처형자",
+      "statsEn": [
+        "50% increased Damage with Hits against Rare and Unique Enemies if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 희귀 및 고유 적에 대한 명중 피해 50% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_25",
+      "hash": 12628,
+      "nameEn": "Twice Bled",
+      "nameKo": "두 번의 출혈",
+      "statsEn": [
+        "20% of Physical Damage prevented Recouped as Life if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방지한 물리 피해의 20%를 생명력으로 회생"
+      ]
+    }
+  ],
+  "koreanByNameEn": {
+    "Abyssal Conduit": {
+      "nameKo": "심연의 도관",
+      "statsKo": [
+        "공물 점수 10당 마나 소모 효율 2% 증가"
+      ]
+    },
+    "Aim for the Jugular": {
+      "nameKo": "경정맥 노리기",
+      "statsKo": [
+        "일반 정확도 30% 증가",
+        "플레이어가 유발하는 출혈의 강도 10% 증가"
+      ]
+    },
+    "Ambivalent Command": {
+      "nameKo": "엇갈리는 명령",
+      "statsKo": [
+        "공물 점수 10당 소환수의 재사용 대기시간 회복 속도 4% 증가",
+        "소환수가 명령을 따를 때 플레이어의 공물 점수 10당 생명력의 2% 상실"
+      ]
+    },
+    "Ancient Bastion": {
+      "nameKo": "고대 보루",
+      "statsKo": [
+        "공물 점수 25당 에너지 보호막 재충전 속도 2% 감소",
+        "공물 점수 10당 에너지 보호막 최대치 4% 증가"
+      ]
+    },
+    "Ancient Reserve": {
+      "nameKo": "고대 저수지",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 재사용 대기시간이 있는 비-즉시 시전 스킬의 재사용 횟수 +1회"
+      ]
+    },
+    "Arcane Ascension": {
+      "nameKo": "비전의 상승",
+      "statsKo": [
+        "공물 점수 20당 최대 생명력의 1%를 에너지 보호막으로 전환"
+      ]
+    },
+    "Barbed Allegiance": {
+      "nameKo": "가시 돋친 동맹",
+      "statsKo": [
+        "공물 점수 50당 가시 치명타 명중 확률 +0.5%",
+        "공물 점수 10당 가시 피해 2% 증가"
+      ]
+    },
+    "Black Scythe Training": {
+      "nameKo": "검은 낫의 교육",
+      "statsKo": [
+        "힘으로 인한 기본 보너스 받지 않음",
+        "힘 2당 에너지 보호막 1% 증가"
+      ]
+    },
+    "Boneshedder": {
+      "nameKo": "탈골기",
+      "statsKo": [
+        "투사체가 갈라질 때 공물 점수 10당 10%의 확률로 투사체 1개 추가 생성"
+      ]
+    },
+    "Born of Middengard": {
+      "nameKo": "미덴가르드 태생",
+      "statsKo": [
+        "방어도 40% 증가",
+        "냉기 저항 +10%"
+      ]
+    },
+    "Buried Animosity": {
+      "nameKo": "묻힌 적개심",
+      "statsKo": [
+        "공물 점수 50당 격노 최대치 +1",
+        "공물 점수 10당 기본적으로 상실하는 격노를 2% 더 느리게 상실"
+      ]
+    },
+    "Calloused Marrow": {
+      "nameKo": "못 박인 골수",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 최대치 5% 증가"
+      ]
+    },
+    "Certain Hand": {
+      "nameKo": "어떤 손",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 막기 확률 20% 증가"
+      ]
+    },
+    "Circular Teachings": {
+      "nameKo": "원의 가르침",
+      "statsKo": [
+        "민첩으로 인한 기본 보너스 받지 않음",
+        "민첩 2당 방어도 1% 증가"
+      ]
+    },
+    "Confined Exaltation": {
+      "nameKo": "한정된 환희",
+      "statsKo": [
+        "공물 점수 20당 스킬의 정신력 점유 효율 1% 증가",
+        "공물 점수 10당 접근 효과 범위 2% 감소"
+      ]
+    },
+    "Corrupted Vision": {
+      "nameKo": "타락한 시야",
+      "statsKo": [
+        "주문 치명타 명중 확률 30% 증가",
+        "명중 시 5%의 확률로 적 실명 유발"
+      ]
+    },
+    "Creature of Death": {
+      "nameKo": "죽음의 생물",
+      "statsKo": [
+        "공물 점수 10당 받은 피해의 1%를 생명력으로 회생",
+        "처치 시 공물 점수 50당 생명력 최대치의 1% 회복"
+      ]
+    },
+    "Creature of Magic": {
+      "nameKo": "마법의 생물",
+      "statsKo": [
+        "공물 점수 10당 받은 피해의 1%를 마나로 회생",
+        "처치 시 공물 점수 50당 마나 최대치의 1% 회복"
+      ]
+    },
+    "Cruel Strength": {
+      "nameKo": "잔혹한 힘",
+      "statsKo": [
+        "공물 점수 25당 힘 +2",
+        "공물 점수 10당 기절 축적 2% 증가"
+      ]
+    },
+    "Deep Venom": {
+      "nameKo": "깊은 독액",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 대상이 동시에 영향을 받을 수 있는 플레이어의 중독 효과 개수 +1"
+      ]
+    },
+    "Deformed Steel": {
+      "nameKo": "변형된 강철",
+      "statsKo": [
+        "공물 점수 25당 기절 한계치 5% 증가",
+        "공물 점수 10당 방어도 2% 증가"
+      ]
+    },
+    "Derogatory Gaze": {
+      "nameKo": "경멸하는 눈길",
+      "statsKo": [
+        "공물 점수 25당 정확도 3% 감소",
+        "공물 점수 10당 공격의 치명타 명중 확률 5% 증가"
+      ]
+    },
+    "Diabolical Opportunity": {
+      "nameKo": "극악무도한 기회",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 마나 최대치 5% 증가"
+      ]
+    },
+    "Disciple of Darkness": {
+      "nameKo": "어둠의 신봉자",
+      "statsKo": [
+        "공물 점수 20% 증가"
+      ]
+    },
+    "Domineering Commands": {
+      "nameKo": "군림하는 명령",
+      "statsKo": [
+        "공물 점수 10당 강화된 공격이 주는 피해 2% 증가",
+        "공물 점수 25당 함성 속도 4% 증가"
+      ]
+    },
+    "Dreadful Fortitude": {
+      "nameKo": "무시무시한 강건함",
+      "statsKo": [
+        "공물 점수 10당 강력 기절 축적이 떨어지는 속도 1% 가속",
+        "공물 점수 25당 장착한 방패로 얻는 방어도, 회피, 에너지 보호막 5% 증가"
+      ]
+    },
+    "Druidic Alliance": {
+      "nameKo": "드루이드의 동맹",
+      "statsKo": [
+        "카오스 저항 +7%",
+        "토템 피해 40% 증가"
+      ]
+    },
+    "Druidic Training": {
+      "nameKo": "드루이드의 훈련",
+      "statsKo": [
+        "주문 피해 40% 증가",
+        "플라스크 및 호신부 충전량 10% 증가"
+      ]
+    },
+    "Enduring Threats": {
+      "nameKo": "인내의 위협",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 함성이 추가 공격 1회 강화"
+      ]
+    },
+    "Ephemeral Contact": {
+      "nameKo": "덧없는 접촉",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 모든 저항 최대치 +1%"
+      ]
+    },
+    "Expedited Horrors": {
+      "nameKo": "가속된 공포",
+      "statsKo": [
+        "공물 점수 20당 저주 활성화 속도 3% 가속",
+        "공물 점수 10당 저주 지속시간 3% 증가"
+      ]
+    },
+    "Fast Rot": {
+      "nameKo": "빠른 부패",
+      "statsKo": [
+        "공물 점수 10당 플레이어가 유발하는 피해를 주는 상태 이상의 강도 2% 증가",
+        "적에게 적용되는 피해를 주는 상태 이상의 지속시간 공물 점수 10당 1% 감소"
+      ]
+    },
+    "Fiery Leadership": {
+      "nameKo": "타오르는 통솔력",
+      "statsKo": [
+        "인화성 강도 40% 증가",
+        "소환수 모든 원소 저항 +15%"
+      ]
+    },
+    "Fight as One": {
+      "nameKo": "하나 되어 싸운다",
+      "statsKo": [
+        "일반 정확도 8% 증가",
+        "소환수가 주는 피해 40% 증가"
+      ]
+    },
+    "Firedancer": {
+      "nameKo": "불춤꾼",
+      "statsKo": [
+        "회피 40% 증가",
+        "화염 저항 +10%"
+      ]
+    },
+    "Force of Will": {
+      "nameKo": "의지의 힘",
+      "statsKo": [
+        "최대 마나 2% 증가",
+        "기절 축적 30% 증가"
+      ]
+    },
+    "Forceful Energies": {
+      "nameKo": "강한 에너지",
+      "statsKo": [
+        "시전 속도 10% 증가",
+        "대상을 관통할 초과 확률 +10%"
+      ]
+    },
+    "Furs and Leather": {
+      "nameKo": "모피와 가죽",
+      "statsKo": [
+        "냉기 저항 최대치 +2%",
+        "플레이어에게 적용되는 감전 지속시간 10% 감소"
+      ]
+    },
+    "Gluttonous Presence": {
+      "nameKo": "걸신들린 존재",
+      "statsKo": [
+        "공물 점수 10당 생명력 회복 속도 2% 증가"
+      ]
+    },
+    "Grand Tribute": {
+      "nameKo": "거창한 공물",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 잔류물을 80% 더 먼 곳에서 획득할 수 있음"
+      ]
+    },
+    "Grim Grit": {
+      "nameKo": "근엄한 근성",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 최대치 5% 증가"
+      ]
+    },
+    "Guerilla Warfare": {
+      "nameKo": "유격전",
+      "statsKo": [
+        "감전 확률 40% 증가",
+        "토템 생명력 15% 증가"
+      ]
+    },
+    "Heightened Shadows": {
+      "nameKo": "고조된 그림자",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 오라 강도 15% 증가"
+      ]
+    },
+    "Hollow Bones": {
+      "nameKo": "속이 빈 뼈",
+      "statsKo": [
+        "공물 점수 25당 회피의 2%와 동일한 튕겨내기 평점 획득",
+        "공물 점수 10당 회피 2% 증가"
+      ]
+    },
+    "I Have Darkvision": {
+      "nameKo": "암흑시야",
+      "statsKo": [
+        "공물 점수 10당 정확도 2% 증가",
+        "공물 점수 10당 시야 반경 2% 감소"
+      ]
+    },
+    "Kalguuran Forged": {
+      "nameKo": "칼구르의 작품",
+      "statsKo": [
+        "화염 저항 최대치 +2%",
+        "플레이어에게 적용되는 동결 지속시간 10% 감소"
+      ]
+    },
+    "Kingslayer": {
+      "nameKo": "왕 처형자",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 희귀 및 고유 적에 대한 명중 피해 50% 증가"
+      ]
+    },
+    "Knightly Tenets": {
+      "nameKo": "기사의 신조",
+      "statsKo": [
+        "지능으로 인한 기본 보너스 받지 않음",
+        "지능 2당 회피 1% 증가"
+      ]
+    },
+    "Lavish Soul": {
+      "nameKo": "아낌없는 영혼",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 마나 최대치 5% 증가"
+      ]
+    },
+    "Mercenary's Lot": {
+      "nameKo": "용병의 운명",
+      "statsKo": [
+        "공격 속도 10% 증가",
+        "기절 한계치 15% 증가"
+      ]
+    },
+    "Mystic Brew": {
+      "nameKo": "신비한 조제물",
+      "statsKo": [
+        "공물 점수 25당 플라스크 효과 지속시간 3% 증가",
+        "공물 점수 10당 플라스크로 얻는 생명력과 마나 회복 1% 증가"
+      ]
+    },
+    "Natural Energies": {
+      "nameKo": "자연의 에너지",
+      "statsKo": [
+        "에너지 보호막 최대치 40% 증가",
+        "번개 저항 +10%"
+      ]
+    },
+    "Oaken Form": {
+      "nameKo": "참나무 형상",
+      "statsKo": [
+        "호신부 효과 지속시간 10% 증가",
+        "받은 피해의 10%를 생명력으로 회생"
+      ]
+    },
+    "One for the Road": {
+      "nameKo": "마지막 한 잔",
+      "statsKo": [
+        "플라스크 효과 지속시간 30% 증가",
+        "함성 재사용 대기시간 회복 속도 15% 증가"
+      ]
+    },
+    "Opportunistic Dexterity": {
+      "nameKo": "기회주의적 민첩",
+      "statsKo": [
+        "공물 점수 25당 민첩 +2",
+        "공물 점수 10당 흘려보내기 디버프 지속시간 2% 증가"
+      ]
+    },
+    "Quickened Corpses": {
+      "nameKo": "빨라진 시신",
+      "statsKo": [
+        "공물 점수 50당 소환수의 공격 및 시전 속도 3% 증가",
+        "공물 점수 10당 소환수가 주는 피해 1% 증가"
+      ]
+    },
+    "Ravenous Mind": {
+      "nameKo": "굶주린 정신",
+      "statsKo": [
+        "공물 점수 10당 마나 회복 속도 2% 증가"
+      ]
+    },
+    "Resilient Wards": {
+      "nameKo": "탄력적인 수호",
+      "statsKo": [
+        "공물 점수 25당 호신부 효과 지속시간 3% 증가",
+        "공물 점수 10당 자신에게 적용된 호신부의 효과 1% 증가"
+      ]
+    },
+    "Rune Knight": {
+      "nameKo": "룬 기사",
+      "statsKo": [
+        "주문 치명타 피해 보너스 15% 증가",
+        "근접 피해 40% 증가"
+      ]
+    },
+    "Runic Flows": {
+      "nameKo": "룬의 흐름",
+      "statsKo": [
+        "저주 지속시간 10% 증가",
+        "1초마다 생명력의 1.5% 재생"
+      ]
+    },
+    "Runic Tattoos": {
+      "nameKo": "룬 문신",
+      "statsKo": [
+        "마나 재생 속도 30% 증가",
+        "원소 상태 이상 한계치 15% 증가"
+      ]
+    },
+    "Sacrifice of Blood": {
+      "nameKo": "피의 희생",
+      "statsKo": [
+        "지난 4초 동안 사용한 생명력 16당 1초마다 생명력 1 재생",
+        "스킬의 생명력 비용 20% 증폭"
+      ]
+    },
+    "Sacrifice of Flesh": {
+      "nameKo": "육체의 희생",
+      "statsKo": [
+        "명중 피해를 받을 때 생명력 상실량의 20%가 예방되고, 이후 이 방식으로 예방된 생명력 상실량의 150%가 4초에 걸쳐 상실됨"
+      ]
+    },
+    "Sacrifice of Loyalty": {
+      "nameKo": "충성의 희생",
+      "statsKo": [
+        "언데드 소환수의 총 위세 2당 주는 피해 1% 증폭",
+        "언데드 소환수의 최대 생명력 25% 감폭"
+      ]
+    },
+    "Sacrifice of Mind": {
+      "nameKo": "정신의 희생",
+      "statsKo": [
+        "재생으로 인한 마나 회복이 마나 최대치 이상으로 넘침",
+        "마나 재생 속도 50% 감폭"
+      ]
+    },
+    "Sacrifice of Sight": {
+      "nameKo": "시야의 희생",
+      "statsKo": [
+        "투사체가 다음 중 하나를 무작위로 수행:",
+        "• 1회 추가로 갈라짐",
+        "• 1회 추가 연쇄",
+        "• 지형으로 인해 1회 추가 연쇄",
+        "• 대상과 충돌하지 않음"
+      ]
+    },
+    "Scorched Earth": {
+      "nameKo": "그을린 대지",
+      "statsKo": [
+        "화염 피해 40% 증가",
+        "지능 +15"
+      ]
+    },
+    "Sensible Precautions": {
+      "nameKo": "분별 있는 조심성",
+      "statsKo": [
+        "막기 확률 6% 증가",
+        "플라스크로 회복하는 생명력 40% 증가"
+      ]
+    },
+    "Siege Mentality": {
+      "nameKo": "포위 심리",
+      "statsKo": [
+        "에너지 보호막 재충전 시작 속도 10% 가속",
+        "파괴되는 방어구 40% 증가"
+      ]
+    },
+    "Spider's Lesson": {
+      "nameKo": "거미의 교훈",
+      "statsKo": [
+        "카오스 피해 37% 증가",
+        "투사체가 6%의 확률로 지형으로 인해 1회 추가 연쇄"
+      ]
+    },
+    "Spiritkeeper": {
+      "nameKo": "혼백수호자",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 정신력 최대치 8% 증가"
+      ]
+    },
+    "Steel Bastion": {
+      "nameKo": "강철 보루",
+      "statsKo": [
+        "원소 피해 40% 증가",
+        "장착한 방패로 얻는 방어도, 회피, 에너지 보호막 20% 증가"
+      ]
+    },
+    "Steel and Sorcery": {
+      "nameKo": "강철과 마법",
+      "statsKo": [
+        "플레이어가 유발하는 출혈의 강도 20% 증가",
+        "플레이어에게 적용되는 비전 쇄도 효과 10% 증가"
+      ]
+    },
+    "Stormtossed Voyager": {
+      "nameKo": "폭풍에 시달리는 여행자",
+      "statsKo": [
+        "번개 저항 최대치 +2%",
+        "플레이어에게 적용되는 점화 지속시간 10% 감소"
+      ]
+    },
+    "Stratified Wards": {
+      "nameKo": "계층화된 수호",
+      "statsKo": [
+        "공물 점수가 200 이상인 경우 1초마다 호신부 1 충전",
+        "공물 점수가 100 이상인 경우 호신부 슬롯 +1개"
+      ]
+    },
+    "Sudden Hail": {
+      "nameKo": "갑작스러운 우박",
+      "statsKo": [
+        "투사체 속도 8% 증가",
+        "동결 축적 30% 증가"
+      ]
+    },
+    "Summer Meadows": {
+      "nameKo": "여름 풀밭",
+      "statsKo": [
+        "회피 15% 증가",
+        "소환수 최대 생명력 30% 증가"
+      ]
+    },
+    "Survival Plan": {
+      "nameKo": "생존 계획",
+      "statsKo": [
+        "최대 생명력 2% 증가",
+        "플라스크로 얻는 마나 회복 40% 증가"
+      ]
+    },
+    "Targeted Strike": {
+      "nameKo": "표적 타격",
+      "statsKo": [
+        "스킬 효과 지속시간 8% 증가",
+        "플레이어의 징표 스킬의 효과 20% 증가"
+      ]
+    },
+    "Terse Curses": {
+      "nameKo": "간결한 저주",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 저주 지속시간 50% 증가"
+      ]
+    },
+    "Toll of Agony": {
+      "nameKo": "고통의 대가",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 가시 피해의 5%를 생명력으로 흡수",
+        "공물 점수가 200 이상인 경우 가시가 비-근접 명중에 대해 25% 확률로 보복"
+      ]
+    },
+    "Tribute": {
+      "nameKo": "공물 점수",
+      "statsKo": [
+        "공물 점수 +5"
+      ]
+    },
+    "Triskelion's Light": {
+      "nameKo": "트리스켈리온의 빛",
+      "statsKo": [
+        "냉기 노출 효과 10% 증가",
+        "강화된 공격이 주는 피해 50% 증가",
+        "화염 노출 효과 10% 증가",
+        "번개 노출 효과 10% 증가"
+      ]
+    },
+    "Twice Bled": {
+      "nameKo": "두 번의 출혈",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방지한 물리 피해의 20%를 생명력으로 회생"
+      ]
+    },
+    "Twisted Steel": {
+      "nameKo": "뒤틀린 강철",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방어도의 +40%가 원소 피해에도 적용"
+      ]
+    },
+    "Unbuckling Resilience": {
+      "nameKo": "휘청이지 않는 탄력성",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 인내 충전 최대치 +1"
+      ]
+    },
+    "Unburdened Shadow": {
+      "nameKo": "굴레를 벗은 그림자",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방어구의 모든 이동 페널티 무시"
+      ]
+    },
+    "Uncompromising Efficacy": {
+      "nameKo": "타협하지 않는 효력",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 권능 충전 최대치 +1"
+      ]
+    },
+    "Unfettered Hysteria": {
+      "nameKo": "제약 없는 발작",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 격분 충전 최대치 +1"
+      ]
+    },
+    "Unfiltered Brutality": {
+      "nameKo": "여과 없는 잔인성",
+      "statsKo": [
+        "공물 점수 10당 공격 피해 8% 증가",
+        "공물 점수 10당 받는 피해 1% 증가"
+      ]
+    },
+    "Unreal Potential": {
+      "nameKo": "비현실적 잠재력",
+      "statsKo": [
+        "충전 획득 시 공물 점수 10당 1% 확률로 충전 1개 추가 획득"
+      ]
+    },
+    "Unrestrained Intellect": {
+      "nameKo": "제약 없는 지성",
+      "statsKo": [
+        "공물 점수 10당 재사용 대기시간 회복 속도 1% 증가",
+        "공물 점수 25당 지능 +2"
+      ]
+    },
+    "Unrighteous Rally": {
+      "nameKo": "부당한 집결",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 소환수의 부활 속도 20% 가속"
+      ]
+    },
+    "Unsavored Feast": {
+      "nameKo": "음미하지 못할 연회",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 흡수 속도 35% 가속"
+      ]
+    },
+    "Vainglorious": {
+      "nameKo": "허영심",
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 영광 생성 40% 증가"
+      ]
+    },
+    "Vorana's Fury": {
+      "nameKo": "보라나의 광분",
+      "statsKo": [
+        "투사체 피해 40% 증가",
+        "근접 명중 시 격노 1 획득"
+      ]
+    },
+    "War Tactics": {
+      "nameKo": "병법",
+      "statsKo": [
+        "마나 재생 속도 20% 증가",
+        "물리 피해 40% 증가"
+      ]
+    },
+    "War of Attrition": {
+      "nameKo": "소모전",
+      "statsKo": [
+        "생명력 흡수량 10% 증가",
+        "플레이어가 유발하는 중독의 강도 20% 증가"
+      ]
+    },
+    "Winter Forest": {
+      "nameKo": "겨울 숲",
+      "statsKo": [
+        "냉기 피해 40% 증가",
+        "민첩 +15"
+      ]
+    },
+    "Worthy Tithes": {
+      "nameKo": "가치 있는 십일조",
+      "statsKo": [
+        "공물 점수 10당 플레이어가 생성하는 잔류물의 효과 2% 증가"
+      ]
+    },
+    "Wrest Control": {
+      "nameKo": "통제력 강탈",
+      "statsKo": [
+        "번개 피해 40% 증가",
+        "힘 +15"
+      ]
+    }
+  }
+}

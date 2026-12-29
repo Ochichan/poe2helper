@@ -1,0 +1,5188 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "generatedBy": "scripts/sync-timeless-catalog.mjs",
+    "pob2Repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+    "pob2Commit": "cce19dded62c037ef570ebbcb7080dc18adb83cb",
+    "pob2BundleSha256": "6900a5cd35a33efd4aa402dd36af6bf949cfa8adcd56d435931cc8c2d278b261",
+    "koOverridesSha256": "499ac2f0388a445d7b1ea69b40cd1c043186acfc4a3d875e94d89bbd6d35eef6",
+    "veryLargeBaseRadius": 1500,
+    "distanceMultiplier": 0.84,
+    "veryLargeEffectiveRadius": 1260
+  },
+  "families": {
+    "heroic": {
+      "id": "heroic",
+      "nameEn": "Heroic Tragedy",
+      "nameKo": "영웅적인 비극",
+      "baseTypeEn": "Timeless Jewel",
+      "baseTypeKo": "무궁한 주얼",
+      "conquerorGroupEn": "Kalguur",
+      "conquerorGroupKo": "칼구르",
+      "seedMin": 100,
+      "seedMax": 8000,
+      "radiusLabel": "Very Large",
+      "effectiveRadius": 1260,
+      "supportsTribute": false,
+      "supportsDesecrated": false,
+      "leaders": [
+        {
+          "id": 1,
+          "nameEn": "Vorana",
+          "nameKo": "보라나",
+          "tradeStatId": "explicit.stat_3418580811|21",
+          "tradeTextEn": "Remembrancing # songworthy deeds by the line of Vorana\nPassives in radius are Conquered by the Kalguur",
+          "tradeTextKo": "보라나의 핏줄이 행한 노래로 남을 공적 #개 추모\n반경 내 패시브 스킬이 칼구르의 지배를 받음",
+          "keystone": {
+            "id": "kalguur_keystone_1",
+            "nameEn": "Black Scythe Training",
+            "nameKo": "검은 낫의 교육",
+            "statsEn": [
+              "Gain no inherent bonus from Strength",
+              "1% increased Energy Shield per 2 Strength"
+            ],
+            "statsKo": [
+              "힘으로 인한 기본 보너스 받지 않음",
+              "힘 2당 에너지 보호막 1% 증가"
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "nameEn": "Medved",
+          "nameKo": "메드베드",
+          "tradeStatId": "explicit.stat_3418580811|22",
+          "tradeTextEn": "Remembrancing # songworthy deeds by the line of Medved\nPassives in radius are Conquered by the Kalguur",
+          "tradeTextKo": "메드베드의 핏줄이 행한 노래로 남을 공적 #개 추모\n반경 내 패시브 스킬이 칼구르의 지배를 받음",
+          "keystone": {
+            "id": "kalguur_keystone_2",
+            "nameEn": "Circular Teachings",
+            "nameKo": "원의 가르침",
+            "statsEn": [
+              "Gain no inherent bonus from Dexterity",
+              "1% increased Armour per 2 Dexterity"
+            ],
+            "statsKo": [
+              "민첩으로 인한 기본 보너스 받지 않음",
+              "민첩 2당 방어도 1% 증가"
+            ]
+          }
+        },
+        {
+          "id": 3,
+          "nameEn": "Olroth",
+          "nameKo": "올로스",
+          "tradeStatId": "explicit.stat_3418580811|23",
+          "tradeTextEn": "Remembrancing # songworthy deeds by the line of Olroth\nPassives in radius are Conquered by the Kalguur",
+          "tradeTextKo": "올로스의 핏줄이 행한 노래로 남을 공적 #개 추모\n반경 내 패시브 스킬이 칼구르의 지배를 받음",
+          "keystone": {
+            "id": "kalguur_keystone_3",
+            "nameEn": "Knightly Tenets",
+            "nameKo": "기사의 신조",
+            "statsEn": [
+              "Gain no inherent bonus from Intelligence",
+              "1% increased Evasion Rating per 2 Intelligence"
+            ],
+            "statsKo": [
+              "지능으로 인한 기본 보너스 받지 않음",
+              "지능 2당 회피 1% 증가"
+            ]
+          }
+        }
+      ],
+      "notables": [
+        {
+          "id": "kalguur_notable1",
+          "nameEn": "Scorched Earth",
+          "nameKo": "그을린 대지",
+          "statsEn": [
+            "40% increased Fire Damage",
+            "+15 to Intelligence"
+          ],
+          "statsKo": [
+            "화염 피해 40% 증가",
+            "지능 +15"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable2",
+          "nameEn": "War Tactics",
+          "nameKo": "병법",
+          "statsEn": [
+            "20% increased Mana Regeneration Rate",
+            "40% increased Physical Damage"
+          ],
+          "statsKo": [
+            "마나 재생 속도 20% 증가",
+            "물리 피해 40% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable3",
+          "nameEn": "Kalguuran Forged",
+          "nameKo": "칼구르의 작품",
+          "statsEn": [
+            "+2% to Maximum Fire Resistance",
+            "10% reduced Freeze Duration on you"
+          ],
+          "statsKo": [
+            "화염 저항 최대치 +2%",
+            "플레이어에게 적용되는 동결 지속시간 10% 감소"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable4",
+          "nameEn": "Born of Middengard",
+          "nameKo": "미덴가르드 태생",
+          "statsEn": [
+            "40% increased Armour",
+            "+10% to Cold Resistance"
+          ],
+          "statsKo": [
+            "방어도 40% 증가",
+            "냉기 저항 +10%"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable5",
+          "nameEn": "Force of Will",
+          "nameKo": "의지의 힘",
+          "statsEn": [
+            "2% increased maximum Mana",
+            "30% increased Stun Buildup"
+          ],
+          "statsKo": [
+            "최대 마나 2% 증가",
+            "기절 축적 30% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable6",
+          "nameEn": "Runic Flows",
+          "nameKo": "룬의 흐름",
+          "statsEn": [
+            "10% increased Curse Duration",
+            "Regenerate 1.5% of maximum Life per second"
+          ],
+          "statsKo": [
+            "저주 지속시간 10% 증가",
+            "1초마다 생명력의 1.5% 재생"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable7",
+          "nameEn": "Siege Mentality",
+          "nameKo": "포위 심리",
+          "statsEn": [
+            "10% faster start of Energy Shield Recharge",
+            "Break 40% increased Armour"
+          ],
+          "statsKo": [
+            "에너지 보호막 재충전 시작 속도 10% 가속",
+            "파괴되는 방어구 40% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable8",
+          "nameEn": "Rune Knight",
+          "nameKo": "룬 기사",
+          "statsEn": [
+            "15% increased Critical Spell Damage Bonus",
+            "40% increased Melee Damage"
+          ],
+          "statsKo": [
+            "주문 치명타 피해 보너스 15% 증가",
+            "근접 피해 40% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable9",
+          "nameEn": "Fiery Leadership",
+          "nameKo": "타오르는 통솔력",
+          "statsEn": [
+            "40% increased Flammability Magnitude",
+            "Minions have +15% to all Elemental Resistances"
+          ],
+          "statsKo": [
+            "인화성 강도 40% 증가",
+            "소환수 모든 원소 저항 +15%"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable10",
+          "nameEn": "Druidic Alliance",
+          "nameKo": "드루이드의 동맹",
+          "statsEn": [
+            "+7% to Chaos Resistance",
+            "40% increased Totem Damage"
+          ],
+          "statsKo": [
+            "카오스 저항 +7%",
+            "토템 피해 40% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable11",
+          "nameEn": "Steel and Sorcery",
+          "nameKo": "강철과 마법",
+          "statsEn": [
+            "20% increased Magnitude of Bleeding you inflict",
+            "10% increased effect of Arcane Surge on you"
+          ],
+          "statsKo": [
+            "플레이어가 유발하는 출혈의 강도 20% 증가",
+            "플레이어에게 적용되는 비전 쇄도 효과 10% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable12",
+          "nameEn": "Triskelion's Light",
+          "nameKo": "트리스켈리온의 빛",
+          "statsEn": [
+            "10% increased Cold Exposure Effect",
+            "Empowered Attacks deal 50% increased Damage",
+            "10% increased Fire Exposure Effect",
+            "10% increased Lightning Exposure Effect"
+          ],
+          "statsKo": [
+            "냉기 노출 효과 10% 증가",
+            "강화된 공격이 주는 피해 50% 증가",
+            "화염 노출 효과 10% 증가",
+            "번개 노출 효과 10% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable13",
+          "nameEn": "Stormtossed Voyager",
+          "nameKo": "폭풍에 시달리는 여행자",
+          "statsEn": [
+            "+2% to Maximum Lightning Resistance",
+            "10% reduced Ignite Duration on you"
+          ],
+          "statsKo": [
+            "번개 저항 최대치 +2%",
+            "플레이어에게 적용되는 점화 지속시간 10% 감소"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable14",
+          "nameEn": "Wrest Control",
+          "nameKo": "통제력 강탈",
+          "statsEn": [
+            "40% increased Lightning Damage",
+            "+15 to Strength"
+          ],
+          "statsKo": [
+            "번개 피해 40% 증가",
+            "힘 +15"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable15",
+          "nameEn": "Firedancer",
+          "nameKo": "불춤꾼",
+          "statsEn": [
+            "40% increased Evasion Rating",
+            "+10% to Fire Resistance"
+          ],
+          "statsKo": [
+            "회피 40% 증가",
+            "화염 저항 +10%"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable16",
+          "nameEn": "Mercenary's Lot",
+          "nameKo": "용병의 운명",
+          "statsEn": [
+            "10% increased Attack Speed",
+            "15% increased Stun Threshold"
+          ],
+          "statsKo": [
+            "공격 속도 10% 증가",
+            "기절 한계치 15% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable17",
+          "nameEn": "Vorana's Fury",
+          "nameKo": "보라나의 광분",
+          "statsEn": [
+            "40% increased Projectile Damage",
+            "Gain 1 Rage on Melee Hit"
+          ],
+          "statsKo": [
+            "투사체 피해 40% 증가",
+            "근접 명중 시 격노 1 획득"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable18",
+          "nameEn": "Sensible Precautions",
+          "nameKo": "분별 있는 조심성",
+          "statsEn": [
+            "6% increased Block chance",
+            "40% increased Life Recovery from Flasks"
+          ],
+          "statsKo": [
+            "막기 확률 6% 증가",
+            "플라스크로 회복하는 생명력 40% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable19",
+          "nameEn": "Aim for the Jugular",
+          "nameKo": "경정맥 노리기",
+          "statsEn": [
+            "30% increased Accuracy Rating",
+            "10% increased Magnitude of Bleeding you inflict"
+          ],
+          "statsKo": [
+            "일반 정확도 30% 증가",
+            "플레이어가 유발하는 출혈의 강도 10% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable20",
+          "nameEn": "Survival Plan",
+          "nameKo": "생존 계획",
+          "statsEn": [
+            "2% increased maximum Life",
+            "40% increased Mana Recovery from Flasks"
+          ],
+          "statsKo": [
+            "최대 생명력 2% 증가",
+            "플라스크로 얻는 마나 회복 40% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable21",
+          "nameEn": "War of Attrition",
+          "nameKo": "소모전",
+          "statsEn": [
+            "10% increased amount of Life Leeched",
+            "20% increased Magnitude of Poison you inflict"
+          ],
+          "statsKo": [
+            "생명력 흡수량 10% 증가",
+            "플레이어가 유발하는 중독의 강도 20% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable22",
+          "nameEn": "Guerilla Warfare",
+          "nameKo": "유격전",
+          "statsEn": [
+            "40% increased chance to Shock",
+            "15% increased Totem Life"
+          ],
+          "statsKo": [
+            "감전 확률 40% 증가",
+            "토템 생명력 15% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable23",
+          "nameEn": "One for the Road",
+          "nameKo": "마지막 한 잔",
+          "statsEn": [
+            "30% increased Flask Effect Duration",
+            "15% increased Warcry Cooldown Recovery Rate"
+          ],
+          "statsKo": [
+            "플라스크 효과 지속시간 30% 증가",
+            "함성 재사용 대기시간 회복 속도 15% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable24",
+          "nameEn": "Targeted Strike",
+          "nameKo": "표적 타격",
+          "statsEn": [
+            "8% increased Skill Effect Duration",
+            "20% increased Effect of your Mark Skills"
+          ],
+          "statsKo": [
+            "스킬 효과 지속시간 8% 증가",
+            "플레이어의 징표 스킬의 효과 20% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable25",
+          "nameEn": "Steel Bastion",
+          "nameKo": "강철 보루",
+          "statsEn": [
+            "40% increased Elemental Damage",
+            "20% increased Armour, Evasion and Energy Shield from Equipped Shield"
+          ],
+          "statsKo": [
+            "원소 피해 40% 증가",
+            "장착한 방패로 얻는 방어도, 회피, 에너지 보호막 20% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable26",
+          "nameEn": "Forceful Energies",
+          "nameKo": "강한 에너지",
+          "statsEn": [
+            "10% increased Cast Speed",
+            "+10% Surpassing chance to Pierce a target"
+          ],
+          "statsKo": [
+            "시전 속도 10% 증가",
+            "대상을 관통할 초과 확률 +10%"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable27",
+          "nameEn": "Winter Forest",
+          "nameKo": "겨울 숲",
+          "statsEn": [
+            "40% increased Cold Damage",
+            "+15 to Dexterity"
+          ],
+          "statsKo": [
+            "냉기 피해 40% 증가",
+            "민첩 +15"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable28",
+          "nameEn": "Fight as One",
+          "nameKo": "하나 되어 싸운다",
+          "statsEn": [
+            "8% increased Accuracy Rating",
+            "Minions deal 40% increased Damage"
+          ],
+          "statsKo": [
+            "일반 정확도 8% 증가",
+            "소환수가 주는 피해 40% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable29",
+          "nameEn": "Summer Meadows",
+          "nameKo": "여름 풀밭",
+          "statsEn": [
+            "15% increased Evasion Rating",
+            "Minions have 30% increased maximum Life"
+          ],
+          "statsKo": [
+            "회피 15% 증가",
+            "소환수 최대 생명력 30% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable30",
+          "nameEn": "Druidic Training",
+          "nameKo": "드루이드의 훈련",
+          "statsEn": [
+            "40% increased Spell Damage",
+            "10% increased Flask and Charm Charges gained"
+          ],
+          "statsKo": [
+            "주문 피해 40% 증가",
+            "플라스크 및 호신부 충전량 10% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable31",
+          "nameEn": "Corrupted Vision",
+          "nameKo": "타락한 시야",
+          "statsEn": [
+            "30% increased Critical Hit Chance for Spells",
+            "5% chance to Blind Enemies on Hit"
+          ],
+          "statsKo": [
+            "주문 치명타 명중 확률 30% 증가",
+            "명중 시 5%의 확률로 적 실명 유발"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable32",
+          "nameEn": "Runic Tattoos",
+          "nameKo": "룬 문신",
+          "statsEn": [
+            "30% increased Mana Regeneration Rate",
+            "15% increased Elemental Ailment Threshold"
+          ],
+          "statsKo": [
+            "마나 재생 속도 30% 증가",
+            "원소 상태 이상 한계치 15% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable33",
+          "nameEn": "Furs and Leather",
+          "nameKo": "모피와 가죽",
+          "statsEn": [
+            "+2% to Maximum Cold Resistance",
+            "10% reduced Shock duration on you"
+          ],
+          "statsKo": [
+            "냉기 저항 최대치 +2%",
+            "플레이어에게 적용되는 감전 지속시간 10% 감소"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable34",
+          "nameEn": "Sudden Hail",
+          "nameKo": "갑작스러운 우박",
+          "statsEn": [
+            "8% increased Projectile Speed",
+            "30% increased Freeze Buildup"
+          ],
+          "statsKo": [
+            "투사체 속도 8% 증가",
+            "동결 축적 30% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable35",
+          "nameEn": "Natural Energies",
+          "nameKo": "자연의 에너지",
+          "statsEn": [
+            "40% increased maximum Energy Shield",
+            "+10% to Lightning Resistance"
+          ],
+          "statsKo": [
+            "에너지 보호막 최대치 40% 증가",
+            "번개 저항 +10%"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable36",
+          "nameEn": "Oaken Form",
+          "nameKo": "참나무 형상",
+          "statsEn": [
+            "10% increased Charm Effect Duration",
+            "10% of Damage taken Recouped as Life"
+          ],
+          "statsKo": [
+            "호신부 효과 지속시간 10% 증가",
+            "받은 피해의 10%를 생명력으로 회생"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "kalguur_notable37",
+          "nameEn": "Spider's Lesson",
+          "nameKo": "거미의 교훈",
+          "statsEn": [
+            "37% increased Chaos Damage",
+            "Projectiles have 6% chance to Chain an additional time from terrain"
+          ],
+          "statsKo": [
+            "카오스 피해 37% 증가",
+            "투사체가 6%의 확률로 지형으로 인해 1회 추가 연쇄"
+          ],
+          "rollable": true
+        }
+      ]
+    },
+    "hate": {
+      "id": "hate",
+      "nameEn": "Undying Hate",
+      "nameKo": "죽지 않는 증오",
+      "baseTypeEn": "Timeless Jewel",
+      "baseTypeKo": "무궁한 주얼",
+      "conquerorGroupEn": "Abyssals",
+      "conquerorGroupKo": "심연의 존재들",
+      "seedMin": 79,
+      "seedMax": 30977,
+      "radiusLabel": "Very Large",
+      "effectiveRadius": 1260,
+      "supportsTribute": true,
+      "supportsDesecrated": true,
+      "tributePerSmall": 5,
+      "tributePerAttribute": 3,
+      "leaders": [
+        {
+          "id": 1,
+          "nameEn": "Amanamu",
+          "nameKo": "아마나무",
+          "tradeStatId": "explicit.stat_3418580811|24",
+          "tradeTextEn": "Glorifying the defilement of # souls in tribute to Amanamu\nPassives in radius are Conquered by the Abyssals\nDesecration makes this item unstable",
+          "tradeTextKo": "아마나무에게 바치는 영혼 #개를 더럽힌 것을 찬미함\n반경 내 패시브 스킬이 심연의 존재들에게 정복됨\n훼손 시 이 아이템이 불안정해짐",
+          "keystone": {
+            "id": "abyss_keystone_1",
+            "nameEn": "Sacrifice of Flesh",
+            "nameKo": "육체의 희생",
+            "statsEn": [
+              "When taking damage from Hits, 20% of Life Loss is prevented, then 150% of Life Loss prevented this way is Lost over 4 seconds"
+            ],
+            "statsKo": [
+              "명중 피해를 받을 때 생명력 상실량의 20%가 예방되고, 이후 이 방식으로 예방된 생명력 상실량의 150%가 4초에 걸쳐 상실됨"
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "nameEn": "Kulemak",
+          "nameKo": "쿨레막",
+          "tradeStatId": "explicit.stat_3418580811|25",
+          "tradeTextEn": "Glorifying the defilement of # souls in tribute to Kulemak\nPassives in radius are Conquered by the Abyssals\nDesecration makes this item unstable",
+          "tradeTextKo": "쿨레막에게 바치는 영혼 #개를 더럽힌 것을 찬미함\n반경 내 패시브 스킬이 심연의 존재들에게 정복됨\n훼손 시 이 아이템이 불안정해짐",
+          "keystone": {
+            "id": "abyss_keystone_2",
+            "nameEn": "Sacrifice of Loyalty",
+            "nameKo": "충성의 희생",
+            "statsEn": [
+              "You deal 1% more Damage per 2 total Power of your Undead Minions",
+              "Undead Minions have 25% less maximum Life"
+            ],
+            "statsKo": [
+              "언데드 소환수의 총 위세 2당 주는 피해 1% 증폭",
+              "언데드 소환수의 최대 생명력 25% 감폭"
+            ]
+          }
+        },
+        {
+          "id": 3,
+          "nameEn": "Kurgal",
+          "nameKo": "쿠르갈",
+          "tradeStatId": "explicit.stat_3418580811|26",
+          "tradeTextEn": "Glorifying the defilement of # souls in tribute to Kurgal\nPassives in radius are Conquered by the Abyssals\nDesecration makes this item unstable",
+          "tradeTextKo": "쿠르갈에게 바치는 영혼 #개를 더럽힌 것을 찬미함\n반경 내 패시브 스킬이 심연의 존재들에게 정복됨\n훼손 시 이 아이템이 불안정해짐",
+          "keystone": {
+            "id": "abyss_keystone_3",
+            "nameEn": "Sacrifice of Mind",
+            "nameKo": "정신의 희생",
+            "statsEn": [
+              "Mana Recovery from Regeneration Overflows maximum Mana",
+              "50% less Mana Regeneration Rate"
+            ],
+            "statsKo": [
+              "재생으로 인한 마나 회복이 마나 최대치 이상으로 넘침",
+              "마나 재생 속도 50% 감폭"
+            ]
+          }
+        },
+        {
+          "id": 4,
+          "nameEn": "Tecrod",
+          "nameKo": "테크로드",
+          "tradeStatId": "explicit.stat_3418580811|27",
+          "tradeTextEn": "Glorifying the defilement of # souls in tribute to Tecrod\nPassives in radius are Conquered by the Abyssals\nDesecration makes this item unstable",
+          "tradeTextKo": "테크로드에게 바치는 영혼 #개를 더럽힌 것을 찬미함\n반경 내 패시브 스킬이 심연의 존재들에게 정복됨\n훼손 시 이 아이템이 불안정해짐",
+          "keystone": {
+            "id": "abyss_keystone_4",
+            "nameEn": "Sacrifice of Blood",
+            "nameKo": "피의 희생",
+            "statsEn": [
+              "Regenerate 1 Life per second per 16 Life spent in the past 4 seconds",
+              "20% more Life Cost of Skills"
+            ],
+            "statsKo": [
+              "지난 4초 동안 사용한 생명력 16당 1초마다 생명력 1 재생",
+              "스킬의 생명력 비용 20% 증폭"
+            ]
+          }
+        },
+        {
+          "id": 5,
+          "nameEn": "Ulaman",
+          "nameKo": "울라만",
+          "tradeStatId": "explicit.stat_3418580811|28",
+          "tradeTextEn": "Glorifying the defilement of # souls in tribute to Ulaman\nPassives in radius are Conquered by the Abyssals\nDesecration makes this item unstable",
+          "tradeTextKo": "울라만에게 바치는 영혼 #개를 더럽힌 것을 찬미함\n반경 내 패시브 스킬이 심연의 존재들에게 정복됨\n훼손 시 이 아이템이 불안정해짐",
+          "keystone": {
+            "id": "abyss_keystone_5",
+            "nameEn": "Sacrifice of Sight",
+            "nameKo": "시야의 희생",
+            "statsEn": [
+              "Projectiles do one of the following at random:",
+              "Fork an additional time",
+              "Chain an additional time",
+              "Chain from Terrain an additional time",
+              "Cannot collide with targets"
+            ],
+            "statsKo": [
+              "투사체가 다음 중 하나를 무작위로 수행:",
+              "• 1회 추가로 갈라짐",
+              "• 1회 추가 연쇄",
+              "• 지형으로 인해 1회 추가 연쇄",
+              "• 대상과 충돌하지 않음"
+            ]
+          }
+        }
+      ],
+      "notables": [
+        {
+          "id": "abyss_notable_1",
+          "nameEn": "Disciple of Darkness",
+          "nameKo": "어둠의 신봉자",
+          "statsEn": [
+            "20% increased Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 20% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_2",
+          "nameEn": "Creature of Death",
+          "nameKo": "죽음의 생물",
+          "statsEn": [
+            "1% of damage taken Recouped as Life per 10 Tribute",
+            "Recover 1% of maximum Life on Kill per 50 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 받은 피해의 1%를 생명력으로 회생",
+            "처치 시 공물 점수 50당 생명력 최대치의 1% 회복"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_3",
+          "nameEn": "Creature of Magic",
+          "nameKo": "마법의 생물",
+          "statsEn": [
+            "1% of damage taken Recouped as Mana per 10 Tribute",
+            "Recover 1% of maximum Mana on Kill per 50 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 받은 피해의 1%를 마나로 회생",
+            "처치 시 공물 점수 50당 마나 최대치의 1% 회복"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_4",
+          "nameEn": "Quickened Corpses",
+          "nameKo": "빨라진 시신",
+          "statsEn": [
+            "Minions have 3% increased Attack and Cast Speed per 50 Tribute",
+            "Minions deal 1% increased damage per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 50당 소환수의 공격 및 시전 속도 3% 증가",
+            "공물 점수 10당 소환수가 주는 피해 1% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_5",
+          "nameEn": "Ambivalent Command",
+          "nameKo": "엇갈리는 명령",
+          "statsEn": [
+            "Minions have 4% increased Cooldown Recovery Rate per 10 Tribute",
+            "Minions lose 2% Life per 10 Tribute you have when following Commands"
+          ],
+          "statsKo": [
+            "공물 점수 10당 소환수의 재사용 대기시간 회복 속도 4% 증가",
+            "소환수가 명령을 따를 때 플레이어의 공물 점수 10당 생명력의 2% 상실"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_6",
+          "nameEn": "Boneshedder",
+          "nameKo": "탈골기",
+          "statsEn": [
+            "Projectiles have 10% chance for an additional Projectile when Forking per 10 Tribute"
+          ],
+          "statsKo": [
+            "투사체가 갈라질 때 공물 점수 10당 10%의 확률로 투사체 1개 추가 생성"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_7",
+          "nameEn": "Unfiltered Brutality",
+          "nameKo": "여과 없는 잔인성",
+          "statsEn": [
+            "8% increased Attack Damage per 10 Tribute",
+            "1% increased damage taken per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 공격 피해 8% 증가",
+            "공물 점수 10당 받는 피해 1% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_8",
+          "nameEn": "Derogatory Gaze",
+          "nameKo": "경멸하는 눈길",
+          "statsEn": [
+            "3% reduced Accuracy Rating per 25 Tribute",
+            "5% increased Attack Critical Hit Chance per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 정확도 3% 감소",
+            "공물 점수 10당 공격의 치명타 명중 확률 5% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_9",
+          "nameEn": "Abyssal Conduit",
+          "nameKo": "심연의 도관",
+          "statsEn": [
+            "2% increased Mana Cost Efficiency per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 마나 소모 효율 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_10",
+          "nameEn": "Expedited Horrors",
+          "nameKo": "가속된 공포",
+          "statsEn": [
+            "3% faster Curse Activation per 20 Tribute",
+            "3% increased Curse Duration per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 20당 저주 활성화 속도 3% 가속",
+            "공물 점수 10당 저주 지속시간 3% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_11",
+          "nameEn": "Confined Exaltation",
+          "nameKo": "한정된 환희",
+          "statsEn": [
+            "1% increased Spirit Reservation Efficiency of Skills per 20 Tribute",
+            "2% reduced Presence Area of Effect per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 20당 스킬의 정신력 점유 효율 1% 증가",
+            "공물 점수 10당 접근 효과 범위 2% 감소"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_12",
+          "nameEn": "Arcane Ascension",
+          "nameKo": "비전의 상승",
+          "statsEn": [
+            "1% of Maximum Life Converted to Energy Shield per 20 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 20당 최대 생명력의 1%를 에너지 보호막으로 전환"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_13",
+          "nameEn": "Ravenous Mind",
+          "nameKo": "굶주린 정신",
+          "statsEn": [
+            "2% increased Mana Recovery rate per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 마나 회복 속도 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_14",
+          "nameEn": "Gluttonous Presence",
+          "nameKo": "걸신들린 존재",
+          "statsEn": [
+            "2% increased Life Recovery rate per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 생명력 회복 속도 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_15",
+          "nameEn": "Unrestrained Intellect",
+          "nameKo": "제약 없는 지성",
+          "statsEn": [
+            "1% increased Cooldown Recovery Rate per 10 Tribute",
+            "+2 to Intelligence per 25 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 재사용 대기시간 회복 속도 1% 증가",
+            "공물 점수 25당 지능 +2"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_16",
+          "nameEn": "Cruel Strength",
+          "nameKo": "잔혹한 힘",
+          "statsEn": [
+            "+2 to Strength per 25 Tribute",
+            "2% increased Stun Buildup per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 힘 +2",
+            "공물 점수 10당 기절 축적 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_17",
+          "nameEn": "Opportunistic Dexterity",
+          "nameKo": "기회주의적 민첩",
+          "statsEn": [
+            "+2 to Dexterity per 25 Tribute",
+            "2% increased Parried Debuff Duration per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 민첩 +2",
+            "공물 점수 10당 흘려보내기 디버프 지속시간 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_18",
+          "nameEn": "Unreal Potential",
+          "nameKo": "비현실적 잠재력",
+          "statsEn": [
+            "1% chance when you gain a Charge to gain an additional Charge per 10 Tribute"
+          ],
+          "statsKo": [
+            "충전 획득 시 공물 점수 10당 1% 확률로 충전 1개 추가 획득"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_19",
+          "nameEn": "I Have Darkvision",
+          "nameKo": "암흑시야",
+          "statsEn": [
+            "2% increased Accuracy Rating per 10 Tribute",
+            "2% reduced Light Radius per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 정확도 2% 증가",
+            "공물 점수 10당 시야 반경 2% 감소"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_20",
+          "nameEn": "Domineering Commands",
+          "nameKo": "군림하는 명령",
+          "statsEn": [
+            "Empowered Attacks deal 2% increased damage per 10 Tribute",
+            "4% increased Warcry Speed per 25 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 강화된 공격이 주는 피해 2% 증가",
+            "공물 점수 25당 함성 속도 4% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_21",
+          "nameEn": "Worthy Tithes",
+          "nameKo": "가치 있는 십일조",
+          "statsEn": [
+            "Remnants you create have 2% increased effect per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 플레이어가 생성하는 잔류물의 효과 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_22",
+          "nameEn": "Buried Animosity",
+          "nameKo": "묻힌 적개심",
+          "statsEn": [
+            "+1 to Maximum Rage per 50 Tribute",
+            "Inherent loss of Rage is 2% slower per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 50당 격노 최대치 +1",
+            "공물 점수 10당 기본적으로 상실하는 격노를 2% 더 느리게 상실"
+          ],
+          "rollable": false
+        },
+        {
+          "id": "abyss_notable_23",
+          "nameEn": "Fast Rot",
+          "nameKo": "빠른 부패",
+          "statsEn": [
+            "2% increased Magnitude of Damaging Ailments you inflict per 10 Tribute",
+            "1% reduced Duration of Damaging Ailments per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 플레이어가 유발하는 피해를 주는 상태 이상의 강도 2% 증가",
+            "적에게 적용되는 피해를 주는 상태 이상의 지속시간 공물 점수 10당 1% 감소"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_24",
+          "nameEn": "Hollow Bones",
+          "nameKo": "속이 빈 뼈",
+          "statsEn": [
+            "Gain Deflection Rating equal to 2% of Evasion Rating per 25 Tribute",
+            "2% increased Evasion Rating per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 회피의 2%와 동일한 튕겨내기 평점 획득",
+            "공물 점수 10당 회피 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_25",
+          "nameEn": "Ancient Bastion",
+          "nameKo": "고대 보루",
+          "statsEn": [
+            "2% reduced Energy Shield Recharge Rate per 25 Tribute",
+            "4% increased maximum Energy Shield per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 에너지 보호막 재충전 속도 2% 감소",
+            "공물 점수 10당 에너지 보호막 최대치 4% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_26",
+          "nameEn": "Deformed Steel",
+          "nameKo": "변형된 강철",
+          "statsEn": [
+            "5% increased Stun Threshold per 25 Tribute",
+            "2% increased Armour per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 기절 한계치 5% 증가",
+            "공물 점수 10당 방어도 2% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_27",
+          "nameEn": "Mystic Brew",
+          "nameKo": "신비한 조제물",
+          "statsEn": [
+            "3% increased Flask Effect Duration per 25 Tribute",
+            "1% increased Life and Mana Recovery from Flasks per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 플라스크 효과 지속시간 3% 증가",
+            "공물 점수 10당 플라스크로 얻는 생명력과 마나 회복 1% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_28",
+          "nameEn": "Resilient Wards",
+          "nameKo": "탄력적인 수호",
+          "statsEn": [
+            "3% increased Charm Effect Duration per 25 Tribute",
+            "Charms applied to you have 1% increased Effect per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 25당 호신부 효과 지속시간 3% 증가",
+            "공물 점수 10당 자신에게 적용된 호신부의 효과 1% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_29",
+          "nameEn": "Dreadful Fortitude",
+          "nameKo": "무시무시한 강건함",
+          "statsEn": [
+            "Your Heavy Stun buildup empties 1% faster per 10 Tribute",
+            "5% increased Armour, Evasion and Energy Shield from Equipped Shield per 25 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 10당 강력 기절 축적이 떨어지는 속도 1% 가속",
+            "공물 점수 25당 장착한 방패로 얻는 방어도, 회피, 에너지 보호막 5% 증가"
+          ],
+          "rollable": true
+        },
+        {
+          "id": "abyss_notable_30",
+          "nameEn": "Barbed Allegiance",
+          "nameKo": "가시 돋친 동맹",
+          "statsEn": [
+            "+0.5% to Thorns Critical Hit Chance per 50 Tribute",
+            "2% increased Thorns damage per 10 Tribute"
+          ],
+          "statsKo": [
+            "공물 점수 50당 가시 치명타 명중 확률 +0.5%",
+            "공물 점수 10당 가시 피해 2% 증가"
+          ],
+          "rollable": true
+        }
+      ]
+    }
+  },
+  "desecratedOverrides": [
+    {
+      "id": "abyss_notable_override_1",
+      "hash": 32578,
+      "nameEn": "Ephemeral Contact",
+      "nameKo": "덧없는 접촉",
+      "statsEn": [
+        "+1% to all maximum Resistances if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 모든 저항 최대치 +1%"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_2",
+      "hash": 50654,
+      "nameEn": "Ancient Reserve",
+      "nameKo": "고대 저수지",
+      "statsEn": [
+        "Non-Instant skills with Cooldowns have +1 Cooldown use if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 재사용 대기시간이 있는 비-즉시 시전 스킬의 재사용 횟수 +1회"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_3",
+      "hash": 45061,
+      "nameEn": "Unburdened Shadow",
+      "nameKo": "굴레를 벗은 그림자",
+      "statsEn": [
+        "Ignore all Movement Penalties from Armour if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방어구의 모든 이동 페널티 무시"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_4",
+      "hash": 15375,
+      "nameEn": "Unbuckling Resilience",
+      "nameKo": "휘청이지 않는 탄력성",
+      "statsEn": [
+        "+1 to Maximum Endurance Charges if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 인내 충전 최대치 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_5",
+      "hash": 24389,
+      "nameEn": "Uncompromising Efficacy",
+      "nameKo": "타협하지 않는 효력",
+      "statsEn": [
+        "+1 to Maximum Power Charges if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 권능 충전 최대치 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_6",
+      "hash": 14833,
+      "nameEn": "Unfettered Hysteria",
+      "nameKo": "제약 없는 발작",
+      "statsEn": [
+        "+1 to Maximum Frenzy Charges if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 격분 충전 최대치 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_7",
+      "hash": 11615,
+      "nameEn": "Enduring Threats",
+      "nameKo": "인내의 위협",
+      "statsEn": [
+        "Warcries Empower an additional Attack if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 함성이 추가 공격 1회 강화"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_8",
+      "hash": 9390,
+      "nameEn": "Calloused Marrow",
+      "nameKo": "못 박인 골수",
+      "statsEn": [
+        "5% increased maximum Life if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_9",
+      "hash": 26534,
+      "nameEn": "Vainglorious",
+      "nameKo": "허영심",
+      "statsEn": [
+        "40% increased Glory generation if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 영광 생성 40% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_10",
+      "hash": 63475,
+      "nameEn": "Twisted Steel",
+      "nameKo": "뒤틀린 강철",
+      "statsEn": [
+        "+40% of Armour also applies to Elemental Damage if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방어도의 +40%가 원소 피해에도 적용"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_11",
+      "hash": 57206,
+      "nameEn": "Grand Tribute",
+      "nameKo": "거창한 공물",
+      "statsEn": [
+        "Remnants can be collected from 80% further away if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 잔류물을 80% 더 먼 곳에서 획득할 수 있음"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_12",
+      "hash": 55477,
+      "nameEn": "Toll of Agony",
+      "nameKo": "고통의 대가",
+      "statsEn": [
+        "5% of Thorns Damage Leeched as Life if you have at least 100 Tribute",
+        "25% chance for Thorns to Retaliate against Non-Melee Hits if you have at least 200 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 가시 피해의 5%를 생명력으로 흡수",
+        "공물 점수가 200 이상인 경우 가시가 비-근접 명중에 대해 25% 확률로 보복"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_13",
+      "hash": 4617,
+      "nameEn": "Deep Venom",
+      "nameKo": "깊은 독액",
+      "statsEn": [
+        "Targets can be affected by +1 of your Poisons at the same time if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 대상이 동시에 영향을 받을 수 있는 플레이어의 중독 효과 개수 +1"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_14",
+      "hash": 11642,
+      "nameEn": "Unrighteous Rally",
+      "nameKo": "부당한 집결",
+      "statsEn": [
+        "Minions Revive 20% faster if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 소환수의 부활 속도 20% 가속"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_15",
+      "hash": 38544,
+      "nameEn": "Terse Curses",
+      "nameKo": "간결한 저주",
+      "statsEn": [
+        "50% increased Curse Duration if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 저주 지속시간 50% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_16",
+      "hash": 58943,
+      "nameEn": "Heightened Shadows",
+      "nameKo": "고조된 그림자",
+      "statsEn": [
+        "15% increased Aura Magnitudes if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 오라 강도 15% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_17",
+      "hash": 55791,
+      "nameEn": "Stratified Wards",
+      "nameKo": "계층화된 수호",
+      "statsEn": [
+        "Charms gain 1 charges per Second if you have at least 200 Tribute",
+        "+1 Charm Slot if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 200 이상인 경우 1초마다 호신부 1 충전",
+        "공물 점수가 100 이상인 경우 호신부 슬롯 +1개"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_18",
+      "hash": 58078,
+      "nameEn": "Unsavored Feast",
+      "nameKo": "음미하지 못할 연회",
+      "statsEn": [
+        "Leech Life 35% faster if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 흡수 속도 35% 가속"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_19",
+      "hash": 20452,
+      "nameEn": "Certain Hand",
+      "nameKo": "어떤 손",
+      "statsEn": [
+        "20% increased Block chance if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 막기 확률 20% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_20",
+      "hash": 25341,
+      "nameEn": "Diabolical Opportunity",
+      "nameKo": "극악무도한 기회",
+      "statsEn": [
+        "5% increased Maximum Mana if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 마나 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_21",
+      "hash": 46501,
+      "nameEn": "Spiritkeeper",
+      "nameKo": "혼백수호자",
+      "statsEn": [
+        "8% increased Spirit if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 정신력 최대치 8% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_22",
+      "hash": 63656,
+      "nameEn": "Grim Grit",
+      "nameKo": "근엄한 근성",
+      "statsEn": [
+        "5% increased maximum Life if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 생명력 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_23",
+      "hash": 34953,
+      "nameEn": "Lavish Soul",
+      "nameKo": "아낌없는 영혼",
+      "statsEn": [
+        "5% increased Maximum Mana if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 마나 최대치 5% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_24",
+      "hash": 64435,
+      "nameEn": "Kingslayer",
+      "nameKo": "왕 처형자",
+      "statsEn": [
+        "50% increased Damage with Hits against Rare and Unique Enemies if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 희귀 및 고유 적에 대한 명중 피해 50% 증가"
+      ]
+    },
+    {
+      "id": "abyss_notable_override_25",
+      "hash": 12628,
+      "nameEn": "Twice Bled",
+      "nameKo": "두 번의 출혈",
+      "statsEn": [
+        "20% of Physical Damage prevented Recouped as Life if you have at least 100 Tribute"
+      ],
+      "statsKo": [
+        "공물 점수가 100 이상인 경우 방지한 물리 피해의 20%를 생명력으로 회생"
+      ]
+    }
+  ],
+  "sockets": {
+    "1_0": {
+      "344": {
+        "socketId": "344",
+        "nearNotableId": "34617",
+        "notableIds": [
+          "7128",
+          "7777",
+          "9009",
+          "18959",
+          "20032",
+          "34617",
+          "51105",
+          "51820",
+          "53910",
+          "54814",
+          "55375",
+          "58016",
+          "64770"
+        ],
+        "keystoneIds": [
+          "49363"
+        ],
+        "smallIds": [
+          "869",
+          "3363",
+          "4970",
+          "5088",
+          "5398",
+          "7554",
+          "14328",
+          "16596",
+          "16721",
+          "19942",
+          "20848",
+          "22873",
+          "22949",
+          "23039",
+          "23195",
+          "26739",
+          "28839",
+          "32239",
+          "32964",
+          "34187",
+          "35171",
+          "38124",
+          "38433",
+          "40377",
+          "40511",
+          "43893",
+          "44783",
+          "46318",
+          "48979",
+          "49537",
+          "53675",
+          "55101",
+          "56703",
+          "56762",
+          "58368",
+          "59498",
+          "61113",
+          "64318"
+        ],
+        "attributeSmallIds": [
+          "15782",
+          "44872",
+          "46628"
+        ]
+      },
+      "2491": {
+        "socketId": "2491",
+        "nearNotableId": "46565",
+        "notableIds": [
+          "665",
+          "27290",
+          "46565",
+          "59263"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "4560",
+          "10587",
+          "10783",
+          "15855",
+          "20091",
+          "23428",
+          "37963",
+          "38564",
+          "54138"
+        ],
+        "attributeSmallIds": []
+      },
+      "6230": {
+        "socketId": "6230",
+        "nearNotableId": "36364",
+        "notableIds": [
+          "2745",
+          "7604",
+          "17372",
+          "17664",
+          "28272",
+          "32543",
+          "34478",
+          "36364",
+          "47853",
+          "52257",
+          "59720",
+          "65265"
+        ],
+        "keystoneIds": [
+          "41861"
+        ],
+        "smallIds": [
+          "1990",
+          "3597",
+          "3843",
+          "4743",
+          "7465",
+          "8560",
+          "10733",
+          "11463",
+          "11509",
+          "12174",
+          "13987",
+          "18864",
+          "20649",
+          "28414",
+          "31273",
+          "31366",
+          "33348",
+          "34968",
+          "35985",
+          "38025",
+          "43064",
+          "44280",
+          "48531",
+          "49107",
+          "54562",
+          "56761",
+          "57069",
+          "57518",
+          "58539",
+          "60899",
+          "62096",
+          "62998",
+          "63600",
+          "64637",
+          "65212",
+          "65290"
+        ],
+        "attributeSmallIds": [
+          "2582",
+          "42118",
+          "49485"
+        ]
+      },
+      "7960": {
+        "socketId": "7960",
+        "nearNotableId": "10681",
+        "notableIds": [
+          "5728",
+          "6133",
+          "9328",
+          "10681",
+          "18972",
+          "23940",
+          "27096",
+          "45400",
+          "46384",
+          "56237",
+          "57079",
+          "64139"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "440",
+          "829",
+          "6999",
+          "14026",
+          "14342",
+          "14439",
+          "15672",
+          "18746",
+          "19563",
+          "19966",
+          "22221",
+          "27581",
+          "33402",
+          "33423",
+          "34490",
+          "36025",
+          "36197",
+          "37187",
+          "49256",
+          "50510",
+          "55888",
+          "58125",
+          "58496",
+          "59908",
+          "61835",
+          "63085",
+          "63170",
+          "65192"
+        ],
+        "attributeSmallIds": [
+          "47931"
+        ]
+      },
+      "11753": {
+        "socketId": "11753",
+        "nearNotableId": "52684",
+        "notableIds": [
+          "2511",
+          "4716",
+          "24766",
+          "25513",
+          "25711",
+          "32354",
+          "42981",
+          "51867",
+          "52684",
+          "56616",
+          "58714",
+          "64321",
+          "65023"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "3436",
+          "6626",
+          "8115",
+          "9164",
+          "10271",
+          "11257",
+          "13562",
+          "13942",
+          "14091",
+          "16744",
+          "17924",
+          "18186",
+          "19802",
+          "23650",
+          "23993",
+          "24748",
+          "24880",
+          "28722",
+          "28860",
+          "32562",
+          "34433",
+          "36449",
+          "40097",
+          "43895",
+          "46475",
+          "54254",
+          "56104",
+          "58038",
+          "64399"
+        ],
+        "attributeSmallIds": []
+      },
+      "13511": {
+        "socketId": "13511",
+        "nearNotableId": "24087",
+        "notableIds": [
+          "3492",
+          "8782",
+          "14324",
+          "23907",
+          "24087",
+          "27491",
+          "34531",
+          "36507",
+          "51169",
+          "60878",
+          "61338"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1468",
+          "3091",
+          "4061",
+          "4776",
+          "7424",
+          "12367",
+          "14363",
+          "17044",
+          "18793",
+          "19112",
+          "21560",
+          "24060",
+          "25363",
+          "25829",
+          "25893",
+          "33254",
+          "33639",
+          "35387",
+          "36358",
+          "36746",
+          "36994",
+          "40691",
+          "44098",
+          "44405",
+          "51194",
+          "54632",
+          "55104",
+          "56956"
+        ],
+        "attributeSmallIds": [
+          "46819",
+          "49512"
+        ]
+      },
+      "15438": {
+        "socketId": "15438",
+        "nearNotableId": "26107",
+        "notableIds": [
+          "7809",
+          "8273",
+          "24062",
+          "25361",
+          "26107",
+          "39881",
+          "40990",
+          "41601",
+          "41811",
+          "42760",
+          "45713",
+          "47569",
+          "51871",
+          "56988"
+        ],
+        "keystoneIds": [
+          "33404"
+        ],
+        "smallIds": [
+          "162",
+          "1599",
+          "2559",
+          "2802",
+          "3418",
+          "5655",
+          "8045",
+          "12078",
+          "12237",
+          "15356",
+          "15424",
+          "16013",
+          "16329",
+          "17420",
+          "18717",
+          "18815",
+          "25070",
+          "26726",
+          "32903",
+          "33713",
+          "35151",
+          "35173",
+          "36540",
+          "39607",
+          "44453",
+          "50587",
+          "52361",
+          "52464",
+          "53771",
+          "57462",
+          "58157",
+          "60184",
+          "60483",
+          "61149",
+          "62542",
+          "64667",
+          "64927"
+        ],
+        "attributeSmallIds": [
+          "51741",
+          "57821"
+        ]
+      },
+      "15484": {
+        "socketId": "15484",
+        "nearNotableId": "9908",
+        "notableIds": [
+          "3896",
+          "6304",
+          "6544",
+          "9908",
+          "27303",
+          "39083",
+          "42813",
+          "50562",
+          "52348",
+          "64443"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "5544",
+          "8693",
+          "9417",
+          "9638",
+          "9918",
+          "13171",
+          "14459",
+          "16090",
+          "16311",
+          "16861",
+          "20303",
+          "21017",
+          "23708",
+          "26969",
+          "32600",
+          "35393",
+          "37746",
+          "41126",
+          "41665",
+          "45503",
+          "46748",
+          "48121",
+          "50302",
+          "51206",
+          "51369",
+          "55789",
+          "56061",
+          "63470"
+        ],
+        "attributeSmallIds": [
+          "14654",
+          "17468",
+          "22616",
+          "27373",
+          "53405"
+        ]
+      },
+      "16878": {
+        "socketId": "16878",
+        "nearNotableId": "23630",
+        "notableIds": [
+          "11392",
+          "23630",
+          "27049",
+          "32071",
+          "35618",
+          "51868"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "65",
+          "7066",
+          "8800",
+          "9352",
+          "11666",
+          "13950",
+          "15698",
+          "17885",
+          "19751",
+          "19794",
+          "20391",
+          "21218",
+          "23932",
+          "31295",
+          "31746",
+          "31964",
+          "32845",
+          "36504",
+          "37113",
+          "38697",
+          "39190",
+          "41012",
+          "45226",
+          "46399",
+          "47080",
+          "47753",
+          "50522",
+          "50820",
+          "53123",
+          "55260",
+          "64819"
+        ],
+        "attributeSmallIds": [
+          "28982",
+          "41768"
+        ]
+      },
+      "17820": {
+        "socketId": "17820",
+        "nearNotableId": "52764",
+        "notableIds": [
+          "16820",
+          "18972",
+          "26104",
+          "30546",
+          "36100",
+          "36408",
+          "41935",
+          "52764",
+          "60619"
+        ],
+        "keystoneIds": [
+          "55048"
+        ],
+        "smallIds": [
+          "270",
+          "296",
+          "4725",
+          "6735",
+          "7527",
+          "8145",
+          "12992",
+          "14026",
+          "15141",
+          "15801",
+          "19162",
+          "21809",
+          "27216",
+          "27611",
+          "27980",
+          "28489",
+          "28580",
+          "28981",
+          "30959",
+          "31010",
+          "31554",
+          "32186",
+          "33562",
+          "34143",
+          "34490",
+          "34871",
+          "41609",
+          "43282",
+          "43460",
+          "44452",
+          "45880",
+          "49694",
+          "51807",
+          "52440",
+          "55635",
+          "55672",
+          "56219",
+          "57089",
+          "57273",
+          "61811",
+          "63085",
+          "63678"
+        ],
+        "attributeSmallIds": [
+          "4140",
+          "33722"
+        ]
+      },
+      "19598": {
+        "socketId": "19598",
+        "nearNotableId": "32932",
+        "notableIds": [
+          "15374",
+          "15617",
+          "17029",
+          "25753",
+          "28542",
+          "29372",
+          "32932",
+          "46060",
+          "49550",
+          "56997"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "4624",
+          "4948",
+          "7183",
+          "7251",
+          "7720",
+          "7922",
+          "14205",
+          "15494",
+          "20350",
+          "21286",
+          "23861",
+          "25990",
+          "26532",
+          "29270",
+          "29788",
+          "36389",
+          "39759",
+          "41657",
+          "43174",
+          "43461",
+          "44419",
+          "45992",
+          "47006",
+          "48035",
+          "48589",
+          "53989",
+          "54886",
+          "55746",
+          "61935",
+          "62785",
+          "64312"
+        ],
+        "attributeSmallIds": [
+          "60620",
+          "61472"
+        ]
+      },
+      "20785": {
+        "socketId": "20785",
+        "nearNotableId": "53367",
+        "notableIds": [
+          "1861",
+          "3608",
+          "4661",
+          "9863",
+          "15435",
+          "17825",
+          "19546",
+          "23537",
+          "24736",
+          "32979",
+          "43370",
+          "53367",
+          "53600",
+          "55131",
+          "55483",
+          "59208"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "658",
+          "3191",
+          "3339",
+          "6623",
+          "7094",
+          "10835",
+          "12751",
+          "12821",
+          "16234",
+          "17750",
+          "18221",
+          "18489",
+          "19245",
+          "20842",
+          "21507",
+          "21716",
+          "23036",
+          "23643",
+          "26490",
+          "29914",
+          "35623",
+          "38971",
+          "40318",
+          "45585",
+          "46931",
+          "48026",
+          "48811",
+          "49326",
+          "51422",
+          "55617",
+          "57619",
+          "60831",
+          "63725",
+          "65324",
+          "65439"
+        ],
+        "attributeSmallIds": [
+          "28175"
+        ]
+      },
+      "21984": {
+        "socketId": "21984",
+        "nearNotableId": "7782",
+        "notableIds": [
+          "4810",
+          "7782",
+          "26563",
+          "33229",
+          "35564",
+          "55568"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "8938",
+          "12778",
+          "14127",
+          "39280",
+          "44669",
+          "44690",
+          "48805",
+          "55041",
+          "61905",
+          "64996",
+          "65310"
+        ],
+        "attributeSmallIds": []
+      },
+      "22613": {
+        "socketId": "22613",
+        "nearNotableId": "52971",
+        "notableIds": [
+          "9652",
+          "13457",
+          "19722",
+          "21748",
+          "29306",
+          "30562",
+          "33755",
+          "34324",
+          "34473",
+          "40166",
+          "51891",
+          "52191",
+          "52971",
+          "59214"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "327",
+          "3203",
+          "8908",
+          "13711",
+          "17668",
+          "20782",
+          "20820",
+          "21208",
+          "21227",
+          "22710",
+          "23046",
+          "23822",
+          "26268",
+          "26885",
+          "28464",
+          "32399",
+          "36290",
+          "39105",
+          "44628",
+          "45111",
+          "49976",
+          "50121",
+          "51040",
+          "54725",
+          "54883",
+          "56336",
+          "57724",
+          "58779",
+          "59775",
+          "62624",
+          "62936"
+        ],
+        "attributeSmallIds": [
+          "4328"
+        ]
+      },
+      "23788": {
+        "socketId": "23788",
+        "nearNotableId": "45244",
+        "notableIds": [
+          "2814",
+          "8791",
+          "30392",
+          "42177",
+          "45244",
+          "45777",
+          "49467",
+          "56714",
+          "61197"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "3652",
+          "3775",
+          "5049",
+          "11153",
+          "12085",
+          "13157",
+          "13610",
+          "17417",
+          "19746",
+          "23343",
+          "27262",
+          "27999",
+          "28106",
+          "29518",
+          "30910",
+          "36719",
+          "41447",
+          "43183",
+          "43843",
+          "49231",
+          "58388",
+          "59647"
+        ],
+        "attributeSmallIds": [
+          "17702",
+          "51048"
+        ]
+      },
+      "24912": {
+        "socketId": "24912",
+        "nearNotableId": "45599",
+        "notableIds": [
+          "7341",
+          "10048",
+          "13524",
+          "18419",
+          "26339",
+          "35792",
+          "45599",
+          "53237",
+          "62609"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1509",
+          "2594",
+          "5524",
+          "6689",
+          "7972",
+          "10305",
+          "13356",
+          "14515",
+          "16051",
+          "16194",
+          "16385",
+          "16784",
+          "23667",
+          "24259",
+          "25312",
+          "26416",
+          "27638",
+          "29997",
+          "30636",
+          "31017",
+          "31650",
+          "32885",
+          "33882",
+          "35011",
+          "37084",
+          "38010",
+          "40396",
+          "43857",
+          "44707",
+          "45586",
+          "51735",
+          "54785",
+          "54923",
+          "57292",
+          "58815",
+          "64405"
+        ],
+        "attributeSmallIds": [
+          "8600",
+          "37258",
+          "38876",
+          "61490"
+        ]
+      },
+      "25809": {
+        "socketId": "25809",
+        "nearNotableId": "13724",
+        "notableIds": [
+          "5257",
+          "5703",
+          "10451",
+          "13724",
+          "15443",
+          "20677",
+          "49819",
+          "54805",
+          "60692",
+          "61601"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "535",
+          "1869",
+          "2024",
+          "4346",
+          "4519",
+          "9141",
+          "9782",
+          "12080",
+          "13748",
+          "16367",
+          "19426",
+          "20236",
+          "20445",
+          "22359",
+          "25226",
+          "26596",
+          "27095",
+          "28021",
+          "31928",
+          "34621",
+          "35760",
+          "35965",
+          "38338",
+          "38541",
+          "40171",
+          "44420",
+          "44563",
+          "55507",
+          "59053"
+        ],
+        "attributeSmallIds": [
+          "42379"
+        ]
+      },
+      "25970": {
+        "socketId": "25970",
+        "nearNotableId": "31326",
+        "notableIds": [
+          "1823",
+          "3492",
+          "7706",
+          "12683",
+          "21206",
+          "31326",
+          "34531",
+          "35560",
+          "52229",
+          "52977",
+          "54911",
+          "65016"
+        ],
+        "keystoneIds": [
+          "16498"
+        ],
+        "smallIds": [
+          "968",
+          "1928",
+          "3332",
+          "3437",
+          "4407",
+          "4873",
+          "6077",
+          "6752",
+          "7378",
+          "7424",
+          "8480",
+          "8737",
+          "9426",
+          "12367",
+          "18160",
+          "21606",
+          "25363",
+          "25829",
+          "25927",
+          "28087",
+          "29432",
+          "31730",
+          "31820",
+          "32847",
+          "35645",
+          "38300",
+          "39716",
+          "41511",
+          "44372",
+          "45899",
+          "46572",
+          "46643",
+          "52704",
+          "54632",
+          "56284",
+          "56956",
+          "57373",
+          "57397",
+          "57791",
+          "61716"
+        ],
+        "attributeSmallIds": [
+          "11679",
+          "29148",
+          "34840"
+        ]
+      },
+      "26196": {
+        "socketId": "26196",
+        "nearNotableId": "32148",
+        "notableIds": [
+          "3348",
+          "6133",
+          "8535",
+          "14432",
+          "20289",
+          "32148",
+          "42914",
+          "49214",
+          "49370"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "440",
+          "1130",
+          "1887",
+          "8850",
+          "10636",
+          "10713",
+          "14509",
+          "18746",
+          "28201",
+          "33393",
+          "33408",
+          "36025",
+          "36250",
+          "41747",
+          "43443",
+          "43941",
+          "48314",
+          "49256",
+          "50847",
+          "53354",
+          "55888",
+          "55897",
+          "56174",
+          "56368",
+          "61393",
+          "61896",
+          "65472"
+        ],
+        "attributeSmallIds": []
+      },
+      "26725": {
+        "socketId": "26725",
+        "nearNotableId": "2645",
+        "notableIds": [
+          "2645",
+          "4331",
+          "5410",
+          "13980",
+          "44952",
+          "59589"
+        ],
+        "keystoneIds": [
+          "18684"
+        ],
+        "smallIds": [
+          "526",
+          "6153",
+          "8987",
+          "10362",
+          "12276",
+          "13937",
+          "14511",
+          "14693",
+          "17112",
+          "17791",
+          "18207",
+          "21426",
+          "23419",
+          "30118",
+          "30780",
+          "33496",
+          "43235",
+          "52659",
+          "52829",
+          "53261",
+          "54999",
+          "55930",
+          "64900"
+        ],
+        "attributeSmallIds": [
+          "59777"
+        ]
+      },
+      "27860": {
+        "socketId": "27860",
+        "nearNotableId": "28408",
+        "notableIds": [
+          "4673",
+          "8554",
+          "19236",
+          "20963",
+          "21453",
+          "28408",
+          "28892",
+          "29762",
+          "34940",
+          "38053",
+          "42660",
+          "56959",
+          "64240"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "3027",
+          "3601",
+          "3723",
+          "6100",
+          "6872",
+          "6874",
+          "8260",
+          "9528",
+          "10484",
+          "11292",
+          "13293",
+          "15427",
+          "16413",
+          "17059",
+          "17092",
+          "21413",
+          "21744",
+          "25300",
+          "28223",
+          "28564",
+          "30457",
+          "33203",
+          "37290",
+          "37869",
+          "38345",
+          "40328",
+          "40539",
+          "47191",
+          "50444",
+          "54228",
+          "54416",
+          "55033",
+          "55925",
+          "59039",
+          "60064",
+          "60068",
+          "60274",
+          "61796",
+          "62200"
+        ],
+        "attributeSmallIds": [
+          "10100",
+          "18448",
+          "38707",
+          "47263"
+        ]
+      },
+      "28475": {
+        "socketId": "28475",
+        "nearNotableId": "16150",
+        "notableIds": [
+          "10315",
+          "16150",
+          "31129"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "2560",
+          "20044",
+          "27048",
+          "31825",
+          "39495",
+          "39986",
+          "44699",
+          "46386",
+          "47375",
+          "57933",
+          "63618"
+        ],
+        "attributeSmallIds": []
+      },
+      "28544": {
+        "socketId": "28544",
+        "nearNotableId": "8483",
+        "notableIds": [
+          "8483",
+          "13542",
+          "23738",
+          "33922",
+          "38614",
+          "40985",
+          "41905",
+          "44917",
+          "47441",
+          "49088",
+          "49740",
+          "55180",
+          "55847",
+          "59541",
+          "60269"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "3443",
+          "6950",
+          "10320",
+          "11788",
+          "14355",
+          "14548",
+          "15358",
+          "17107",
+          "17394",
+          "17711",
+          "18913",
+          "23455",
+          "24035",
+          "27658",
+          "28573",
+          "33180",
+          "34520",
+          "34866",
+          "42614",
+          "44255",
+          "45086",
+          "45530",
+          "46989",
+          "47155",
+          "47754",
+          "49804",
+          "55575",
+          "62679",
+          "63545"
+        ],
+        "attributeSmallIds": []
+      },
+      "29123": {
+        "socketId": "29123",
+        "nearNotableId": "13515",
+        "notableIds": [
+          "3894",
+          "13515",
+          "23939",
+          "28195",
+          "29800",
+          "30720",
+          "31175",
+          "32507",
+          "43139",
+          "46365",
+          "48699",
+          "50715",
+          "61354",
+          "62963"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "229",
+          "1091",
+          "1700",
+          "3414",
+          "4345",
+          "12851",
+          "13307",
+          "13333",
+          "13537",
+          "14575",
+          "14598",
+          "15809",
+          "17025",
+          "17057",
+          "17501",
+          "19006",
+          "22141",
+          "22784",
+          "25763",
+          "26614",
+          "26945",
+          "27186",
+          "32727",
+          "37608",
+          "38068",
+          "39461",
+          "44498",
+          "45497",
+          "46275",
+          "47284",
+          "50837",
+          "51797",
+          "52973",
+          "53524",
+          "54036",
+          "54453",
+          "57397",
+          "57555",
+          "58789",
+          "61170",
+          "61716"
+        ],
+        "attributeSmallIds": [
+          "44344",
+          "45885",
+          "54521",
+          "61042"
+        ]
+      },
+      "31683": {
+        "socketId": "31683",
+        "nearNotableId": "12611",
+        "notableIds": [
+          "4544",
+          "9421",
+          "12611",
+          "15030",
+          "19337",
+          "19391",
+          "30341",
+          "35356",
+          "40270",
+          "42065",
+          "43677",
+          "47560",
+          "63759",
+          "64851"
+        ],
+        "keystoneIds": [
+          "55208"
+        ],
+        "smallIds": [
+          "144",
+          "1995",
+          "4083",
+          "5704",
+          "6951",
+          "9199",
+          "9275",
+          "11472",
+          "12498",
+          "12887",
+          "14044",
+          "19880",
+          "23608",
+          "24401",
+          "25700",
+          "26098",
+          "28086",
+          "30372",
+          "31345",
+          "32155",
+          "33729",
+          "33815",
+          "37946",
+          "39658",
+          "40709",
+          "41096",
+          "44204",
+          "45193",
+          "45693",
+          "45712",
+          "51725",
+          "55400",
+          "57088",
+          "59390",
+          "60323",
+          "61246",
+          "61263",
+          "61356",
+          "62166",
+          "64213"
+        ],
+        "attributeSmallIds": [
+          "9620"
+        ]
+      },
+      "32671": {
+        "socketId": "32671",
+        "nearNotableId": "34300",
+        "notableIds": [
+          "1420",
+          "10451",
+          "17254",
+          "17548",
+          "32664",
+          "34300",
+          "36931",
+          "38969",
+          "48658",
+          "49819"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "630",
+          "1869",
+          "2024",
+          "5188",
+          "6010",
+          "7054",
+          "12761",
+          "13367",
+          "13419",
+          "14890",
+          "14958",
+          "17367",
+          "20445",
+          "21080",
+          "21142",
+          "21713",
+          "22359",
+          "26596",
+          "27095",
+          "27671",
+          "27910",
+          "29408",
+          "31888",
+          "32681",
+          "35965",
+          "37250",
+          "38668",
+          "38676",
+          "40171",
+          "45481",
+          "47009",
+          "47235",
+          "50588",
+          "51416",
+          "52765",
+          "53938",
+          "55829",
+          "56360",
+          "56638",
+          "62841",
+          "64056"
+        ],
+        "attributeSmallIds": [
+          "11604",
+          "56045",
+          "58329"
+        ]
+      },
+      "32763": {
+        "socketId": "32763",
+        "nearNotableId": "19955",
+        "notableIds": [
+          "11366",
+          "15083",
+          "19955",
+          "23427",
+          "27434",
+          "35324",
+          "41972",
+          "42045",
+          "47270"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "558",
+          "11337",
+          "22271",
+          "23450",
+          "29369",
+          "34290",
+          "39515",
+          "41669",
+          "44455",
+          "52799",
+          "55250",
+          "55554",
+          "56649",
+          "60515",
+          "62914"
+        ],
+        "attributeSmallIds": []
+      },
+      "33631": {
+        "socketId": "33631",
+        "nearNotableId": "19715",
+        "notableIds": [
+          "11366",
+          "19715",
+          "35324"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "558",
+          "5084",
+          "23091",
+          "23450",
+          "34290",
+          "39228",
+          "39515",
+          "46300",
+          "52774",
+          "57832",
+          "62603",
+          "63021"
+        ],
+        "attributeSmallIds": []
+      },
+      "33989": {
+        "socketId": "33989",
+        "nearNotableId": "63759",
+        "notableIds": [
+          "4534",
+          "17854",
+          "19337",
+          "23221",
+          "29274",
+          "30132",
+          "31172",
+          "32655",
+          "35356",
+          "42065",
+          "42302",
+          "47560",
+          "61741",
+          "63759"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1835",
+          "2091",
+          "5704",
+          "6792",
+          "6951",
+          "9151",
+          "9199",
+          "21553",
+          "23608",
+          "24178",
+          "24401",
+          "26098",
+          "26565",
+          "30197",
+          "30372",
+          "31345",
+          "31918",
+          "32185",
+          "33245",
+          "40024",
+          "40333",
+          "41096",
+          "42998",
+          "43102",
+          "45331",
+          "52415",
+          "55275",
+          "55400",
+          "60323",
+          "61246",
+          "62166",
+          "62464",
+          "64213"
+        ],
+        "attributeSmallIds": [
+          "9620",
+          "12890"
+        ]
+      },
+      "34483": {
+        "socketId": "34483",
+        "nearNotableId": "59303",
+        "notableIds": [
+          "5191",
+          "11774",
+          "24344",
+          "29530",
+          "33099",
+          "36976",
+          "44756",
+          "48549",
+          "59303",
+          "62803"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "9745",
+          "11094",
+          "13624",
+          "14418",
+          "16602",
+          "21111",
+          "21409",
+          "23162",
+          "28258",
+          "28823",
+          "29285",
+          "36927",
+          "37973",
+          "38497",
+          "43522",
+          "44841",
+          "45390",
+          "46671",
+          "47939",
+          "47957",
+          "48462",
+          "48535",
+          "49778",
+          "58513"
+        ],
+        "attributeSmallIds": [
+          "38463"
+        ]
+      },
+      "36044": {
+        "socketId": "36044",
+        "nearNotableId": "2843",
+        "notableIds": [
+          "2843",
+          "9535",
+          "9736",
+          "10998",
+          "12337",
+          "37302",
+          "44566",
+          "51850",
+          "53607",
+          "55060",
+          "55449",
+          "55817",
+          "58817",
+          "61309",
+          "64326"
+        ],
+        "keystoneIds": [
+          "33420"
+        ],
+        "smallIds": [
+          "1019",
+          "5295",
+          "5961",
+          "6505",
+          "11315",
+          "12293",
+          "17717",
+          "21438",
+          "24367",
+          "24368",
+          "33037",
+          "40597",
+          "40975",
+          "42169",
+          "43562",
+          "45037",
+          "47683",
+          "48846",
+          "51728",
+          "54675",
+          "58713",
+          "61318",
+          "61396",
+          "63445",
+          "65149"
+        ],
+        "attributeSmallIds": [
+          "21274"
+        ]
+      },
+      "36130": {
+        "socketId": "36130",
+        "nearNotableId": "15287",
+        "notableIds": [
+          "1506",
+          "1603",
+          "7302",
+          "11838",
+          "15287",
+          "16466",
+          "33093",
+          "37806",
+          "41033",
+          "41394",
+          "43633",
+          "54425"
+        ],
+        "keystoneIds": [
+          "57513"
+        ],
+        "smallIds": [
+          "2446",
+          "9510",
+          "10881",
+          "13576",
+          "13696",
+          "15304",
+          "16695",
+          "17258",
+          "18744",
+          "22152",
+          "26804",
+          "30061",
+          "31908",
+          "32367",
+          "33112",
+          "36383",
+          "36450",
+          "37164",
+          "40313",
+          "40929",
+          "41437",
+          "41645",
+          "41654",
+          "42339",
+          "46157",
+          "47821",
+          "50268",
+          "50881",
+          "53560",
+          "55405",
+          "55420",
+          "55872",
+          "55938",
+          "56844",
+          "56987",
+          "57424",
+          "58363",
+          "59651",
+          "59909",
+          "60324",
+          "60974",
+          "61926",
+          "64756"
+        ],
+        "attributeSmallIds": [
+          "4059",
+          "10382",
+          "25557",
+          "29240",
+          "55668"
+        ]
+      },
+      "36578": {
+        "socketId": "36578",
+        "nearNotableId": "57785",
+        "notableIds": [
+          "4447",
+          "10201",
+          "17882",
+          "20008",
+          "31189",
+          "31745",
+          "37872",
+          "38479",
+          "46296",
+          "57785",
+          "64119"
+        ],
+        "keystoneIds": [
+          "19288"
+        ],
+        "smallIds": [
+          "1019",
+          "3995",
+          "9005",
+          "12311",
+          "17553",
+          "18115",
+          "19342",
+          "19573",
+          "20779",
+          "21438",
+          "21871",
+          "22188",
+          "23153",
+          "23996",
+          "24963",
+          "25213",
+          "26194",
+          "27078",
+          "27493",
+          "30323",
+          "31112",
+          "32555",
+          "33974",
+          "42169",
+          "43431",
+          "48856",
+          "51847",
+          "53166",
+          "56897",
+          "61487",
+          "63679",
+          "63828",
+          "64665"
+        ],
+        "attributeSmallIds": [
+          "21274",
+          "38814",
+          "39298",
+          "56978"
+        ]
+      },
+      "36634": {
+        "socketId": "36634",
+        "nearNotableId": "7651",
+        "notableIds": [
+          "7651",
+          "11526",
+          "60764"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "328",
+          "8573",
+          "18969",
+          "21788",
+          "25586",
+          "25992",
+          "34612",
+          "38993",
+          "44141"
+        ],
+        "attributeSmallIds": []
+      },
+      "38296": {
+        "socketId": "38296",
+        "nearNotableId": "64543",
+        "notableIds": [
+          "336",
+          "26363",
+          "27875",
+          "29726",
+          "40480",
+          "44573",
+          "47418",
+          "48974",
+          "52803",
+          "53287",
+          "55114",
+          "55193",
+          "61921",
+          "64543"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1953",
+          "4806",
+          "7412",
+          "10944",
+          "14048",
+          "23839",
+          "23905",
+          "24883",
+          "26211",
+          "28637",
+          "29474",
+          "30643",
+          "32123",
+          "33366",
+          "35304",
+          "37304",
+          "38215",
+          "39167",
+          "45709",
+          "49291",
+          "49388",
+          "51006",
+          "52053",
+          "53958",
+          "54176",
+          "54678",
+          "55463",
+          "57945",
+          "63517"
+        ],
+        "attributeSmallIds": [
+          "14658"
+        ]
+      },
+      "38615": {
+        "socketId": "38615",
+        "nearNotableId": "23078",
+        "notableIds": [
+          "4091",
+          "11428",
+          "16820",
+          "17229",
+          "21784",
+          "23078",
+          "27388",
+          "28267",
+          "35966",
+          "43939",
+          "45632",
+          "45874",
+          "48565",
+          "53030",
+          "53910",
+          "55450",
+          "59433"
+        ],
+        "keystoneIds": [
+          "55048"
+        ],
+        "smallIds": [
+          "270",
+          "296",
+          "904",
+          "2672",
+          "4725",
+          "7527",
+          "8145",
+          "8509",
+          "11027",
+          "11525",
+          "12471",
+          "15801",
+          "18270",
+          "23331",
+          "23436",
+          "25503",
+          "26300",
+          "27068",
+          "27980",
+          "28578",
+          "28580",
+          "29197",
+          "29985",
+          "30334",
+          "30959",
+          "31159",
+          "31778",
+          "34493",
+          "35831",
+          "38368",
+          "38835",
+          "41701",
+          "45569",
+          "45880",
+          "46017",
+          "49593",
+          "49694",
+          "50118",
+          "51807",
+          "52440",
+          "53893",
+          "54964",
+          "55596",
+          "55635",
+          "56214",
+          "57089",
+          "58368",
+          "59061",
+          "61113",
+          "65328"
+        ],
+        "attributeSmallIds": [
+          "4140",
+          "33722"
+        ]
+      },
+      "39047": {
+        "socketId": "39047",
+        "nearNotableId": "40926",
+        "notableIds": [
+          "1169",
+          "18157",
+          "40926",
+          "47490",
+          "60955"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "989",
+          "7716",
+          "9750",
+          "11786",
+          "12255",
+          "14790",
+          "17999",
+          "18394",
+          "20850",
+          "22200",
+          "29447",
+          "35289",
+          "37739",
+          "40321",
+          "42026",
+          "52028",
+          "53628",
+          "53739",
+          "62518",
+          "63813",
+          "63979"
+        ],
+        "attributeSmallIds": [
+          "51561",
+          "62498"
+        ]
+      },
+      "40415": {
+        "socketId": "40415",
+        "nearNotableId": "48014",
+        "notableIds": [
+          "1466",
+          "5660",
+          "5686",
+          "18397",
+          "25823",
+          "26278",
+          "27687",
+          "28613",
+          "39347",
+          "46499",
+          "46683",
+          "48014",
+          "53823",
+          "57471"
+        ],
+        "keystoneIds": [
+          "44017"
+        ],
+        "smallIds": [
+          "1214",
+          "3859",
+          "3949",
+          "3980",
+          "8852",
+          "10508",
+          "15247",
+          "17138",
+          "19820",
+          "21684",
+          "23192",
+          "25315",
+          "25591",
+          "29573",
+          "30371",
+          "33452",
+          "34626",
+          "34635",
+          "38365",
+          "39291",
+          "39598",
+          "41010",
+          "42578",
+          "51535",
+          "51903",
+          "52403",
+          "53308",
+          "54214",
+          "55058",
+          "55063",
+          "61142",
+          "63790"
+        ],
+        "attributeSmallIds": [
+          "27296"
+        ]
+      },
+      "41263": {
+        "socketId": "41263",
+        "nearNotableId": "42103",
+        "notableIds": [
+          "22817",
+          "24240",
+          "28329",
+          "31356",
+          "34543",
+          "39050",
+          "42103",
+          "42714",
+          "46692",
+          "48617",
+          "50673",
+          "51509"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "331",
+          "3700",
+          "6266",
+          "6660",
+          "6842",
+          "10576",
+          "11667",
+          "11764",
+          "12322",
+          "15839",
+          "16602",
+          "18472",
+          "21572",
+          "22329",
+          "22962",
+          "26772",
+          "26932",
+          "28625",
+          "29285",
+          "32891",
+          "34898",
+          "35689",
+          "35848",
+          "36723",
+          "38878",
+          "45774",
+          "46533",
+          "46688",
+          "47157",
+          "53196",
+          "54975",
+          "55724",
+          "58526",
+          "58644",
+          "60085",
+          "60173",
+          "62427"
+        ],
+        "attributeSmallIds": [
+          "30657",
+          "38463"
+        ]
+      },
+      "42747": {
+        "socketId": "42747",
+        "nearNotableId": "62001",
+        "notableIds": [
+          "4423",
+          "5207",
+          "34316",
+          "56366",
+          "62001"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "632",
+          "14715",
+          "20429",
+          "28797",
+          "30973",
+          "34814",
+          "35755",
+          "49320",
+          "52215",
+          "54058",
+          "63084"
+        ],
+        "attributeSmallIds": []
+      },
+      "42961": {
+        "socketId": "42961",
+        "nearNotableId": "45013",
+        "notableIds": [
+          "2394",
+          "12906",
+          "20008",
+          "31189",
+          "31745",
+          "35743",
+          "37872",
+          "38479",
+          "44330",
+          "45013",
+          "46296",
+          "62237"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1221",
+          "3131",
+          "3234",
+          "9272",
+          "11410",
+          "14394",
+          "19223",
+          "21871",
+          "22976",
+          "26194",
+          "30990",
+          "31112",
+          "32818",
+          "33974",
+          "36596",
+          "50124",
+          "51847",
+          "53166",
+          "59281",
+          "61487",
+          "63679",
+          "64345"
+        ],
+        "attributeSmallIds": []
+      },
+      "45196": {
+        "socketId": "45196",
+        "nearNotableId": "18496",
+        "notableIds": [
+          "9187",
+          "10500",
+          "13482",
+          "14777",
+          "18496",
+          "18505",
+          "22626",
+          "26479",
+          "32448",
+          "40292",
+          "45751",
+          "48418",
+          "50392"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "5800",
+          "13856",
+          "16620",
+          "18073",
+          "21161",
+          "30136",
+          "36027",
+          "36894",
+          "37226",
+          "41442",
+          "43149",
+          "43507",
+          "45075",
+          "45090",
+          "45227",
+          "49952",
+          "58088",
+          "59466",
+          "64324"
+        ],
+        "attributeSmallIds": [
+          "13075",
+          "22975",
+          "24477",
+          "27439",
+          "34671",
+          "61409",
+          "63114"
+        ]
+      },
+      "46882": {
+        "socketId": "46882",
+        "nearNotableId": "261",
+        "notableIds": [
+          "261",
+          "712",
+          "9227",
+          "13895",
+          "20414",
+          "32858",
+          "61112"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1073",
+          "3170",
+          "5048",
+          "9240",
+          "10472",
+          "10554",
+          "12116",
+          "14882",
+          "15625",
+          "19767",
+          "22927",
+          "29246",
+          "32364",
+          "35043",
+          "35223",
+          "36677",
+          "52410",
+          "53464",
+          "55279",
+          "55680",
+          "59083",
+          "65161",
+          "65167"
+        ],
+        "attributeSmallIds": [
+          "24287",
+          "34015"
+        ]
+      },
+      "47055": {
+        "socketId": "47055",
+        "nearNotableId": "5335",
+        "notableIds": [
+          "2226",
+          "4959",
+          "5335",
+          "7338",
+          "8831",
+          "36776",
+          "40399",
+          "44373",
+          "51934",
+          "55149"
+        ],
+        "keystoneIds": [
+          "56349"
+        ],
+        "smallIds": [
+          "1022",
+          "5186",
+          "6695",
+          "6800",
+          "11556",
+          "12166",
+          "14082",
+          "14231",
+          "14310",
+          "17236",
+          "17602",
+          "22713",
+          "25304",
+          "26762",
+          "32340",
+          "32438",
+          "35380",
+          "40453",
+          "43281",
+          "43964",
+          "44896",
+          "45377",
+          "47359",
+          "50121",
+          "53756",
+          "58022",
+          "59798",
+          "59799",
+          "61056",
+          "64705"
+        ],
+        "attributeSmallIds": [
+          "14446",
+          "61403"
+        ]
+      },
+      "48768": {
+        "socketId": "48768",
+        "nearNotableId": "23685",
+        "notableIds": [
+          "17854",
+          "19183",
+          "19337",
+          "23685",
+          "35809",
+          "46182",
+          "51606",
+          "61741",
+          "63086"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "544",
+          "3893",
+          "5704",
+          "6951",
+          "9275",
+          "9411",
+          "11882",
+          "12120",
+          "12208",
+          "13619",
+          "23608",
+          "24525",
+          "26068",
+          "28038",
+          "28061",
+          "30871",
+          "32813",
+          "33342",
+          "33838",
+          "35878",
+          "37389",
+          "42460",
+          "49466",
+          "55275",
+          "56270",
+          "56928",
+          "57517",
+          "59600",
+          "62350",
+          "62464",
+          "64434",
+          "64747",
+          "65059",
+          "65207"
+        ],
+        "attributeSmallIds": [
+          "25458",
+          "26432",
+          "27500",
+          "35901",
+          "37568",
+          "42658",
+          "63566",
+          "63888"
+        ]
+      },
+      "50864": {
+        "socketId": "50864",
+        "nearNotableId": "2967",
+        "notableIds": [
+          "338",
+          "2967",
+          "4627",
+          "13738",
+          "14258",
+          "16499",
+          "24491",
+          "26447",
+          "27009",
+          "40073",
+          "40345",
+          "59387",
+          "62887"
+        ],
+        "keystoneIds": [
+          "11230",
+          "47759"
+        ],
+        "smallIds": [
+          "1151",
+          "3051",
+          "3438",
+          "4017",
+          "4113",
+          "4271",
+          "7104",
+          "7432",
+          "8522",
+          "10079",
+          "10159",
+          "12918",
+          "13123",
+          "17024",
+          "18856",
+          "20387",
+          "20861",
+          "26236",
+          "28256",
+          "31169",
+          "32009",
+          "33225",
+          "35602",
+          "36639",
+          "36814",
+          "37991",
+          "38069",
+          "42290",
+          "42818",
+          "43713",
+          "45350",
+          "45993",
+          "48611",
+          "51892",
+          "52254",
+          "54733",
+          "57810",
+          "57917",
+          "61768",
+          "62723",
+          "63926",
+          "64427"
+        ],
+        "attributeSmallIds": [
+          "62677"
+        ]
+      },
+      "51396": {
+        "socketId": "51396",
+        "nearNotableId": "9444",
+        "notableIds": [
+          "2113",
+          "2134",
+          "3921",
+          "9444",
+          "37514",
+          "38398",
+          "41753",
+          "42347",
+          "49356",
+          "55835"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "326",
+          "1723",
+          "2211",
+          "4467",
+          "4536",
+          "7473",
+          "8302",
+          "11598",
+          "15343",
+          "20909",
+          "31471",
+          "31898",
+          "32442",
+          "35284",
+          "40110",
+          "42974",
+          "44516",
+          "44891",
+          "46152",
+          "46171",
+          "51844",
+          "52537",
+          "56334",
+          "58692",
+          "59694",
+          "60239",
+          "61421",
+          "64700"
+        ],
+        "attributeSmallIds": [
+          "15775",
+          "30808"
+        ]
+      },
+      "53779": {
+        "socketId": "53779",
+        "nearNotableId": "28963",
+        "notableIds": [
+          "1403",
+          "25362",
+          "27513",
+          "28963",
+          "36085",
+          "37742",
+          "38342",
+          "38628",
+          "47514",
+          "47994",
+          "53150"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1494",
+          "1709",
+          "1723",
+          "3640",
+          "7294",
+          "7888",
+          "8246",
+          "17101",
+          "17589",
+          "17724",
+          "21945",
+          "26572",
+          "28976",
+          "29458",
+          "31471",
+          "35284",
+          "37026",
+          "37548",
+          "37780",
+          "37890",
+          "39128",
+          "39307",
+          "42974",
+          "45012",
+          "46431",
+          "46656",
+          "51844",
+          "53595",
+          "54545",
+          "61718",
+          "64462",
+          "65498"
+        ],
+        "attributeSmallIds": [
+          "14262",
+          "14267",
+          "30808"
+        ]
+      },
+      "54127": {
+        "socketId": "54127",
+        "nearNotableId": "7062",
+        "notableIds": [
+          "6178",
+          "7062",
+          "9020",
+          "12245",
+          "33887",
+          "36341",
+          "53683",
+          "65468"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "244",
+          "3282",
+          "3717",
+          "6596",
+          "12465",
+          "13610",
+          "16680",
+          "19998",
+          "25807",
+          "26830",
+          "26952",
+          "30040",
+          "30082",
+          "31626",
+          "31763",
+          "33415",
+          "37767",
+          "41171",
+          "44430",
+          "45494",
+          "48137",
+          "50516",
+          "52354",
+          "52860",
+          "59661",
+          "63731"
+        ],
+        "attributeSmallIds": [
+          "58814"
+        ]
+      },
+      "54258": {
+        "socketId": "54258",
+        "nearNotableId": "62439",
+        "notableIds": [
+          "5580",
+          "11178",
+          "50392",
+          "51129",
+          "62439",
+          "63031"
+        ],
+        "keystoneIds": [
+          "32349"
+        ],
+        "smallIds": [
+          "6269",
+          "8171",
+          "9568",
+          "11306",
+          "13839",
+          "15892",
+          "24801",
+          "31370",
+          "31545",
+          "39448",
+          "41147",
+          "41186",
+          "42710",
+          "45162",
+          "45990",
+          "52300",
+          "53440",
+          "56996",
+          "57880",
+          "58117",
+          "65287"
+        ],
+        "attributeSmallIds": [
+          "24646",
+          "27082",
+          "61409"
+        ]
+      },
+      "55190": {
+        "socketId": "55190",
+        "nearNotableId": "4331",
+        "notableIds": [
+          "4331",
+          "5410",
+          "5580",
+          "13980"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "9568",
+          "12276",
+          "14511",
+          "14693",
+          "17112",
+          "18207",
+          "30780",
+          "41186",
+          "42710",
+          "53261",
+          "54999",
+          "56996",
+          "58117",
+          "64900"
+        ],
+        "attributeSmallIds": []
+      },
+      "57242": {
+        "socketId": "57242",
+        "nearNotableId": "17725",
+        "notableIds": [
+          "479",
+          "7542",
+          "10873",
+          "17725",
+          "18081",
+          "26518",
+          "30395",
+          "31955",
+          "35417",
+          "37888",
+          "39857",
+          "41620",
+          "50062",
+          "52618",
+          "57921"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "506",
+          "6416",
+          "8107",
+          "9414",
+          "9442",
+          "14996",
+          "15913",
+          "16506",
+          "17625",
+          "18737",
+          "18822",
+          "24420",
+          "27405",
+          "28516",
+          "28770",
+          "29126",
+          "30781",
+          "32599",
+          "32768",
+          "33829",
+          "36737",
+          "37260",
+          "37509",
+          "41384",
+          "42452",
+          "43653",
+          "47790",
+          "51672",
+          "51743",
+          "52993",
+          "57617",
+          "59710",
+          "61362",
+          "62757",
+          "63772",
+          "64357"
+        ],
+        "attributeSmallIds": []
+      },
+      "58953": {
+        "socketId": "58953",
+        "nearNotableId": "51394",
+        "notableIds": [
+          "4985",
+          "5642",
+          "24438",
+          "26070",
+          "27303",
+          "35876",
+          "40117",
+          "50562",
+          "51394",
+          "52348",
+          "54998",
+          "64443"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1286",
+          "9417",
+          "9918",
+          "10474",
+          "13171",
+          "17903",
+          "18004",
+          "21089",
+          "27540",
+          "29041",
+          "31388",
+          "31805",
+          "31848",
+          "38130",
+          "44461",
+          "46748",
+          "48121",
+          "51206",
+          "53089",
+          "53194",
+          "54701",
+          "57405",
+          "60568",
+          "62216",
+          "62973"
+        ],
+        "attributeSmallIds": []
+      },
+      "59740": {
+        "socketId": "59740",
+        "nearNotableId": "50687",
+        "notableIds": [
+          "6655",
+          "7275",
+          "9290",
+          "14383",
+          "18308",
+          "20397",
+          "21816",
+          "26356",
+          "33216",
+          "35739",
+          "49770",
+          "50687",
+          "52308"
+        ],
+        "keystoneIds": [
+          "33369"
+        ],
+        "smallIds": [
+          "315",
+          "3999",
+          "4046",
+          "4577",
+          "8875",
+          "9737",
+          "10354",
+          "13425",
+          "15590",
+          "15899",
+          "17867",
+          "19129",
+          "19796",
+          "21627",
+          "21721",
+          "23724",
+          "24813",
+          "29402",
+          "29675",
+          "35015",
+          "35225",
+          "36522",
+          "37665",
+          "38270",
+          "38737",
+          "40336",
+          "42410",
+          "43720",
+          "46601",
+          "47709",
+          "54200",
+          "55066",
+          "57863",
+          "58718",
+          "59480",
+          "62194",
+          "62323",
+          "63814",
+          "65322"
+        ],
+        "attributeSmallIds": [
+          "15182",
+          "52125",
+          "54282"
+        ]
+      },
+      "60028": {
+        "socketId": "60028",
+        "nearNotableId": "54640",
+        "notableIds": [
+          "6088",
+          "8660",
+          "10029",
+          "13468",
+          "14945",
+          "15114",
+          "16940",
+          "24483",
+          "28482",
+          "35918",
+          "45422",
+          "49153",
+          "52115",
+          "54640"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "71",
+          "1218",
+          "1447",
+          "6356",
+          "9018",
+          "12189",
+          "18846",
+          "19277",
+          "21327",
+          "22393",
+          "25337",
+          "27900",
+          "28458",
+          "32078",
+          "32859",
+          "34415",
+          "34769",
+          "34990",
+          "35171",
+          "44783",
+          "46069",
+          "47591",
+          "48387",
+          "50184",
+          "53632",
+          "55422",
+          "56547",
+          "57596",
+          "62376",
+          "63402"
+        ],
+        "attributeSmallIds": []
+      },
+      "60234": {
+        "socketId": "60234",
+        "nearNotableId": "11645",
+        "notableIds": [
+          "11645",
+          "15825",
+          "20558",
+          "21164",
+          "21213",
+          "27049",
+          "32094",
+          "37778",
+          "43250",
+          "58894",
+          "61404"
+        ],
+        "keystoneIds": [
+          "37484"
+        ],
+        "smallIds": [
+          "511",
+          "589",
+          "5862",
+          "6874",
+          "6949",
+          "8421",
+          "10055",
+          "10824",
+          "13918",
+          "14391",
+          "18245",
+          "19094",
+          "22697",
+          "25648",
+          "26592",
+          "30554",
+          "32764",
+          "34818",
+          "35404",
+          "37609",
+          "38923",
+          "40105",
+          "41497",
+          "43077",
+          "44902",
+          "45736",
+          "48160",
+          "49543",
+          "49830",
+          "53123",
+          "53804",
+          "54982",
+          "56368",
+          "61429",
+          "63243"
+        ],
+        "attributeSmallIds": [
+          "29611",
+          "41768"
+        ]
+      },
+      "60735": {
+        "socketId": "60735",
+        "nearNotableId": "61104",
+        "notableIds": [
+          "55",
+          "7449",
+          "9472",
+          "11578",
+          "15644",
+          "19183",
+          "19442",
+          "22532",
+          "27761",
+          "36630",
+          "46182",
+          "50884",
+          "51213",
+          "61104",
+          "63086",
+          "63585"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "4",
+          "544",
+          "1773",
+          "5564",
+          "9112",
+          "11882",
+          "13379",
+          "14045",
+          "24525",
+          "25170",
+          "26068",
+          "28038",
+          "28061",
+          "28268",
+          "29941",
+          "30820",
+          "31991",
+          "33342",
+          "33838",
+          "33848",
+          "35878",
+          "36070",
+          "36997",
+          "37389",
+          "37644",
+          "41538",
+          "42460",
+          "46874",
+          "47677",
+          "48833",
+          "49473",
+          "55598",
+          "56270",
+          "60829",
+          "64550",
+          "64747"
+        ],
+        "attributeSmallIds": []
+      },
+      "61419": {
+        "socketId": "61419",
+        "nearNotableId": "28975",
+        "notableIds": [
+          "4579",
+          "15083",
+          "28975",
+          "41972",
+          "55708",
+          "63074"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "4925",
+          "7947",
+          "8821",
+          "11736",
+          "18651",
+          "19779",
+          "22271",
+          "26061",
+          "26905",
+          "27785",
+          "36293",
+          "42999",
+          "51234",
+          "55554",
+          "63863",
+          "63891"
+        ],
+        "attributeSmallIds": []
+      },
+      "61834": {
+        "socketId": "61834",
+        "nearNotableId": "63659",
+        "notableIds": [
+          "27417",
+          "37688",
+          "52245",
+          "63659"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "4664",
+          "5797",
+          "8644",
+          "17246",
+          "19359",
+          "27834",
+          "33964",
+          "34449",
+          "34912",
+          "35095",
+          "36352",
+          "38944",
+          "43938",
+          "58389",
+          "62496",
+          "64295"
+        ],
+        "attributeSmallIds": [
+          "59538"
+        ]
+      },
+      "63132": {
+        "socketId": "63132",
+        "nearNotableId": "16618",
+        "notableIds": [
+          "16618",
+          "57047"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "10273",
+          "21205",
+          "24511",
+          "35688",
+          "42280",
+          "44176",
+          "45278",
+          "49696"
+        ],
+        "attributeSmallIds": []
+      }
+    },
+    "0_5": {
+      "2491": {
+        "socketId": "2491",
+        "nearNotableId": "37276",
+        "notableIds": [
+          "7341",
+          "17825",
+          "18157",
+          "19546",
+          "28542",
+          "37276",
+          "47316",
+          "59208"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "3339",
+          "7716",
+          "9583",
+          "9750",
+          "10835",
+          "11786",
+          "16347",
+          "17999",
+          "20350",
+          "21716",
+          "23036",
+          "29447",
+          "29914",
+          "45585",
+          "46931",
+          "47006",
+          "52373",
+          "52556",
+          "55617",
+          "56342",
+          "63979"
+        ],
+        "attributeSmallIds": [
+          "28304",
+          "51561"
+        ]
+      },
+      "7960": {
+        "socketId": "7960",
+        "nearNotableId": "48925",
+        "notableIds": [
+          "2999",
+          "9896",
+          "14265",
+          "24764",
+          "27626",
+          "31925",
+          "33852",
+          "38965",
+          "48925",
+          "58215"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "2244",
+          "4833",
+          "8982",
+          "9884",
+          "11284",
+          "11572",
+          "12099",
+          "12324",
+          "14686",
+          "14952",
+          "15628",
+          "17505",
+          "21985",
+          "23825",
+          "24325",
+          "24767",
+          "28774",
+          "30985",
+          "31697",
+          "32923",
+          "35408",
+          "36880",
+          "38696",
+          "40006",
+          "43036",
+          "44191",
+          "51303",
+          "54868",
+          "58926",
+          "64572"
+        ],
+        "attributeSmallIds": [
+          "23382",
+          "48552"
+        ]
+      },
+      "21984": {
+        "socketId": "21984",
+        "nearNotableId": "24721",
+        "notableIds": [
+          "2335",
+          "8831",
+          "16466",
+          "24721",
+          "30748",
+          "35564",
+          "40399",
+          "41394",
+          "50498",
+          "51934"
+        ],
+        "keystoneIds": [
+          "33979"
+        ],
+        "smallIds": [
+          "3628",
+          "6490",
+          "12778",
+          "14082",
+          "14231",
+          "14310",
+          "15304",
+          "22152",
+          "22682",
+          "25304",
+          "26135",
+          "32340",
+          "33292",
+          "40313",
+          "40453",
+          "41645",
+          "43281",
+          "43303",
+          "43964",
+          "45319",
+          "45377",
+          "47359",
+          "51565",
+          "55041",
+          "55938",
+          "56844",
+          "57928",
+          "58363",
+          "61056",
+          "61905",
+          "64474",
+          "65310"
+        ],
+        "attributeSmallIds": [
+          "3251",
+          "10382",
+          "61403"
+        ]
+      },
+      "26196": {
+        "socketId": "26196",
+        "nearNotableId": "35369",
+        "notableIds": [
+          "1502",
+          "4091",
+          "11428",
+          "12964",
+          "13693",
+          "20511",
+          "35369",
+          "35849",
+          "35966",
+          "36333",
+          "37619",
+          "38532",
+          "50062",
+          "56112",
+          "59433",
+          "59938"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "290",
+          "872",
+          "1040",
+          "1459",
+          "6416",
+          "8509",
+          "8553",
+          "11027",
+          "11087",
+          "12232",
+          "13777",
+          "17282",
+          "19936",
+          "20791",
+          "23436",
+          "25014",
+          "25503",
+          "26300",
+          "27068",
+          "29197",
+          "31159",
+          "33045",
+          "34331",
+          "35831",
+          "36556",
+          "37415",
+          "38368",
+          "38835",
+          "39102",
+          "41105",
+          "41384",
+          "41701",
+          "42059",
+          "42635",
+          "45354",
+          "46017",
+          "47252",
+          "48264",
+          "50228",
+          "51328",
+          "54288",
+          "54962",
+          "59061",
+          "59710",
+          "61977",
+          "62303",
+          "62360",
+          "64948",
+          "65509"
+        ],
+        "attributeSmallIds": [
+          "11248",
+          "11741",
+          "21568",
+          "39710",
+          "51821"
+        ]
+      },
+      "26725": {
+        "socketId": "26725",
+        "nearNotableId": "1352",
+        "notableIds": [
+          "1352",
+          "8881",
+          "22967",
+          "50253",
+          "54998",
+          "57388"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "5800",
+          "12817",
+          "13856",
+          "14176",
+          "18004",
+          "18073",
+          "19674",
+          "21070",
+          "26176",
+          "29041",
+          "31388",
+          "31805",
+          "35048",
+          "36027",
+          "39621",
+          "41493",
+          "43149",
+          "43650",
+          "45090",
+          "49023",
+          "49198",
+          "49952",
+          "53308",
+          "53386",
+          "58838"
+        ],
+        "attributeSmallIds": [
+          "21885",
+          "22975",
+          "52126",
+          "52298",
+          "57703",
+          "63114"
+        ]
+      },
+      "32763": {
+        "socketId": "32763",
+        "nearNotableId": "48734",
+        "notableIds": [
+          "7847",
+          "13407",
+          "27513",
+          "35031",
+          "38342",
+          "38537",
+          "39369",
+          "47514",
+          "48734"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1499",
+          "2936",
+          "12066",
+          "17792",
+          "21156",
+          "21945",
+          "23040",
+          "23374",
+          "26572",
+          "28976",
+          "33830",
+          "34892",
+          "38212",
+          "38493",
+          "39128",
+          "52800",
+          "54545",
+          "54983",
+          "55621",
+          "57683",
+          "61718"
+        ],
+        "attributeSmallIds": [
+          "14262",
+          "14267",
+          "34623",
+          "42226",
+          "48773"
+        ]
+      },
+      "46882": {
+        "socketId": "46882",
+        "nearNotableId": "5191",
+        "notableIds": [
+          "5191",
+          "23244",
+          "29899",
+          "30392",
+          "36808",
+          "37244",
+          "45329",
+          "65256"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "2128",
+          "3775",
+          "11015",
+          "13157",
+          "16786",
+          "19001",
+          "20467",
+          "21792",
+          "22057",
+          "23343",
+          "27262",
+          "28106",
+          "28142",
+          "28199",
+          "30143",
+          "33445",
+          "34076",
+          "34845",
+          "40244",
+          "43263",
+          "43720",
+          "44684",
+          "46431",
+          "46601",
+          "46961",
+          "49110",
+          "49497",
+          "58312",
+          "58388",
+          "64492"
+        ],
+        "attributeSmallIds": [
+          "17702"
+        ]
+      },
+      "54127": {
+        "socketId": "54127",
+        "nearNotableId": "44765",
+        "notableIds": [
+          "934",
+          "17340",
+          "24766",
+          "25711",
+          "33216",
+          "35028",
+          "44765"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "315",
+          "7049",
+          "9825",
+          "10271",
+          "11066",
+          "11257",
+          "12526",
+          "13425",
+          "22188",
+          "22533",
+          "22556",
+          "25213",
+          "26663",
+          "31566",
+          "33037",
+          "38270",
+          "38763",
+          "40341",
+          "47157",
+          "58038",
+          "61347",
+          "62051",
+          "64665"
+        ],
+        "attributeSmallIds": [
+          "15182",
+          "21274",
+          "21755",
+          "54282",
+          "54818",
+          "56978"
+        ]
+      },
+      "55190": {
+        "socketId": "55190",
+        "nearNotableId": "52669",
+        "notableIds": [
+          "20251",
+          "35618",
+          "47387",
+          "52669"
+        ],
+        "keystoneIds": [
+          "51749"
+        ],
+        "smallIds": [
+          "65",
+          "2617",
+          "3544",
+          "8800",
+          "11984",
+          "13293",
+          "13326",
+          "15698",
+          "18353",
+          "18593",
+          "19751",
+          "19953",
+          "20496",
+          "20989",
+          "21184",
+          "28589",
+          "36504",
+          "37113",
+          "39190",
+          "42984",
+          "45226",
+          "47080",
+          "55188",
+          "55260",
+          "55931",
+          "62313"
+        ],
+        "attributeSmallIds": [
+          "1200",
+          "28982",
+          "30141"
+        ]
+      },
+      "60735": {
+        "socketId": "60735",
+        "nearNotableId": "51606",
+        "notableIds": [
+          "1448",
+          "5802",
+          "17854",
+          "31433",
+          "32655",
+          "35809",
+          "51606",
+          "61741"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "2091",
+          "6530",
+          "7353",
+          "9046",
+          "10648",
+          "12120",
+          "12208",
+          "13619",
+          "18049",
+          "21495",
+          "24178",
+          "24269",
+          "26400",
+          "30871",
+          "32813",
+          "40024",
+          "40333",
+          "42794",
+          "47374",
+          "55275",
+          "56928",
+          "62350",
+          "62464",
+          "65207"
+        ],
+        "attributeSmallIds": [
+          "11825",
+          "12890",
+          "26432",
+          "42658",
+          "63566"
+        ]
+      },
+      "61419": {
+        "socketId": "61419",
+        "nearNotableId": "23907",
+        "notableIds": [
+          "4627",
+          "8782",
+          "10398",
+          "23907",
+          "24087",
+          "47441",
+          "52199",
+          "60878"
+        ],
+        "keystoneIds": [],
+        "smallIds": [
+          "1151",
+          "3091",
+          "3472",
+          "4017",
+          "4113",
+          "5936",
+          "6554",
+          "7104",
+          "10079",
+          "13123",
+          "13634",
+          "13909",
+          "17044",
+          "18793",
+          "21560",
+          "22439",
+          "24060",
+          "25101",
+          "25594",
+          "26682",
+          "31037",
+          "33639",
+          "34030",
+          "34866",
+          "35387",
+          "36782",
+          "39752",
+          "42614",
+          "44405",
+          "44498",
+          "51194",
+          "54733",
+          "55572",
+          "56409",
+          "56640",
+          "57626",
+          "62723",
+          "65248"
+        ],
+        "attributeSmallIds": [
+          "3025",
+          "5314",
+          "38732",
+          "46819",
+          "49512"
+        ]
+      },
+      "61834": {
+        "socketId": "61834",
+        "nearNotableId": "49984",
+        "notableIds": [
+          "5009",
+          "17254",
+          "24062",
+          "25971",
+          "49984",
+          "51871",
+          "56453",
+          "60138"
+        ],
+        "keystoneIds": [
+          "25520"
+        ],
+        "smallIds": [
+          "5766",
+          "7054",
+          "9050",
+          "11871",
+          "15424",
+          "21142",
+          "25851",
+          "26596",
+          "32016",
+          "35151",
+          "36270",
+          "37691",
+          "42750",
+          "45798",
+          "47235",
+          "50635",
+          "51416",
+          "52464",
+          "52695",
+          "54351",
+          "57230",
+          "58157",
+          "61149",
+          "62578",
+          "64927"
+        ],
+        "attributeSmallIds": [
+          "16705",
+          "17088",
+          "24958",
+          "51741"
+        ]
+      }
+    }
+  }
+}

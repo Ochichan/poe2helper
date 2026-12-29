@@ -115,6 +115,7 @@ export function snapshotActivePob2TreeSpec(state: Pob2BuildState, spec: Pob2Tree
     attributeNodeChoices: state.attributeNodeChoices ? { ...state.attributeNodeChoices } : undefined,
     variantOverrides: state.variantOverrides ? { ...state.variantOverrides } : undefined,
     jewelItems: state.jewelItems ? { ...state.jewelItems } : undefined,
+    timelessOverrides: state.timelessOverrides ? structuredClone(state.timelessOverrides) : undefined,
     formatDiagnostics: state.formatDiagnostics ? structuredClone(state.formatDiagnostics) : undefined,
   };
 }
@@ -143,6 +144,7 @@ export function switchPob2TreeSpecState(
     attributeNodeChoices: spec.attributeNodeChoices ? { ...spec.attributeNodeChoices } : undefined,
     variantOverrides: spec.variantOverrides ? { ...spec.variantOverrides } : undefined,
     jewelItems: spec.jewelItems ? { ...spec.jewelItems } : undefined,
+    timelessOverrides: spec.timelessOverrides ? structuredClone(spec.timelessOverrides) : undefined,
     treeSpecs: specs,
     activeTreeSpecId: spec.id,
   };

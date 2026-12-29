@@ -66,6 +66,7 @@ export const SERVER_POB2_METHODS = new Set([
   'socketables',
   'statBreakdown',
   'status',
+  'timelessProbe',
   'uniqueItem',
   'uniques',
 ]);

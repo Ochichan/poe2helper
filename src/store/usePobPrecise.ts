@@ -4,7 +4,13 @@ import { exportPob2XmlDetailed, pob2VerificationBlockers } from '../engine/pob2X
 import { hasPob2Engine, pob2Exclusive, pob2Status } from '../services/pob2Bridge';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CalculationTrustTier, Pob2BuildState } from '../types/pob2';
-import type { PobLoadResult, PobOutputs, PobPreciseView } from '../types/pobPrecise';
+import type {
+  PobLoadResult,
+  PobOutputs,
+  PobPreciseView,
+  TimelessProbeRequest,
+  TimelessProbeResult,
+} from '../types/pobPrecise';
 
 export type PobEngineJob<T> = (call: <R>(method: string, args?: unknown) => Promise<R>) => Promise<T>;
 
@@ -155,6 +161,24 @@ export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bu
       // A sheet query can change skill/part selection in the VM. Force a clean reload for the next caller.
       return job(run).finally(() => { loadedFingerprint = null; loadedMeta = null; });
     });
+  });
+}
+
+/**
+ * Runs a read-only PoB2 `timelessProbe` against `state` to measure per-notable, Desecrated override,
+ * conqueror keystone, and existing-node removal DPS/EHP weights.
+ */
+export function probeTimelessWithBuild(
+  state: Pob2BuildState,
+  bundle: LoadedPob2Bundle,
+  request: TimelessProbeRequest,
+  signal?: AbortSignal,
+): Promise<TimelessProbeResult> {
+  return withPobBuildState(state, bundle, async (call) => {
+    signal?.throwIfAborted();
+    const res = await call<TimelessProbeResult>('timelessProbe', request);
+    signal?.throwIfAborted();
+    return res;
   });
 }
 

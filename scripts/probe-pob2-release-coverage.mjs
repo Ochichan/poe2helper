@@ -15,7 +15,7 @@ const OUT = path.join(EVIDENCE_DIR, 'runtime-coverage-probe.json');
 const EXPECTED_GEMS = 1332;
 const MODULES = [
   'wl/core.lua', 'wl/items.lua', 'wl/calcs.lua', 'wl/power.lua', 'wl/optimize.lua',
-  'wl/import_character.lua', 'dev/mods/fixture_builder.lua',
+  'wl/import_character.lua', 'wl/timeless.lua', 'dev/mods/fixture_builder.lua',
 ].map((entry) => path.join(POB2_DIR, entry));
 const PROBE_MODULE = path.join(ROOT, 'scripts', 'fixtures', 'pob2-release-coverage-probe.lua');
 

@@ -23,6 +23,12 @@ export function planSimulation(tree: Pob2TreeData, base: Pob2BuildState, id: str
   if (removing && next.jewelItems) {
     next.jewelItems = { ...next.jewelItems };
     for (const n of ids) delete next.jewelItems[n];
+    if (Object.keys(next.jewelItems).length === 0) next.jewelItems = undefined;
+  }
+  if (removing && next.timelessOverrides) {
+    next.timelessOverrides = { ...next.timelessOverrides };
+    for (const n of ids) delete next.timelessOverrides[n];
+    if (Object.keys(next.timelessOverrides).length === 0) next.timelessOverrides = undefined;
   }
   const error = owner === 'conflict' ? '여러 소속에 중복된 패시브입니다. 먼저 소속을 확인하세요.'
     : !plan.ok ? plan.errorKo ?? '경로를 만들 수 없습니다.'

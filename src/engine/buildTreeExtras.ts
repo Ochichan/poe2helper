@@ -629,10 +629,14 @@ export function planPassiveUnallocation(
   }
   const removedIds = new Set(removed.map((entry) => entry.nodeId));
   const socketedJewels = { ...state.socketedJewels };
+  const jewelItems = state.jewelItems ? { ...state.jewelItems } : undefined;
+  const timelessOverrides = state.timelessOverrides ? { ...state.timelessOverrides } : undefined;
   const attributeNodeChoices = { ...state.attributeNodeChoices };
   const variantOverrides = { ...state.variantOverrides };
   for (const id of removedIds) {
     delete socketedJewels[id];
+    if (jewelItems) delete jewelItems[id];
+    if (timelessOverrides) delete timelessOverrides[id];
     delete attributeNodeChoices[id];
     delete variantOverrides[id];
   }
@@ -642,6 +646,10 @@ export function planPassiveUnallocation(
     allocatedNodeIds: [...nextShared],
     weaponSetNodes: next,
     socketedJewels,
+    ...(jewelItems ? { jewelItems: Object.keys(jewelItems).length > 0 ? jewelItems : undefined } : {}),
+    ...(timelessOverrides
+      ? { timelessOverrides: Object.keys(timelessOverrides).length > 0 ? timelessOverrides : undefined }
+      : {}),
     attributeNodeChoices,
     variantOverrides,
   };
@@ -772,14 +780,27 @@ export function planPassiveRespec(
   const setAdded = added.filter((id) => finalSet1.has(id) || finalSet2.has(id) || finalSet3.has(id));
   const removedIds = new Set(removed.map((entry) => entry.nodeId));
   const socketedJewels = { ...finalState.socketedJewels };
+  const jewelItems = finalState.jewelItems ? { ...finalState.jewelItems } : undefined;
+  const timelessOverrides = finalState.timelessOverrides ? { ...finalState.timelessOverrides } : undefined;
   const attributeNodeChoices = { ...finalState.attributeNodeChoices };
   const variantOverrides = { ...finalState.variantOverrides };
   for (const id of removedIds) {
     delete socketedJewels[id];
+    if (jewelItems) delete jewelItems[id];
+    if (timelessOverrides) delete timelessOverrides[id];
     delete attributeNodeChoices[id];
     delete variantOverrides[id];
   }
-  const cleanedState = { ...finalState, socketedJewels, attributeNodeChoices, variantOverrides };
+  const cleanedState = {
+    ...finalState,
+    socketedJewels,
+    ...(jewelItems ? { jewelItems: Object.keys(jewelItems).length > 0 ? jewelItems : undefined } : {}),
+    ...(timelessOverrides
+      ? { timelessOverrides: Object.keys(timelessOverrides).length > 0 ? timelessOverrides : undefined }
+      : {}),
+    attributeNodeChoices,
+    variantOverrides,
+  };
   return {
     ok: true,
     scope: request.operations[request.operations.length - 1].scope,

@@ -891,7 +891,11 @@ export function calculationRuntimeInfo(
   }
   if (state.allocatedNodeIds.some((id) => tree.nodes[id] && !['start', 'ascStart'].includes(tree.nodes[id].kind))) limitations.push('allocated passive effects use the partial compact parser');
   if (Object.values(state.gear).some((item) => item.modLines.length > 0)) limitations.push('item modifier effects use the compact parser');
-  if (Object.values(state.socketedJewels).some(Boolean) || Object.values(state.gear).some((item) => item.socketedIds.length > 0)) limitations.push('jewels and socketables are outside verified 1.0 coverage');
+  if (
+    Object.values(state.socketedJewels).some(Boolean) ||
+    Object.keys(state.timelessOverrides ?? {}).length > 0 ||
+    Object.values(state.gear).some((item) => item.socketedIds.length > 0)
+  ) limitations.push('jewels and socketables are outside verified 1.0 coverage');
   if (Object.keys(state.variantOverrides ?? {}).length > 0) limitations.push('selected ascendancy style effects are recorded but not applied to the verified weapon rate');
   if (tree.version !== provenance.dataVersion || socketablesData.version !== provenance.dataVersion) limitations.push('runtime dataset versions do not match');
   return {

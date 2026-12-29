@@ -1164,6 +1164,7 @@ export function useAppStore() {
     unallocatePob2PassiveNode: pob2.unallocatePob2PassiveNode,
     resetPob2PassiveTree: pob2.resetPob2PassiveTree,
     socketPob2Jewel: pob2.socketPob2Jewel,
+    setPob2TimelessOverride: pob2.setPob2TimelessOverride,
     updatePob2SkillSetup: pob2.updatePob2SkillSetup,
     addPob2SkillSetup: pob2.addPob2SkillSetup,
     duplicatePob2SkillSetup: pob2.duplicatePob2SkillSetup,

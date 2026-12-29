@@ -1,4 +1,7 @@
 /** Shapes returned by the embedded Path of Building 2 engine (`src-tauri/pob2/wl/*.lua`). */
+import type { TimelessProbeEntry, TimelessProbeRequest, TimelessProbeResult } from './timeless';
+
+export type { TimelessProbeEntry, TimelessProbeRequest, TimelessProbeResult };
 
 export type PobScalar = number | boolean | string | null;
 export type PobOutputMap = Record<string, PobScalar>;
@@ -74,6 +77,7 @@ export interface PobOutputs {
   } | null;
   weaponSet?: 1 | 2 | 3;
   passiveOwnership?: Record<string, number>;
+  timelessConquered?: Record<string, { id: string; name: string }>;
   calcMode?: string;
   player: PobOutputMap;
   minion: PobOutputMap | null;

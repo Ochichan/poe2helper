@@ -1,6 +1,7 @@
 import { withLegacyTreeCorrections } from '../engine/launchTreeClassOverrides';
 import type { CraftBase, CraftDb, ReleaseCraftDb } from '../types/craftDb';
 import type { Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../types/pob2';
+import type { TimelessCatalog } from '../types/timeless';
 import type { TradeStatDictionaryEntry, TradeStatDictionaryPayload } from './tradeStatDictionary';
 
 export type Pob2CalculationVersion = '0_5' | '1_0';
@@ -9,6 +10,7 @@ const treePromises = new Map<Pob2CalculationVersion, Promise<Pob2TreeData>>();
 let launchTreePromise: Promise<Pob2TreeData> | null = null;
 const gemsPromises = new Map<Pob2CalculationVersion, Promise<Pob2GemsData>>();
 const socketablesPromises = new Map<Pob2CalculationVersion, Promise<Pob2SocketablesData>>();
+let timelessCatalogPromise: Promise<TimelessCatalog> | null = null;
 
 const runtimeUrl = (version: Pob2CalculationVersion, file: string): string =>
   version === '0_5' ? `/data/${file}` : `/data/pob2/1_0/${file}`;
@@ -80,6 +82,16 @@ export function loadPob2SocketablesData(version: Pob2CalculationVersion = '0_5')
   });
   socketablesPromises.set(version, pending);
   return pending;
+}
+
+export function loadTimelessCatalog(): Promise<TimelessCatalog> {
+  if (!timelessCatalogPromise) {
+    timelessCatalogPromise = fetchJson<TimelessCatalog>('/data/poe2-timeless-catalog.json').catch((error) => {
+      timelessCatalogPromise = null;
+      throw error;
+    });
+  }
+  return timelessCatalogPromise;
 }
 
 let craftDbPromise: Promise<CraftDb> | null = null;
