@@ -240,7 +240,8 @@ jobs:
   build-macos:
     name: macOS Apple silicon dmg
     needs: verify
-    runs-on: macos-latest
+    # Pin macos-15 (arm64, supported through Aug 2027) to avoid macos-latest (macos-26) capacity queue stalls.
+    runs-on: macos-15
     outputs:
       macos_signed: ${{ steps.signing.outputs.signed || 'false' }}
       macos_notarized: ${{ steps.signing.outputs.notarized || 'false' }}
