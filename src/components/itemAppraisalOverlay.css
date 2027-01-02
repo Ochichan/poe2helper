@@ -2620,3 +2620,111 @@
   border-width: 1.5px;
   box-shadow: inset 3px 0 0 #ff6b6b;
 }
+
+.iao-root:focus {
+  outline: none;
+}
+
+/* Ritual Quick Value Tier Pill & Top-Value History Highlight */
+.iao-value-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.iao-value-tier-pill.tone-gold {
+  background: rgba(235, 208, 113, 0.22);
+  border: 1px solid rgba(235, 208, 113, 0.55);
+  color: #f8de84;
+}
+
+.iao-value-tier-pill.tone-jade {
+  background: rgba(85, 207, 154, 0.18);
+  border: 1px solid rgba(85, 207, 154, 0.45);
+  color: #8ee8bf;
+}
+
+.iao-value-tier-pill.tone-steel {
+  background: rgba(118, 140, 240, 0.16);
+  border: 1px solid rgba(118, 140, 240, 0.4);
+  color: #b7c8ff;
+}
+
+.iao-value-tier-pill.tone-muted {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--iao-border);
+  color: var(--iao-text-muted);
+}
+
+.iao-history-chip.is-top-value {
+  border-color: rgba(235, 208, 113, 0.55);
+  background: rgba(235, 208, 113, 0.14);
+  color: #f6df8c;
+}
+
+/* Optional Ritual Altar Tribute Efficiency Bar */
+.iao-tribute-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--iao-border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--iao-text-sec);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.iao-tribute-toggle:hover,
+.iao-tribute-toggle.active {
+  border-color: rgba(235, 208, 113, 0.55);
+  background: rgba(235, 208, 113, 0.14);
+  color: #f7df8b;
+}
+
+.iao-tribute-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(235, 208, 113, 0.07);
+  border: 1px solid rgba(235, 208, 113, 0.24);
+}
+
+.iao-tribute-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--iao-text-sec);
+}
+
+.iao-tribute-input {
+  width: 78px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--iao-border-strong);
+  background: rgba(16, 18, 24, 0.9);
+  color: var(--iao-text);
+  font-size: 11px;
+}
+
+.iao-tribute-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--iao-text);
+}

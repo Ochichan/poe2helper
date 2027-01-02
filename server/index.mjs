@@ -1253,12 +1253,27 @@ export function createSquadServer(options = {}) {
       }
 
       const isLive = Boolean(liveSource) && items.length > 0;
+      const craftPriceDetails = {};
+      for (const [name, quote] of detailsByName) {
+        if (
+          quote.change24h !== undefined ||
+          (Array.isArray(quote.trend) && quote.trend.length >= 2) ||
+          quote.volumeLevel !== undefined
+        ) {
+          craftPriceDetails[name] = {
+            ...(quote.change24h !== undefined ? { change24h: quote.change24h } : {}),
+            ...(Array.isArray(quote.trend) && quote.trend.length >= 2 ? { trend: quote.trend } : {}),
+            ...(quote.volumeLevel ? { volumeLevel: quote.volumeLevel } : {}),
+          };
+        }
+      }
       const merged = {
         league: cleanLeague,
         source: isLive ? liveSource : `오프라인 예시 시세 (${cleanLeague} · 실거래 미확인)`,
         updatedAt: isLive ? new Date().toISOString() : FALLBACK_MARKET_RATES.updatedAt,
         isLive,
         craftPrices: Object.fromEntries(Array.from(detailsByName, ([name, quote]) => [name, quote.priceEx])),
+        ...(Object.keys(craftPriceDetails).length > 0 ? { craftPriceDetails } : {}),
         items: isLive ? items : FALLBACK_MARKET_RATES.items,
         ...(missingMarkets.length ? { missingMarkets } : {}),
       };

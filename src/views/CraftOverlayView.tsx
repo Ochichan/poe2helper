@@ -7,6 +7,7 @@ import {
   Pin,
   PinOff,
   RectangleVertical,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings,
@@ -27,9 +28,14 @@ import {
   loadWebPreviewOverlayStatus,
   readPersistedOverlayContext,
   saveCraftOverlayHandoff,
+  saveCraftOverlayMarketSnapshot,
   saveCraftOverlayUiPrefs,
   saveWebPreviewOverlayStatus,
 } from '../services/craftOverlaySync';
+import {
+  fetchStandaloneDesktopMarketRates,
+  fetchUniqueMarketSnapshot,
+} from '../services/marketRates';
 import {
   DEFAULT_CRAFT_OVERLAY_STATUS,
   focusMainFromOverlay,
@@ -109,6 +115,7 @@ export function CraftOverlayView({
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
   const [notice, setNotice] = useState<{ tone: 'jade' | 'gold' | 'crimson'; text: string } | null>(null);
   const [settingsPopOpen, setSettingsPopOpen] = useState(false);
+  const [refreshingMarket, setRefreshingMarket] = useState(false);
 
   const initialHandoff = useMemo(() => loadCraftOverlayHandoff(), []);
   const initialUiPrefs = useMemo(() => loadCraftOverlayUiPrefs(), []);
@@ -369,6 +376,38 @@ export function CraftOverlayView({
     }
   }, [isDesktop]);
 
+  const handleRefreshOverlayMarket = useCallback(async () => {
+    if (!isDesktop || refreshingMarket) return;
+    setRefreshingMarket(true);
+    try {
+      const [liveRates, liveUniques] = await Promise.all([
+        fetchStandaloneDesktopMarketRates(ctx.selectedLeague, ctx.marketRates, { force: true }),
+        fetchUniqueMarketSnapshot(ctx.selectedLeague, { force: true }).catch(() => null),
+      ]);
+      const nextRates = liveRates?.isLive ? liveRates : ctx.marketRates;
+      const nextUniques = liveUniques?.isLive ? liveUniques : ctx.uniqueMarketSnapshot;
+      saveCraftOverlayMarketSnapshot(ctx.selectedLeague, nextRates, ctx.craftExchange, nextUniques);
+      setCtx((prev) => ({
+        ...prev,
+        marketRates: nextRates,
+        uniqueMarketSnapshot: nextUniques,
+      }));
+      setNotice({
+        tone: liveRates?.isLive ? 'jade' : 'gold',
+        text: liveRates?.isLive
+          ? `화폐·징조·고유 실시간 시세를 갱신했습니다 (${ctx.selectedLeague})`
+          : '외부 시세 API 응답이 없어 현재 스냅샷을 유지합니다.',
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'crimson',
+        text: `시세 갱신에 실패했습니다: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setRefreshingMarket(false);
+    }
+  }, [ctx.craftExchange, ctx.marketRates, ctx.selectedLeague, ctx.uniqueMarketSnapshot, isDesktop, refreshingMarket]);
+
   // Connect live PoB2 precise engine inside the overlay whenever an item is appraised or build/craft tabs are active.
   const pobPreciseEnabled = !initialDb && Boolean(rawText.trim() || activeTab === 'build' || activeTab === 'craft');
   const overlayPobPrecise = usePobPrecise(effectivePob2State, pob2Bundle, pobPreciseEnabled);
@@ -381,6 +420,7 @@ export function CraftOverlayView({
         selectedLeague: ctx.selectedLeague,
         marketRates: ctx.marketRates,
         craftExchange: ctx.craftExchange,
+        uniqueMarketSnapshot: ctx.uniqueMarketSnapshot,
         pob2State: effectivePob2State,
         pob2Bundle,
         pobPrecise: pobPreciseEnabled && overlayPobPrecise.view.available ? overlayPobPrecise : undefined,
@@ -397,6 +437,7 @@ export function CraftOverlayView({
       ctx.displayPrefs,
       ctx.marketRates,
       ctx.selectedLeague,
+      ctx.uniqueMarketSnapshot,
       effectivePob2State,
       handleFocusMain,
       isDesktop,
@@ -523,6 +564,21 @@ export function CraftOverlayView({
                   {status.pinnedAllSpaces ? <Pin size={12} /> : <PinOff size={12} />}
                   {status.pinnedAllSpaces ? '모든 스페이스 위 고정 켜짐' : '모든 스페이스 위 고정 꺼짐'}
                 </button>
+                {isDesktop && (
+                  <button
+                    type="button"
+                    className="iao-mini-btn"
+                    style={{ justifyContent: 'flex-start' }}
+                    disabled={refreshingMarket}
+                    onClick={() => {
+                      setSettingsPopOpen(false);
+                      void handleRefreshOverlayMarket();
+                    }}
+                  >
+                    <RefreshCw size={12} className={refreshingMarket ? 'iao-spin' : undefined} />
+                    {refreshingMarket ? '실시간 시세 갱신 중…' : '화폐·징조 실시간 시세 갱신'}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="iao-mini-btn"
@@ -650,7 +706,7 @@ export function CraftOverlayView({
         </span>
         <span className="craft-overlay-shortcuts mono">
           {shortcutsActive && `표시 ${status.toggleShortcut} · 통과 ${status.clickThroughShortcut} · `}
-          Esc 숨김 · ↑↓ 비교 · Enter 검색 · R 새로고침 · C 급처가 · W 귓속말 · 1/2/3 탭
+          {status.platform === 'macos' ? '⌘V' : 'Ctrl+V'} 붙여넣기 · Esc 숨김 · ↑↓ 비교 · Enter 검색 · R 새로고침 · C 급처가 · 1/2/3 탭
         </span>
       </footer>
     </div>
