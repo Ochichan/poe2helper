@@ -7,6 +7,7 @@ import {
   Pin,
   PinOff,
   RectangleVertical,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings,
@@ -27,9 +28,14 @@ import {
   loadWebPreviewOverlayStatus,
   readPersistedOverlayContext,
   saveCraftOverlayHandoff,
+  saveCraftOverlayMarketSnapshot,
   saveCraftOverlayUiPrefs,
   saveWebPreviewOverlayStatus,
 } from '../services/craftOverlaySync';
+import {
+  fetchStandaloneDesktopMarketRates,
+  fetchUniqueMarketSnapshot,
+} from '../services/marketRates';
 import {
   DEFAULT_CRAFT_OVERLAY_STATUS,
   focusMainFromOverlay,
@@ -104,11 +110,14 @@ export function CraftOverlayView({
       : loadWebPreviewOverlayStatus();
   });
   const [ctx, setCtx] = useState(() => readPersistedOverlayContext());
+  const latestCtxRef = useRef(ctx);
+  latestCtxRef.current = ctx;
   const [db, setDb] = useState<CraftDb | null>(initialDb ?? null);
   const [dbError, setDbError] = useState<string>('');
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
   const [notice, setNotice] = useState<{ tone: 'jade' | 'gold' | 'crimson'; text: string } | null>(null);
   const [settingsPopOpen, setSettingsPopOpen] = useState(false);
+  const [refreshingMarket, setRefreshingMarket] = useState(false);
 
   const initialHandoff = useMemo(() => loadCraftOverlayHandoff(), []);
   const initialUiPrefs = useMemo(() => loadCraftOverlayUiPrefs(), []);
@@ -369,6 +378,56 @@ export function CraftOverlayView({
     }
   }, [isDesktop]);
 
+  const handleRefreshOverlayMarket = useCallback(async () => {
+    if (!isDesktop || refreshingMarket) return;
+    const requestCtx = latestCtxRef.current;
+    const requestLeague = requestCtx.selectedLeague;
+    const requestCraftExchange = requestCtx.craftExchange;
+    setRefreshingMarket(true);
+    try {
+      const [liveRates, liveUniques] = await Promise.all([
+        fetchStandaloneDesktopMarketRates(requestLeague, requestCtx.marketRates, { force: true }),
+        fetchUniqueMarketSnapshot(requestLeague, { force: true }).catch(() => null),
+      ]);
+      const current = latestCtxRef.current;
+      // Ignore stale response if the user switched leagues while refresh was in flight.
+      if (current.selectedLeague !== requestLeague) return;
+      const nextRates = liveRates?.isLive ? liveRates : current.marketRates;
+      const nextUniques = liveUniques?.isLive ? liveUniques : current.uniqueMarketSnapshot;
+      // Preserve a newer craftExchange synced while in flight; otherwise clear the old override
+      // so the freshly fetched live rates immediately take effect.
+      const exchangeUpdatedMidFlight = current.craftExchange !== requestCraftExchange;
+      const nextCraftExchange = exchangeUpdatedMidFlight
+        ? current.craftExchange
+        : liveRates?.isLive
+          ? null
+          : current.craftExchange;
+      saveCraftOverlayMarketSnapshot(requestLeague, nextRates, nextCraftExchange, nextUniques);
+      setCtx((prev) => {
+        if (prev.selectedLeague !== requestLeague) return prev;
+        return {
+          ...prev,
+          marketRates: nextRates,
+          craftExchange: prev.craftExchange !== requestCraftExchange ? prev.craftExchange : nextCraftExchange,
+          uniqueMarketSnapshot: nextUniques,
+        };
+      });
+      setNotice({
+        tone: liveRates?.isLive ? 'jade' : 'gold',
+        text: liveRates?.isLive
+          ? `화폐·징조·고유 실시간 시세를 갱신했습니다 (${requestLeague})`
+          : '외부 시세 API 응답이 없어 현재 스냅샷을 유지합니다.',
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'crimson',
+        text: `시세 갱신에 실패했습니다: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setRefreshingMarket(false);
+    }
+  }, [isDesktop, refreshingMarket]);
+
   // Connect live PoB2 precise engine inside the overlay whenever an item is appraised or build/craft tabs are active.
   const pobPreciseEnabled = !initialDb && Boolean(rawText.trim() || activeTab === 'build' || activeTab === 'craft');
   const overlayPobPrecise = usePobPrecise(effectivePob2State, pob2Bundle, pobPreciseEnabled);
@@ -381,6 +440,7 @@ export function CraftOverlayView({
         selectedLeague: ctx.selectedLeague,
         marketRates: ctx.marketRates,
         craftExchange: ctx.craftExchange,
+        uniqueMarketSnapshot: ctx.uniqueMarketSnapshot,
         pob2State: effectivePob2State,
         pob2Bundle,
         pobPrecise: pobPreciseEnabled && overlayPobPrecise.view.available ? overlayPobPrecise : undefined,
@@ -397,6 +457,7 @@ export function CraftOverlayView({
       ctx.displayPrefs,
       ctx.marketRates,
       ctx.selectedLeague,
+      ctx.uniqueMarketSnapshot,
       effectivePob2State,
       handleFocusMain,
       isDesktop,
@@ -523,6 +584,21 @@ export function CraftOverlayView({
                   {status.pinnedAllSpaces ? <Pin size={12} /> : <PinOff size={12} />}
                   {status.pinnedAllSpaces ? '모든 스페이스 위 고정 켜짐' : '모든 스페이스 위 고정 꺼짐'}
                 </button>
+                {isDesktop && (
+                  <button
+                    type="button"
+                    className="iao-mini-btn"
+                    style={{ justifyContent: 'flex-start' }}
+                    disabled={refreshingMarket}
+                    onClick={() => {
+                      setSettingsPopOpen(false);
+                      void handleRefreshOverlayMarket();
+                    }}
+                  >
+                    <RefreshCw size={12} className={refreshingMarket ? 'iao-spin' : undefined} />
+                    {refreshingMarket ? '실시간 시세 갱신 중…' : '화폐·징조 실시간 시세 갱신'}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="iao-mini-btn"
@@ -650,7 +726,7 @@ export function CraftOverlayView({
         </span>
         <span className="craft-overlay-shortcuts mono">
           {shortcutsActive && `표시 ${status.toggleShortcut} · 통과 ${status.clickThroughShortcut} · `}
-          Esc 숨김 · ↑↓ 비교 · Enter 검색 · R 새로고침 · C 급처가 · W 귓속말 · 1/2/3 탭
+          {status.platform === 'macos' ? '⌘V' : 'Ctrl+V'} 붙여넣기 · Esc 숨김 · ↑↓ 비교 · Enter 검색 · R 새로고침 · C 급처가 · 1/2/3 탭
         </span>
       </footer>
     </div>

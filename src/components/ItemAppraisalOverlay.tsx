@@ -6,6 +6,7 @@ import {
   ChevronUp,
   ClipboardPaste,
   Clock,
+  Coins,
   Copy,
   ExternalLink,
   Eye,
@@ -42,6 +43,11 @@ import {
   type InspectedCraftItem,
 } from '../engine/craftGuideEngine';
 import {
+  classifyQuickValueTier,
+  computeRitualTributeEfficiency,
+  resolveUniqueNameCandidates,
+} from '../engine/exchangeMarketLookup';
+import {
   OVERLAY_SAMPLE_SCENARIOS,
   alignComparisonItems,
   computePriceDistribution,
@@ -75,6 +81,7 @@ import {
 import {
   applySmartModPreset,
   buildPoeStashPriceNote,
+  buildStackablePoeStashPriceNote,
   buildRelaxedQuerySteps,
   countActiveDraftFilters,
   ensureTradeQueryStatDictionary,
@@ -102,7 +109,7 @@ import {
 } from '../services/craftOverlaySync';
 import { localizeCraftCurrencyKo } from '../services/craftPrices';
 import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
-import { readClipboard, writeClipboard } from '../services/nativeBridge';
+import { isMacPlatform, readClipboard, writeClipboard } from '../services/nativeBridge';
 import { isUnconfiguredDefaultLocalServer } from '../services/serverReachability';
 import {
   buildTrade2BrowserUrl,
@@ -495,6 +502,16 @@ export function ItemAppraisalOverlay({
     setAutoSearchOnPasteState(next);
     saveCraftOverlayUiPrefs({ autoSearchOnPaste: next });
   }, []);
+  const [exchangeInstantFirst, setExchangeInstantFirstState] = useState<boolean>(
+    () => initialPrefs.exchangeInstantFirst ?? true,
+  );
+  const setExchangeInstantFirst = useCallback((next: boolean) => {
+    setExchangeInstantFirstState(next);
+    saveCraftOverlayUiPrefs({ exchangeInstantFirst: next });
+  }, []);
+  const [tributeCalcOpen, setTributeCalcOpen] = useState(false);
+  const [tributeCostInput, setTributeCostInput] = useState('');
+  const pasteKeyLabel = isMacPlatform() ? '⌘V' : 'Ctrl+V';
   const [excludeOutliers, setExcludeOutliersState] = useState<boolean>(
     () => initialPrefs.excludeOutliers ?? false,
   );
@@ -677,6 +694,7 @@ export function ItemAppraisalOverlay({
     setSearchError(null);
     setDesktopNoticeUrl(null);
     setBookmarked(false);
+    setTributeCostInput('');
   }, [rawText, dictionary]);
 
   // Hydrate Trade2 stat IDs once dictionary finishes loading without wiping user edits
@@ -774,8 +792,19 @@ export function ItemAppraisalOverlay({
         state: store.pob2State,
         report: store.pob2Report,
         preciseOutputs: store.pobPrecise?.view.outputs,
+        craftExchange: store.craftExchange,
+        league: store.selectedLeague,
       }),
-    [rawText, myItemView, store.marketRates, store.pob2State, store.pob2Report, store.pobPrecise?.view.outputs],
+    [
+      rawText,
+      myItemView,
+      store.marketRates,
+      store.pob2State,
+      store.pob2Report,
+      store.pobPrecise?.view.outputs,
+      store.craftExchange,
+      store.selectedLeague,
+    ],
   );
 
   // Previous item for Craft Before-After 1:1 Diff & Equipped Gear from PoB2 build state
@@ -1009,6 +1038,9 @@ export function ItemAppraisalOverlay({
       if (trimmed) candidates.add(trimmed);
     };
     addName(draft.itemName);
+    for (const candidate of resolveUniqueNameCandidates(draft.itemName)) {
+      addName(candidate);
+    }
     const lowerItem = draft.itemName.trim().toLowerCase();
     const catalogHit = POE2_UNIQUE_ITEMS.find(
       (u) => u.nameKo.trim().toLowerCase() === lowerItem || u.nameEn.trim().toLowerCase() === lowerItem,
@@ -1062,7 +1094,11 @@ export function ItemAppraisalOverlay({
   useEffect(() => {
     if (!onResolvedMetrics || !rawText.trim()) return;
     const reliableBand = !listingsAreSample && priceBand?.confidence !== 'withheld' ? priceBand : null;
-    const estEx = reliableBand?.p25Ex ?? reliableBand?.medianEx ?? uniqueRefEx ?? null;
+    const exchangeEx =
+      itemSpecialty.kind === 'currency_or_gem' && itemSpecialty.unitEx !== null && itemSpecialty.unitEx > 0
+        ? (itemSpecialty.stackEx ?? itemSpecialty.unitEx)
+        : null;
+    const estEx = reliableBand?.p25Ex ?? reliableBand?.medianEx ?? exchangeEx ?? uniqueRefEx ?? null;
     onResolvedMetrics({
       rawText,
       estimatedEx: estEx,
@@ -1071,7 +1107,17 @@ export function ItemAppraisalOverlay({
       verdict: verdict.verdict,
       uniqueSnapshot,
     });
-  }, [onResolvedMetrics, rawText, listingsAreSample, priceBand, uniqueRefEx, buildDelta, verdict.verdict, uniqueSnapshot]);
+  }, [
+    onResolvedMetrics,
+    rawText,
+    listingsAreSample,
+    priceBand,
+    itemSpecialty,
+    uniqueRefEx,
+    buildDelta,
+    verdict.verdict,
+    uniqueSnapshot,
+  ]);
 
   const currentQuery = useMemo(() => (draft ? serializeTrade2QueryPayload(draft) : null), [draft]);
   const currentQueryKey = useMemo(
@@ -1140,7 +1186,7 @@ export function ItemAppraisalOverlay({
             divineRate > 0 && nextBand.medianEx >= divineRate * 0.7
               ? `${formatCompactNumberKo(Math.round((nextBand.medianEx / divineRate) * 10) / 10)} Div`
               : `${formatCompactNumberKo(Math.round(nextBand.medianEx))} Ex`;
-          setHistory(updateAppraisalHistoryEstimate(estimateRaw, label));
+          setHistory(updateAppraisalHistoryEstimate(estimateRaw, label, nextBand.medianEx));
         }
       } catch (err) {
         if (generation !== searchGeneration.current) return;
@@ -1206,12 +1252,44 @@ export function ItemAppraisalOverlay({
       setSearchError(null);
       setDesktopNoticeUrl(null);
       setBookmarked(false);
+      setTributeCostInput('');
       onRawTextChange(trimmed, { fromPaste: true });
-      if (autoSearchOnPaste && store.isDesktop && !rateLimit.inCooldown && parsedDraft) {
+      const quickView = parseComparisonItem(trimmed, { db, draft: parsedDraft, dictionary });
+      const quickSpec = detectAppraisalItemSpecialty(trimmed, quickView, store.marketRates, {
+        state: store.pob2State,
+        report: store.pob2Report,
+        preciseOutputs: store.pobPrecise?.view.outputs,
+        craftExchange: store.craftExchange,
+        league: store.selectedLeague,
+      });
+      const handledByLiveExchange = Boolean(
+        exchangeInstantFirst &&
+          quickSpec.kind === 'currency_or_gem' &&
+          quickSpec.isExchangeBulkItem &&
+          quickSpec.unitEx !== null &&
+          quickSpec.unitEx > 0 &&
+          quickSpec.isLiveQuote,
+      );
+      if (autoSearchOnPaste && store.isDesktop && !rateLimit.inCooldown && parsedDraft && !handledByLiveExchange) {
         void executeTradeSearch(parsedDraft, { targetRawText: trimmed });
       }
     },
-    [autoSearchOnPaste, dictionary, executeTradeSearch, onRawTextChange, rateLimit.inCooldown, store.isDesktop],
+    [
+      autoSearchOnPaste,
+      db,
+      dictionary,
+      exchangeInstantFirst,
+      executeTradeSearch,
+      onRawTextChange,
+      rateLimit.inCooldown,
+      store.craftExchange,
+      store.isDesktop,
+      store.marketRates,
+      store.pob2Report,
+      store.pob2State,
+      store.pobPrecise?.view.outputs,
+      store.selectedLeague,
+    ],
   );
 
   // GGG ToS 3.30.0 Compliant: single-shot manual read ONLY inside explicit click handler
@@ -1519,7 +1597,8 @@ export function ItemAppraisalOverlay({
     setCraftSideJump((prev) => ({ side, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
-  // Price Hero display formatting derived consistently from currently filtered visibleListings
+  // Price Hero display formatting derived consistently from currently filtered visibleListings,
+  // live Exchange/Omen/Fragment quotes, or Unique market snapshots.
   const priceHero = useMemo(() => {
     const activeListings = visibleListings;
     const filteredBand =
@@ -1541,6 +1620,8 @@ export function ItemAppraisalOverlay({
       .sort((a, b) => a - b);
 
     if (filteredBand && filteredBand.pricedCount > 0 && exValues.length > 0) {
+      const estEx = filteredBand.medianEx ?? exValues[Math.floor(exValues.length / 2)];
+      const valueTier = classifyQuickValueTier(estEx, divineRate);
       const preferDiv =
         currencyMode === 'divine' ||
         (currencyMode === 'original' && activeListings.some((l) => l.priceCurrency.toLowerCase().includes('div')));
@@ -1551,6 +1632,11 @@ export function ItemAppraisalOverlay({
         const maxDiv = Math.round(divValues[divValues.length - 1] * 10) / 10;
         return {
           currency: 'divine' as const,
+          estEx,
+          valueTier,
+          isExchangeInstant: false,
+          sourceBadgeKo: null as string | null,
+          unitSubText: null as string | null,
           mainNum: midDiv,
           fastSellNum: p25Div,
           mainText: formatCompactNumberKo(midDiv),
@@ -1571,6 +1657,11 @@ export function ItemAppraisalOverlay({
       const maxEx = Math.round(exValues[exValues.length - 1]);
       return {
         currency: 'exalted' as const,
+        estEx,
+        valueTier,
+        isExchangeInstant: false,
+        sourceBadgeKo: null as string | null,
+        unitSubText: null as string | null,
         mainNum: midEx,
         fastSellNum: p25Ex,
         mainText: formatCompactNumberKo(midEx),
@@ -1586,12 +1677,88 @@ export function ItemAppraisalOverlay({
       };
     }
 
+    if (itemSpecialty.kind === 'currency_or_gem' && itemSpecialty.unitEx !== null && itemSpecialty.unitEx > 0) {
+      const hasStack = itemSpecialty.stackSize !== null && itemSpecialty.stackSize > 1 && itemSpecialty.stackEx !== null;
+      const totalEx = hasStack ? itemSpecialty.stackEx! : itemSpecialty.unitEx;
+      const isDivineOrbSelf = /divine orb|신성한 오브/i.test(myItemView?.name ?? '');
+      const asDiv = !isDivineOrbSelf && currencyMode === 'divine' && divineRate > 0 && totalEx >= divineRate * 0.7;
+      const val = asDiv
+        ? Math.round((totalEx / divineRate) * 10) / 10
+        : totalEx >= 10
+          ? Math.round(totalEx)
+          : Math.round(totalEx * 10) / 10;
+      const curr = asDiv ? ('divine' as const) : ('exalted' as const);
+      const rangeMinVal =
+        !hasStack && itemSpecialty.minEx && itemSpecialty.minEx > 0
+          ? asDiv
+            ? Math.round((itemSpecialty.minEx / divineRate) * 10) / 10
+            : Math.round(itemSpecialty.minEx * 10) / 10
+          : null;
+      const rangeMaxVal =
+        !hasStack && itemSpecialty.maxEx && itemSpecialty.maxEx > 0
+          ? asDiv
+            ? Math.round((itemSpecialty.maxEx / divineRate) * 10) / 10
+            : Math.round(itemSpecialty.maxEx * 10) / 10
+          : null;
+      const unitSubText = hasStack
+        ? `개당 ${formatCompactNumberKo(itemSpecialty.unitEx)} Ex × ${itemSpecialty.stackSize}개`
+        : asDiv
+          ? `≈ ${formatCompactNumberKo(Math.round(totalEx))} Ex`
+          : divineRate > 0 && totalEx >= divineRate * 0.15
+            ? `≈ ${formatCompactNumberKo(Math.round((totalEx / divineRate) * 100) / 100)} Div`
+            : null;
+      const unitSaleNote = buildStackablePoeStashPriceNote({
+        unitEx: itemSpecialty.unitEx,
+        stackSize: itemSpecialty.stackSize,
+        divineRate,
+        preferDivine: currencyMode === 'divine',
+        isDivineOrbSelf,
+      });
+      const unitAsDiv =
+        !isDivineOrbSelf && currencyMode === 'divine' && divineRate > 0 && itemSpecialty.unitEx >= divineRate * 0.7;
+      const fastSellChipLabel = hasStack
+        ? unitAsDiv
+          ? `개당 ${formatCompactNumberKo(Math.round((itemSpecialty.unitEx / divineRate) * 10) / 10)}D`
+          : itemSpecialty.unitEx < 1
+            ? `묶음 ${Math.max(1, Math.round(itemSpecialty.unitEx * Math.floor(itemSpecialty.stackSize!)))}/${Math.floor(itemSpecialty.stackSize!)}Ex`
+            : `개당 ${Math.max(1, Math.round(itemSpecialty.unitEx))}Ex`
+        : undefined;
+      return {
+        currency: curr,
+        estEx: totalEx,
+        valueTier: classifyQuickValueTier(totalEx, divineRate),
+        isExchangeInstant: true,
+        sourceBadgeKo: itemSpecialty.sourceLabelKo ?? '화폐 거래소 즉시 시세',
+        unitSubText,
+        mainNum: val,
+        fastSellNum: val,
+        mainText: formatCompactNumberKo(val),
+        fastSellText: formatCompactNumberKo(val),
+        fastSellChipLabel,
+        rangeMin: rangeMinVal !== null ? formatCompactNumberKo(rangeMinVal) : null,
+        rangeMax: rangeMaxVal !== null ? formatCompactNumberKo(rangeMaxVal) : null,
+        count: itemSpecialty.tradedVolume ?? 0,
+        confidence: itemSpecialty.isLiveQuote ? ('usable' as const) : ('caution' as const),
+        confidenceReasonsKo: itemSpecialty.isLiveQuote
+          ? ['화폐 거래소(알바/poe.ninja) 즉시 단가 · Trade2 API 미소모 (Enter로 일반 매물도 조회 가능)']
+          : ['오프라인 참고 시세입니다. 실시간 시세를 갱신하거나 Enter로 거래소 실매물을 조회하세요.'],
+        fastSellNote: unitSaleNote,
+        fairSellNote: unitSaleNote,
+        copyLine: `${myItemView?.name ?? itemSpecialty.subKindKo} 즉시 시세 ≈ ${val} ${asDiv ? 'Div' : 'Ex'}${hasStack ? ` (${itemSpecialty.stackSize}개 합계)` : ''}`,
+      };
+    }
+
     if (uniqueRefEx !== null && uniqueRefEx > 0) {
       const asDiv = currencyMode === 'divine' && uniqueRefEx >= divineRate * 0.7;
       const val = asDiv ? Math.round((uniqueRefEx / divineRate) * 10) / 10 : Math.round(uniqueRefEx);
       const curr = asDiv ? ('divine' as const) : ('exalted' as const);
       return {
         currency: curr,
+        estEx: uniqueRefEx,
+        valueTier: classifyQuickValueTier(uniqueRefEx, divineRate),
+        isExchangeInstant: false,
+        sourceBadgeKo: '고유 스냅샷 참고',
+        unitSubText: asDiv ? `≈ ${formatCompactNumberKo(Math.round(uniqueRefEx))} Ex` : null,
         mainNum: val,
         fastSellNum: val,
         mainText: formatCompactNumberKo(val),
@@ -1608,7 +1775,44 @@ export function ItemAppraisalOverlay({
     }
 
     return null;
-  }, [visibleListings, listingsAreSample, store.selectedLeague, currencyMode, divineRate, uniqueRefEx, myItemView?.name]);
+  }, [
+    visibleListings,
+    listingsAreSample,
+    store.selectedLeague,
+    currencyMode,
+    divineRate,
+    itemSpecialty,
+    uniqueRefEx,
+    myItemView?.name,
+  ]);
+
+  // Keep recent history price chips up-to-date for instant Exchange quotes & Unique snapshots too
+  useEffect(() => {
+    if (!rawText.trim() || rawText.trim().length <= 8 || listingsAreSample || !priceHero || priceHero.estEx <= 0) {
+      return;
+    }
+    const label =
+      priceHero.currency === 'divine'
+        ? `${priceHero.mainText} Div`
+        : `${priceHero.mainText} Ex`;
+    setHistory(updateAppraisalHistoryEstimate(rawText, label, priceHero.estEx));
+  }, [rawText, listingsAreSample, priceHero]);
+
+  const topHistoryId = useMemo(() => {
+    const priced = history.slice(0, 6).filter((h) => typeof h.lastEstimatedEx === 'number' && h.lastEstimatedEx > 0);
+    if (priced.length < 2) return null;
+    let best = priced[0];
+    for (const item of priced.slice(1)) {
+      if ((item.lastEstimatedEx ?? 0) > (best.lastEstimatedEx ?? 0)) best = item;
+    }
+    return best.id;
+  }, [history]);
+
+  const tributeEfficiency = useMemo(() => {
+    const cost = Number(tributeCostInput.replace(/,/g, '').trim());
+    if (!priceHero || !Number.isFinite(cost) || cost <= 0) return null;
+    return computeRitualTributeEfficiency(priceHero.estEx, cost);
+  }, [priceHero, tributeCostInput]);
 
   const handleCopyPrice = useCallback(
     async (kind: 'summary' | 'fast' | 'fair') => {
@@ -1813,9 +2017,24 @@ export function ItemAppraisalOverlay({
 
   const realmHostLabel = realm === 'kakao' ? 'poe.kakaogames.com' : 'pathofexile.com';
 
+  // GGG ToS 3.30.0 Compliant: explicit focused Cmd+V / Ctrl+V inside the overlay window
+  // bridges macOS WKWebView NonactivatingPanel where DOM `paste` does not fire on non-editable divs.
+  const handleRootKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.repeat || e.defaultPrevented || !store.isDesktop) return;
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'v') {
+      e.preventDefault();
+      void handleClipboardPasteClick();
+    }
+  };
+
   return (
     <div
       className={`iao-root is-${mode} is-layout-${layoutMode}`}
+      tabIndex={-1}
+      onKeyDown={handleRootKeyDown}
       onPaste={(e) => {
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName?.toLowerCase();
@@ -1858,12 +2077,24 @@ export function ItemAppraisalOverlay({
             type="button"
             className={`iao-mini-btn ${autoSearchOnPaste ? 'active' : ''}`}
             aria-pressed={autoSearchOnPaste}
-            title="켜두면 데스크톱 앱에서 붙여넣기(Ctrl+V / 버튼) 직후 추가 클릭 없이 즉시 시세를 조회합니다"
+            title={`켜두면 데스크톱 앱에서 붙여넣기(${pasteKeyLabel} / 버튼) 직후 추가 클릭 없이 즉시 시세를 조회합니다`}
             onClick={() => setAutoSearchOnPaste(!autoSearchOnPaste)}
           >
             <Zap size={11} />
             즉시조회
           </button>
+          {autoSearchOnPaste && (
+            <button
+              type="button"
+              className={`iao-mini-btn ${exchangeInstantFirst ? 'active' : ''}`}
+              aria-pressed={exchangeInstantFirst}
+              title="켜두면 징조·화폐·초대장·파편은 화폐 거래소 실시간 단가를 0ms로 표시하고 Trade2 API 쿼터를 아낍니다 (Enter로 실매물도 조회 가능)"
+              onClick={() => setExchangeInstantFirst(!exchangeInstantFirst)}
+            >
+              <Coins size={11} />
+              환전즉시
+            </button>
+          )}
           <select
             className={`iao-mini-select ${myItemView ? 'is-compact-sample' : ''}`}
             aria-label="제작 가이드 체험 샘플"
@@ -1901,16 +2132,18 @@ export function ItemAppraisalOverlay({
           {history.length >= 2 && (
             <div className="iao-history-strip" aria-label="최근 감정 기록">
               <History size={11} style={{ color: 'var(--iao-text-muted)', flexShrink: 0 }} aria-hidden="true" />
-              {history.slice(0, 5).map((item) => {
+              {history.slice(0, 6).map((item) => {
                 const isCurrent = item.rawText.trim() === rawText.trim();
+                const isTopValue = topHistoryId === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    className={`iao-history-chip ${isCurrent ? 'active' : ''}`}
-                    title={`${item.name}${item.baseType && item.baseType !== item.name ? ` (${item.baseType})` : ''}${item.lastEstimatedText ? ` · 최근 추정 ${item.lastEstimatedText}` : ''}`}
+                    className={`iao-history-chip ${isCurrent ? 'active' : ''} ${isTopValue ? 'is-top-value' : ''}`}
+                    title={`${item.name}${item.baseType && item.baseType !== item.name ? ` (${item.baseType})` : ''}${item.lastEstimatedText ? ` · 최근 추정 ${item.lastEstimatedText}` : ''}${isTopValue ? ' · 최근 스캔 최고가' : ''}`}
                     onClick={() => onRawTextChange(item.rawText)}
                   >
+                    {isTopValue && <Star size={9} fill="currentColor" style={{ flexShrink: 0 }} aria-hidden="true" />}
                     <span className="iao-history-name">{item.name}</span>
                     {item.lastEstimatedText && <span className="iao-history-price">{item.lastEstimatedText}</span>}
                   </button>
@@ -1977,7 +2210,7 @@ export function ItemAppraisalOverlay({
         <div className="iao-raw-drawer">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 11, color: 'var(--iao-text-muted)' }}>
-              인게임에서 아이템에 마우스를 올리고 <code>Ctrl+C</code> → 여기에 <code>Ctrl+V</code> (한국어·영문 지원)
+              인게임에서 아이템에 마우스를 올리고 <code>Ctrl+C</code> → 여기에 <code>{pasteKeyLabel}</code> (한국어·영문 지원)
             </span>
             {rawText.trim() && (
               <button type="button" className="iao-mini-btn" onClick={() => onRawTextChange('')}>
@@ -2055,7 +2288,7 @@ export function ItemAppraisalOverlay({
           <div className="iao-empty-stage">
             <strong style={{ fontSize: 14 }}>아이템을 복사(Ctrl+C)해 붙여넣거나 샘플을 선택하세요</strong>
             <span style={{ fontSize: 12, color: 'var(--iao-text-sec)', maxWidth: 460 }}>
-              오버레이 어디서나 <code>Ctrl+V</code> 또는 <strong>붙여넣기</strong> 버튼을 누르면 내 아이템과 검색된 매물의 옵션 티어(P1/S1), 실시간 시세, 제작 가이드를 한눈에 비교합니다.
+              오버레이 어디서나 <code>{pasteKeyLabel}</code> 또는 <strong>붙여넣기</strong> 버튼을 누르면 징조·화폐·초대장은 즉시 단가로, 장비·고유·서판은 실시간 매물 1:1 비교로 바로 확인합니다.
             </span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
               <button
@@ -2083,7 +2316,7 @@ export function ItemAppraisalOverlay({
         </div>
       ) : (
         <div className="iao-workspace">
-          {/* Compact-mode sticky 1-line price & search header so 480px side-overlay never hides price below the fold */}
+          {/* Compact-mode sticky 1-line price & paste/search header so 480px side-overlay never hides paste or price */}
           {layoutMode === 'compact' && (
             <div className="iao-compact-quickbar" aria-label="컴팩트 빠른 시세 요약">
               <div className="iao-compact-quickbar-left">
@@ -2100,7 +2333,17 @@ export function ItemAppraisalOverlay({
               <div className="iao-compact-quickbar-right">
                 <button
                   type="button"
-                  className={`iao-mini-btn ${filtersDirty ? 'is-dirty' : 'is-primary'}`}
+                  className="iao-mini-btn is-primary"
+                  style={{ height: 24, fontSize: 11 }}
+                  title={`클립보드에서 다음 아이템 바로 붙여넣기 (${pasteKeyLabel})`}
+                  onClick={() => void handleClipboardPasteClick()}
+                >
+                  <ClipboardPaste size={11} />
+                  붙여넣기
+                </button>
+                <button
+                  type="button"
+                  className={`iao-mini-btn ${filtersDirty ? 'is-dirty' : ''}`}
                   style={{ height: 24, fontSize: 11 }}
                   disabled={!draft || searching || rateLimit.inCooldown}
                   onClick={() => {
@@ -2118,7 +2361,7 @@ export function ItemAppraisalOverlay({
                   aria-expanded={!compactModsCollapsed}
                   onClick={() => setCompactModsCollapsed((c) => !c)}
                 >
-                  {compactModsCollapsed ? `옵션 펼치기 (${activeFilterCount})` : '옵션 접기'}
+                  {compactModsCollapsed ? `옵션 (${activeFilterCount})` : '접기'}
                 </button>
               </div>
             </div>
@@ -2224,11 +2467,11 @@ export function ItemAppraisalOverlay({
               })()}
             </div>
 
-            {/* Item Name & Base Header (Clickable Base Filter on Left Column) */}
+            {/* Item Name & Base Header (Clickable Base Filter on Left Column, including 1-line Normal bases & Tablets) */}
             <div className={`iao-item-titles ${showDualColumns ? '' : 'is-single'}`}>
               <div className="iao-item-title-cell">
                 <div className={`iao-item-name rarity-${leftColumnItem.rarity}`}>{leftColumnItem.name}</div>
-                {leftColumnItem.baseType && leftColumnItem.baseType !== leftColumnItem.name && (
+                {leftColumnItem.baseType && leftColumnItem.baseType !== leftColumnItem.name ? (
                   allowLeftFilterEdits && draft && draft.rarity !== 'Unique' ? (
                     <button
                       type="button"
@@ -2237,11 +2480,30 @@ export function ItemAppraisalOverlay({
                       title="클릭해 같은 베이스 아이템만 검색하도록 고정"
                       onClick={() => handleTogglePropertyFilter('baseType')}
                     >
-                      {leftColumnItem.baseType}
+                      {draft.baseType || leftColumnItem.baseType}
                       {draft.matchByBaseType && <span className="iao-micro-tag">고정</span>}
                     </button>
                   ) : (
                     <div className="iao-item-base">{leftColumnItem.baseType}</div>
+                  )
+                ) : (
+                  allowLeftFilterEdits &&
+                  draft &&
+                  draft.baseType &&
+                  draft.rarity !== 'Unique' &&
+                  draft.specialtyKind !== 'currency' &&
+                  draft.specialtyKind !== 'fragment' &&
+                  draft.specialtyKind !== 'gem' && (
+                    <button
+                      type="button"
+                      className={`iao-base-filter-btn ${draft.matchByBaseType ? 'active' : ''}`}
+                      aria-pressed={draft.matchByBaseType}
+                      title="클릭해 같은 베이스(일반/서판)만 검색하도록 고정·해제"
+                      onClick={() => handleTogglePropertyFilter('baseType')}
+                    >
+                      베이스: {draft.baseType}
+                      {draft.matchByBaseType && <span className="iao-micro-tag">고정</span>}
+                    </button>
                   )
                 )}
               </div>
@@ -2873,7 +3135,7 @@ export function ItemAppraisalOverlay({
                     <div className="iao-currency-grid">
                       {itemSpecialty.unitEx !== null && (
                         <div className="iao-currency-cell">
-                          <small>1개 참고 시세</small>
+                          <small>{itemSpecialty.isLiveQuote ? '1개 실시간 시세' : '1개 참고 시세'}</small>
                           <strong className="num">{formatCompactNumberKo(itemSpecialty.unitEx)} Ex</strong>
                         </div>
                       )}
@@ -2893,6 +3155,12 @@ export function ItemAppraisalOverlay({
                           </strong>
                         </div>
                       )}
+                      {itemSpecialty.tradedVolume !== null && itemSpecialty.tradedVolume !== undefined && itemSpecialty.tradedVolume > 0 && (
+                        <div className="iao-currency-cell">
+                          <small>최근 1시간 거래량</small>
+                          <strong className="num">{formatCompactNumberKo(itemSpecialty.tradedVolume)}개</strong>
+                        </div>
+                      )}
                       {itemSpecialty.gemLevel !== null && (
                         <div className="iao-currency-cell">
                           <small>젬 레벨 / 퀄리티</small>
@@ -2908,10 +3176,21 @@ export function ItemAppraisalOverlay({
 
                 {/* Unified Compact Appraisal Hero (Price + Quick-Sell ~b/o + Tier Score + Interactive Histogram) */}
                 <div className="iao-hero-card">
-                  {/* Top Strip: Price label + Compact Tier Analysis Badge (expandable bell-curve details) */}
+                  {/* Top Strip: Price label + Quick Value Tier + Compact Tier Analysis Badge */}
                   <div className="iao-hero-header">
-                    <span className="iao-hero-label">
-                      {listingsAreSample ? '추정 가격 (예시 매물 기준)' : '추정 가격'}
+                    <span className="iao-hero-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>
+                        {listingsAreSample
+                          ? '추정 가격 (예시 매물 기준)'
+                          : priceHero?.sourceBadgeKo
+                            ? priceHero.sourceBadgeKo
+                            : '추정 가격'}
+                      </span>
+                      {priceHero?.valueTier && (
+                        <span className={`iao-value-tier-pill tone-${priceHero.valueTier.tone}`}>
+                          {priceHero.valueTier.labelKo}
+                        </span>
+                      )}
                     </span>
                     {affixEval && itemSpecialty.kind === 'equipment' && (
                       <button
@@ -2988,7 +3267,8 @@ export function ItemAppraisalOverlay({
                             {copiedPrice === 'fast' ? <Check size={10} /> : <Tag size={10} />}
                             {copiedPrice === 'fast'
                               ? '복사됨'
-                              : `급처 ${priceHero.fastSellText}${priceHero.currency === 'divine' ? 'D' : 'Ex'}`}
+                              : (priceHero.fastSellChipLabel ??
+                                `급처 ${priceHero.fastSellText}${priceHero.currency === 'divine' ? 'D' : 'Ex'}`)}
                           </button>
                           {priceHero.fairSellNote !== priceHero.fastSellNote && (
                             <button
@@ -3015,6 +3295,7 @@ export function ItemAppraisalOverlay({
                         </div>
                       </div>
                       <div className="iao-price-hero-meta">
+                        {priceHero.unitSubText && <span className="num">{priceHero.unitSubText}</span>}
                         {priceHero.rangeMin && priceHero.rangeMax && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                             범위 {priceHero.rangeMin}
@@ -3022,7 +3303,11 @@ export function ItemAppraisalOverlay({
                             <CurrencyOrbIcon kind={priceHero.currency} size={11} />
                           </span>
                         )}
-                        {priceHero.count > 0 && <span>매물 {priceHero.count}개</span>}
+                        {priceHero.count > 0 && (
+                          <span>
+                            {priceHero.isExchangeInstant ? `거래량 ${formatCompactNumberKo(priceHero.count)}` : `매물 ${priceHero.count}개`}
+                          </span>
+                        )}
                         <span>
                           신뢰도{' '}
                           <span className={`iao-conf-text is-${priceHero.confidence}`}>
@@ -3033,6 +3318,16 @@ export function ItemAppraisalOverlay({
                                 : '낮음'}
                           </span>
                         </span>
+                        <button
+                          type="button"
+                          className={`iao-tribute-toggle ${tributeCalcOpen ? 'active' : ''}`}
+                          aria-pressed={tributeCalcOpen}
+                          title="의식 제단 공물 비용을 입력해 1,000 공물당 엑잘 효율과 15% 유예 비용을 계산합니다"
+                          onClick={() => setTributeCalcOpen((o) => !o)}
+                        >
+                          <Coins size={10} />
+                          공물 효율
+                        </button>
                         {inspectedCraft &&
                           inspectedCraft.rarity !== 'Unique' &&
                           (inspectedCraft.openPrefixes > 0 || inspectedCraft.openSuffixes > 0) && (
@@ -3047,6 +3342,36 @@ export function ItemAppraisalOverlay({
                             </button>
                           )}
                       </div>
+                      {tributeCalcOpen && (
+                        <div className="iao-tribute-bar" aria-label="의식 공물 효율 계산기">
+                          <label className="iao-tribute-input-wrap">
+                            <span>공물</span>
+                            <input
+                              type="number"
+                              min={1}
+                              step={100}
+                              className="iao-tribute-input mono"
+                              aria-label="의식 제단 공물 비용"
+                              placeholder="예: 4200"
+                              value={tributeCostInput}
+                              onChange={(e) => setTributeCostInput(e.target.value)}
+                            />
+                          </label>
+                          {tributeEfficiency ? (
+                            <div className="iao-tribute-result">
+                              <strong className="num">{tributeEfficiency.exPer1kTribute} Ex / 1k</strong>
+                              <span className="num">유예 ≈ {tributeEfficiency.deferCostEstimate.toLocaleString('ko-KR')}</span>
+                              <span className={`iao-value-tier-pill tone-${tributeEfficiency.tone}`}>
+                                {tributeEfficiency.verdictKo}
+                              </span>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: 10.5, color: 'var(--iao-text-muted)' }}>
+                              제단 공물 입력 시 1k당 Ex·유예비 계산
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {priceDistribution && (
                         <PriceHistogramStrip
                           dist={priceDistribution}
@@ -3159,7 +3484,10 @@ export function ItemAppraisalOverlay({
                       </>
                     ) : (
                       <>
-                        <Search size={14} /> 실시간 시세 검색
+                        <Search size={14} />{' '}
+                        {priceHero?.isExchangeInstant && !hasLiveSearched
+                          ? '공식 거래소 실매물도 조회'
+                          : '실시간 시세 검색'}
                         {activeFilterCount > 0 && <span className="iao-cta-pill">필터 {activeFilterCount}</span>}
                       </>
                     )}
@@ -3577,6 +3905,13 @@ export function ItemAppraisalOverlay({
                           거래소 웹에서 조건을 직접 조정하거나 기간·서버를 변경해 보세요.
                         </span>
                       )}
+                    </div>
+                  ) : priceHero?.isExchangeInstant ? (
+                    <div className="iao-notice-box" role="status">
+                      <span>
+                        화폐 거래소 즉시 단가를 표시 중입니다 (Trade2 API 미소모). 개별 매물까지 확인하려면 위{' '}
+                        <strong>공식 거래소 실매물도 조회</strong> 또는 <code>Enter</code>를 누르세요.
+                      </span>
                     </div>
                   ) : (
                     <div className="iao-notice-box">

@@ -57,7 +57,10 @@ export function parseWaystoneOrTablet(
   const trimmed = rawText.trim();
   if (!trimmed) return null;
 
-  const isTablet = /Precursor Tablet|선구자 석판|Item Class:\s*Tablets|아이템 종류:\s*석판/i.test(trimmed);
+  const isTablet =
+    /Precursor Tablet|Ritual Tablet|Breach Tablet|Delirium Tablet|Expedition Tablet|Overseer.*Tablet|선구자\s*(?:서판|석판)|(?:의식|균열|환영|탐험|감독관)\s*(?:서판|석판)|Item Class:\s*Tablets?|아이템 종류:\s*(?:서판|석판)/i.test(
+      trimmed,
+    );
   const isWaystone = /Waystone|경로석/i.test(trimmed);
   if (!isTablet && !isWaystone) return null;
 

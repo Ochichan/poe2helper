@@ -170,8 +170,15 @@ export interface MarketPriceAlert {
   targetEx: number;
 }
 
+interface MarketPriceDetailEntry {
+  change24h?: number;
+  trend?: number[];
+  volumeLevel?: MarketRateEntry['volumeLevel'];
+}
+
 export interface MarketRatesPayload {
   craftPrices?: Record<string, number>;
+  craftPriceDetails?: Record<string, MarketPriceDetailEntry>;
   missingMarkets?: string[];
   league: string;
   source: string;

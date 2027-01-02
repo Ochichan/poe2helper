@@ -32,7 +32,7 @@ pub const MIN_OVERLAY_WIDTH: f64 = 380.0;
 pub const MAX_OVERLAY_WIDTH: f64 = 1280.0;
 pub const DEFAULT_OVERLAY_WIDTH: f64 = 1040.0;
 
-pub const MIN_OVERLAY_HEIGHT: f64 = 460.0;
+pub const MIN_OVERLAY_HEIGHT: f64 = 360.0;
 pub const MAX_OVERLAY_HEIGHT: f64 = 1200.0;
 pub const DEFAULT_OVERLAY_HEIGHT: f64 = 680.0;
 

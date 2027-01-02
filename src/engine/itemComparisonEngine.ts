@@ -10,8 +10,13 @@ import type { CraftDb } from '../types/craftDb';
 import type { GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import type { PobOutputs } from '../types/pobPrecise';
 import type { ItemCategory, MarketRatesPayload } from '../types/poe2';
+import type { ExchangeHour } from '../services/gggExchange';
 import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import { activeGearSet, gearInWeaponSet } from './activeGear';
+import {
+  resolveExchangeMarketQuote,
+  type ExchangeQuoteSourceKind,
+} from './exchangeMarketLookup';
 import {
   inspectCraftGuideItem,
   type IlvlCutoffReport,
@@ -177,6 +182,10 @@ export type AppraisalSpecialtyView =
   | {
       kind: 'currency_or_gem';
       subKindKo: string;
+      isExchangeBulkItem: boolean;
+      isLiveQuote: boolean;
+      sourceKind?: ExchangeQuoteSourceKind;
+      sourceLabelKo?: string;
       stackSize: number | null;
       gemLevel: number | null;
       gemQuality: number | null;
@@ -184,6 +193,9 @@ export type AppraisalSpecialtyView =
       stackEx: number | null;
       stackDiv: number | null;
       perDivineCount: number | null;
+      minEx?: number | null;
+      maxEx?: number | null;
+      tradedVolume?: number | null;
       change24h: number | null;
       trendPoints: number[];
     }
@@ -563,6 +575,36 @@ function buildTierBadge(side: ComparisonModSide, tier: number | null): string | 
  * Parse a Korean or English PoE 2 item copy into a clean, tooltip-ready comparison object
  * enriched with exact CraftDb 1.0 tiers (`P1`, `S1`, roll%) and Trade2 draft filter bindings.
  */
+const OMEN_ITEM_CLASS_RE = /^(?:아이템 종류|Item Class)\s*:\s*(?:징조|Omens?)/im;
+const OMEN_NAME_RE = /^omen of\b|의\s*징조$/i;
+const FRAGMENT_ITEM_CLASS_RE =
+  /^(?:아이템 종류|Item Class)\s*:\s*(?:지도 조각|보스 열쇠|최종 보스 열쇠|초대장|보관실 열쇠|유물 열쇠|성유물 보관실|파편|Map Fragments?|Pinnacle Keys?|Vault Keys?|Reliquary Keys?|Invitations?|Splinters?|Crisis Fragments?|Breachstones?|Simulacrums?)/im;
+const FRAGMENT_NAME_RE =
+  /^(?:왕과의 알현|an audience with the king|그림자의 부름|call of the shadows|신성한 꽃|sacred bloom|탄원 파편|petition splinter|균열석|breachstone|복제된 영토|simulacrum|비겁한 운명|치명적인 운명|승리의 운명|cowardly fate|deadly fate|victorious fate|에스타준티의 우상|idol of estazunti|균열 파편|breach splinter|복제된 영토 파편|simulacrum splinter|룬 파편|runic splinter)$|성유물 보관실 열쇠|reliquary key/i;
+const UNCUT_GEM_NAME_RE = /미가공\s*(?:스킬|정신력|보조)\s*젬|uncut\s+(?:skill|spirit|support)\s+gem/i;
+const GEM_ITEM_CLASS_RE =
+  /^(?:아이템 종류|Item Class)\s*:\s*(?:스킬 젬|보조 젬|정신력 젬|미가공.*젬|Skill Gems?|Support Gems?|Spirit Gems?|Uncut.*Gems?)/im;
+const CURRENCY_EXTRA_ITEM_CLASS_RE =
+  /^(?:아이템 종류|Item Class)\s*:\s*(?:화폐|중첩 가능 화폐|룬|영혼 핵|촉매|기폭제|에센스|정수|우상|합금|단조 각인|Stackable Currency|Currency|Runes?|Soul Cores?|Catalysts?|Essences?|Idols?|Alloys?|Forgemarks?)/im;
+
+function classifyNonGearExchangeItem(rawText: string, name: string, baseType: string, rarity: string) {
+  const trimmedName = name.trim();
+  const trimmedBase = baseType.trim();
+  const isOmenItem =
+    OMEN_ITEM_CLASS_RE.test(rawText) || OMEN_NAME_RE.test(trimmedName) || OMEN_NAME_RE.test(trimmedBase);
+  const isFragmentItem =
+    FRAGMENT_ITEM_CLASS_RE.test(rawText) || FRAGMENT_NAME_RE.test(trimmedName) || FRAGMENT_NAME_RE.test(trimmedBase);
+  const isUncutGem = UNCUT_GEM_NAME_RE.test(`${trimmedName} ${trimmedBase}`);
+  const isGemClass = GEM_ITEM_CLASS_RE.test(rawText) || isUncutGem;
+  const isCurrencyClass =
+    rarity === 'Currency' ||
+    isOmenItem ||
+    isFragmentItem ||
+    isGemClass ||
+    CURRENCY_EXTRA_ITEM_CLASS_RE.test(rawText);
+  return { trimmedName, trimmedBase, isOmenItem, isFragmentItem, isUncutGem, isGemClass, isCurrencyClass };
+}
+
 export function parseComparisonItem(
   rawText: string,
   options: {
@@ -627,11 +669,10 @@ export function parseComparisonItem(
   let hasDesecrated = false;
   let hasCrafted = false;
 
+  const exchangeKind = classifyNonGearExchangeItem(trimmed, parsed.name, parsed.baseType, parsed.rarity);
   const isNonGearSpecialty =
-    parsed.rarity === 'Currency' ||
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?|화폐|중첩 가능 화폐|스킬 젬|보조 젬|정신력 젬|룬|영혼 핵|서판|Stackable Currency|Currency|Skill Gems?|Support Gems?|Spirit Gems?|Runes?|Soul Cores?|Tablets?)/im.test(
-      trimmed,
-    ) ||
+    exchangeKind.isCurrencyClass ||
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?|서판|석판|Tablets?)/im.test(trimmed) ||
     /(?:경로석 등급|Waystone Tier)\s*:\s*\d+/im.test(trimmed);
 
   rawLines.forEach(({ rawLine, kind }, idx) => {
@@ -1371,6 +1412,8 @@ export function detectAppraisalItemSpecialty(
     state: Pob2BuildState;
     report?: Pob2CalcReport | null;
     preciseOutputs?: PobOutputs | null;
+    craftExchange?: ExchangeHour | null;
+    league?: string;
   },
 ): AppraisalSpecialtyView {
   const normalized = itemCopyForParsing(rawText.replace(/\r\n/g, '\n').trim());
@@ -1379,7 +1422,9 @@ export function detectAppraisalItemSpecialty(
   // 1. Waystone (경로석) & Precursor Tablet (선구자 서판/석판) — enriched with build-specific hazards
   const isTablet =
     /^(?:아이템 종류|Item Class)\s*:\s*(?:서판|석판|Tablets?)/im.test(normalized) ||
-    /선구자\s*(?:서판|석판)|Precursor Tablet/i.test(normalized);
+    /(?:선구자|의식|균열|환영|탐험|감독관)\s*(?:서판|석판)|(?:Precursor|Ritual|Breach|Delirium|Expedition|Overseer)\s+(?:Precursor\s+)?Tablet/i.test(
+      normalized,
+    );
   const isWaystone =
     /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?)/im.test(normalized) ||
     /(?:경로석 등급|Waystone Tier)\s*:\s*\d+/im.test(normalized) ||
@@ -1476,46 +1521,61 @@ export function detectAppraisalItemSpecialty(
     };
   }
 
-  // 2. Currency / Skill Gem / Rune / Soul Core
-  const isCurrencyClass =
-    item.rarity === 'Currency' ||
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:화폐|중첩 가능 화폐|스킬 젬|보조 젬|정신력 젬|룬|영혼 핵|Stackable Currency|Currency|Skill Gems?|Support Gems?|Spirit Gems?|Runes?|Soul Cores?)/im.test(
-      normalized,
-    );
+  // 2. Currency / Omen / Map Fragment / Invitation / Splinter / Skill Gem / Rune / Soul Core
+  const { trimmedName, trimmedBase, isOmenItem, isFragmentItem, isUncutGem, isGemClass, isCurrencyClass } =
+    classifyNonGearExchangeItem(normalized, item.name, item.baseType, item.rarity);
   if (isCurrencyClass) {
     const stackMatch = normalized.match(/(?:중첩 크기|Stack Size)\s*:\s*(\d+)/im);
     const stackSize = stackMatch ? Number(stackMatch[1]) : null;
-    const gemLvMatch = normalized.match(/^(?:레벨|Level)\s*:\s*(\d+)/im);
+    const gemLvMatch =
+      normalized.match(/^(?:레벨|Level)\s*:\s*(\d+)/im) ??
+      (isUncutGem ? normalized.match(/^(?:아이템 레벨|Item Level)\s*:\s*(\d+)/im) : null);
     const gemLevel = gemLvMatch ? Number(gemLvMatch[1]) : null;
     const gemQualMatch = normalized.match(/^(?:퀄리티|Quality)\s*:\s*\+?(\d+)%/im);
     const gemQuality = gemQualMatch ? Number(gemQualMatch[1]) : null;
 
-    const lowerName = item.name.trim().toLowerCase();
-    const lowerBase = item.baseType.trim().toLowerCase();
-    const rateHit = marketRates?.items.find(
-      (r) =>
-        r.nameKo.trim().toLowerCase() === lowerName ||
-        (r.nameEn ?? '').trim().toLowerCase() === lowerName ||
-        r.nameKo.trim().toLowerCase() === lowerBase ||
-        (r.nameEn ?? '').trim().toLowerCase() === lowerBase,
-    );
+    const resolvedQuote = resolveExchangeMarketQuote({
+      name: trimmedName,
+      baseType: trimmedBase,
+      gemLevel,
+      marketRates,
+      craftExchange: buildCtx?.craftExchange,
+      league: buildCtx?.league ?? marketRates?.league,
+    });
     const divRate = resolveCurrencyRateEx('divine', { marketRates }) ?? 110;
-    const unitEx = rateHit?.priceEx ?? null;
-    const stackEx = unitEx !== null && stackSize !== null && stackSize > 0 ? Math.round(unitEx * stackSize * 10) / 10 : null;
-    const stackDiv = stackEx !== null && divRate > 0 ? Math.round((stackEx / divRate) * 100) / 100 : null;
+    const unitEx = resolvedQuote?.priceEx ?? null;
+    const stackEx =
+      unitEx !== null && stackSize !== null && stackSize > 0
+        ? Math.round(unitEx * stackSize * 10) / 10
+        : null;
+    const stackDiv =
+      stackEx !== null && divRate > 0 ? Math.round((stackEx / divRate) * 100) / 100 : null;
     const perDivineCount =
       unitEx !== null && unitEx > 0 && divRate > 0 && unitEx < divRate * 0.98
         ? Math.round((divRate / unitEx) * 10) / 10
         : null;
-    const subKindKo = /젬|gem/i.test(normalized)
-      ? '스킬/보조 젬'
-      : /룬|영혼 핵|rune|soul core/i.test(normalized)
-        ? '룬 · 영혼 핵'
-        : '화폐 · 제작 재료';
+    const subKindKo = isOmenItem
+      ? '의식 징조'
+      : isFragmentItem
+        ? '초대장 · 지도 조각'
+        : isUncutGem
+          ? '미가공 젬'
+          : isGemClass
+            ? '스킬/보조 젬'
+            : /룬|영혼 핵|우상|rune|soul core|idol/i.test(normalized)
+              ? '룬 · 영혼 핵 · 우상'
+              : /에센스|정수|기폭제|촉매|합금|단조|essence|catalyst|alloy|forgemark/i.test(normalized)
+                ? '에센스 · 제작 재료'
+                : '화폐 · 거래소 품목';
+    const isExchangeBulkItem = !isGemClass || isUncutGem;
 
     return {
       kind: 'currency_or_gem',
       subKindKo,
+      isExchangeBulkItem,
+      isLiveQuote: Boolean(resolvedQuote?.isLive),
+      sourceKind: resolvedQuote?.sourceKind,
+      sourceLabelKo: resolvedQuote?.sourceLabelKo,
       stackSize,
       gemLevel,
       gemQuality,
@@ -1523,8 +1583,11 @@ export function detectAppraisalItemSpecialty(
       stackEx,
       stackDiv,
       perDivineCount,
-      change24h: typeof rateHit?.change24h === 'number' && Number.isFinite(rateHit.change24h) ? rateHit.change24h : null,
-      trendPoints: rateHit?.trend ?? [],
+      minEx: resolvedQuote?.minEx ?? null,
+      maxEx: resolvedQuote?.maxEx ?? null,
+      tradedVolume: resolvedQuote?.tradedVolume ?? null,
+      change24h: resolvedQuote?.change24h ?? null,
+      trendPoints: resolvedQuote?.trendPoints ?? [],
     };
   }
 
@@ -1935,6 +1998,21 @@ export const OVERLAY_SAMPLE_SCENARIOS: readonly OverlaySampleScenario[] = [
       '--------',
       '장착한 반지에서 얻는 보너스 76%(40-80) 증가',
       '호신부 충전량 18%(10-20) 증가',
+    ].join('\n'),
+    sampleListings: [],
+  },
+  {
+    id: 'sample-ritual-omen-ko',
+    labelKo: '의식 징조 즉시 시세 예시 (절사의 징조)',
+    slotHintKo: '의식 제단 · 징조 0ms 즉시 단가 & 공물 효율 체험',
+    itemRawText: [
+      '아이템 종류: 징조',
+      '아이템 희귀도: 화폐',
+      '절사의 징조',
+      '--------',
+      '중첩 크기: 1/10',
+      '--------',
+      '소지품에 활성화되어 있을 때 카오스 오브가 가장 낮은 레벨의 속성을 제거함',
     ].join('\n'),
     sampleListings: [],
   },

@@ -1,6 +1,7 @@
 import type { CraftSelection } from '../types/craftSelection';
 import type { DisplayPreferences, Pob2BuildState } from '../types/pob2';
 import type { MarketRatesPayload } from '../types/poe2';
+import type { UniqueMarketSnapshot } from './marketRates';
 import type { ExchangeHour } from './gggExchange';
 import {
   DEFAULT_DISPLAY_PREFS,
@@ -29,6 +30,7 @@ export interface CraftOverlayUiPrefs {
   currencyMode?: PersistedOverlayCurrencyMode;
   realm?: PersistedOverlayRealm;
   autoSearchOnPaste?: boolean;
+  exchangeInstantFirst?: boolean;
   excludeOutliers?: boolean;
 }
 
@@ -40,6 +42,7 @@ export interface AppraisalHistoryItem {
   rawText: string;
   updatedAt: number;
   lastEstimatedText?: string;
+  lastEstimatedEx?: number;
 }
 
 export interface CraftOverlayHandoff {
@@ -52,6 +55,7 @@ export interface CraftOverlayMarketSnapshot {
   selectedLeague: string;
   marketRates: MarketRatesPayload;
   craftExchange?: ExchangeHour | null;
+  uniqueMarketSnapshot?: UniqueMarketSnapshot | null;
   updatedAt: number;
 }
 
@@ -61,6 +65,7 @@ export interface CraftOverlayReadOnlyContext {
   selectedLeague: string;
   marketRates: MarketRatesPayload;
   craftExchange: ExchangeHour | null;
+  uniqueMarketSnapshot: UniqueMarketSnapshot | null;
 }
 
 export const OVERLAY_SHORTCUT_PRESETS = {
@@ -197,6 +202,7 @@ export function saveCraftOverlayMarketSnapshot(
   selectedLeague: string,
   marketRates: MarketRatesPayload,
   craftExchange: ExchangeHour | null = null,
+  uniqueMarketSnapshot: UniqueMarketSnapshot | null = null,
 ): void {
   if (typeof window === 'undefined') return;
   try {
@@ -204,6 +210,7 @@ export function saveCraftOverlayMarketSnapshot(
       selectedLeague,
       marketRates,
       craftExchange,
+      uniqueMarketSnapshot,
       updatedAt: Date.now(),
     };
     window.localStorage.setItem(CRAFT_OVERLAY_MARKET_KEY, JSON.stringify(payload));
@@ -225,6 +232,7 @@ export function loadCraftOverlayMarketSnapshot(): CraftOverlayMarketSnapshot | n
       selectedLeague: parsed.selectedLeague,
       marketRates: parsed.marketRates,
       craftExchange: parsed.craftExchange ?? null,
+      uniqueMarketSnapshot: parsed.uniqueMarketSnapshot ?? null,
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
   } catch {
@@ -244,6 +252,7 @@ export function readPersistedOverlayContext(): CraftOverlayReadOnlyContext {
     selectedLeague: market?.selectedLeague ?? FALLBACK_MARKET.league,
     marketRates: market?.marketRates ?? FALLBACK_MARKET,
     craftExchange: market?.craftExchange ?? null,
+    uniqueMarketSnapshot: market?.uniqueMarketSnapshot ?? null,
   };
 }
 
@@ -326,6 +335,9 @@ export function loadCraftOverlayUiPrefs(): CraftOverlayUiPrefs {
     if (typeof parsed.autoSearchOnPaste === 'boolean') {
       out.autoSearchOnPaste = parsed.autoSearchOnPaste;
     }
+    if (typeof parsed.exchangeInstantFirst === 'boolean') {
+      out.exchangeInstantFirst = parsed.exchangeInstantFirst;
+    }
     if (typeof parsed.excludeOutliers === 'boolean') {
       out.excludeOutliers = parsed.excludeOutliers;
     }
@@ -389,6 +401,9 @@ export function recordAppraisalHistory(entry: Omit<AppraisalHistoryItem, 'id' | 
       ...(entry.lastEstimatedText ?? prevMatch?.lastEstimatedText
         ? { lastEstimatedText: entry.lastEstimatedText ?? prevMatch?.lastEstimatedText }
         : {}),
+      ...(entry.lastEstimatedEx ?? prevMatch?.lastEstimatedEx
+        ? { lastEstimatedEx: entry.lastEstimatedEx ?? prevMatch?.lastEstimatedEx }
+        : {}),
     },
     ...deduped,
   ].slice(0, MAX_APPRAISAL_HISTORY);
@@ -402,16 +417,30 @@ export function recordAppraisalHistory(entry: Omit<AppraisalHistoryItem, 'id' | 
   return next;
 }
 
-export function updateAppraisalHistoryEstimate(rawText: string, estimatedText: string): AppraisalHistoryItem[] {
+export function updateAppraisalHistoryEstimate(
+  rawText: string,
+  estimatedText: string,
+  estimatedEx?: number | null,
+): AppraisalHistoryItem[] {
   const normalized = rawText.trim();
   if (!normalized || !estimatedText.trim()) return loadAppraisalHistory();
   const existing = loadAppraisalHistory();
   let changed = false;
+  const cleanEx =
+    typeof estimatedEx === 'number' && Number.isFinite(estimatedEx) && estimatedEx > 0
+      ? Math.round(estimatedEx * 10) / 10
+      : undefined;
   const next = existing.map((item) => {
     if (item.rawText.trim() !== normalized) return item;
-    if (item.lastEstimatedText === estimatedText) return item;
+    if (item.lastEstimatedText === estimatedText && item.lastEstimatedEx === (cleanEx ?? item.lastEstimatedEx)) {
+      return item;
+    }
     changed = true;
-    return { ...item, lastEstimatedText: estimatedText };
+    return {
+      ...item,
+      lastEstimatedText: estimatedText,
+      ...(cleanEx !== undefined ? { lastEstimatedEx: cleanEx } : {}),
+    };
   });
   if (changed && typeof window !== 'undefined') {
     try {

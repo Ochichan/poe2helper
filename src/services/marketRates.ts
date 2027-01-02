@@ -392,12 +392,30 @@ export function mergeMarketPrices(
     });
   }
 
+  const craftPriceDetails: NonNullable<MarketRatesPayload['craftPriceDetails']> = {};
+  if (detailsByName) {
+    for (const [key, detail] of detailsByName) {
+      if (
+        detail.change24h !== undefined ||
+        (detail.trend && detail.trend.length >= 2) ||
+        detail.volumeLevel !== undefined
+      ) {
+        craftPriceDetails[key] = {
+          ...(detail.change24h !== undefined ? { change24h: detail.change24h } : {}),
+          ...(detail.trend && detail.trend.length >= 2 ? { trend: detail.trend } : {}),
+          ...(detail.volumeLevel ? { volumeLevel: detail.volumeLevel } : {}),
+        };
+      }
+    }
+  }
+
   return {
     league,
     source: items.length ? liveSource : base.source,
     updatedAt: items.length ? new Date().toISOString() : base.updatedAt,
     isLive: items.length > 0,
     craftPrices: Object.fromEntries(priceByName),
+    ...(Object.keys(craftPriceDetails).length > 0 ? { craftPriceDetails } : {}),
     items: items.length ? items : base.items,
   };
 }
@@ -845,7 +863,7 @@ export async function fetchStandaloneDesktopMarketRates(
         mergeDetailsMaps(priceByName, detailsByName, parsedCurrency);
         usedCategories += 1;
 
-        const extraScoutCats = ['essences', 'ultimatum', 'ritual', 'breach', 'fragments', 'runes', 'delirium', 'expedition', 'abyss'];
+        const extraScoutCats = POE2SCOUT_CURRENCY_CATEGORIES.slice(1);
         const extraJsons = await Promise.all(
           extraScoutCats.map((cat) =>
             fetchAllDesktopScoutPages(

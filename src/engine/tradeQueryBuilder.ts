@@ -20,6 +20,7 @@ export type TradeDraftSpecialtyKind =
   | 'jewel'
   | 'gem'
   | 'currency'
+  | 'fragment'
   | 'flask'
   | 'charm';
 
@@ -634,11 +635,12 @@ export function applySmartModPreset(
     };
   }
 
-  // Non-equipment specialties (Waystones, Currency, Gems) and base Uniques should NOT
+  // Non-equipment specialties (Waystones, Currency, Fragments, Gems) and base Uniques should NOT
   // lock onto strict explicit mod filters on initial smart check.
   if (
     draft.specialtyKind === 'waystone' ||
     draft.specialtyKind === 'currency' ||
+    draft.specialtyKind === 'fragment' ||
     draft.specialtyKind === 'gem' ||
     draft.rarity === 'Unique'
   ) {
@@ -818,12 +820,24 @@ export function togglePropertyFilter(
   }
 }
 
+const FRAGMENT_CLASS_RE =
+  /지도 조각|보스 열쇠|최종 보스 열쇠|초대장|보관실 열쇠|유물 열쇠|성유물 보관실|파편|map fragments?|pinnacle keys?|vault keys?|reliquary keys?|invitations?|splinters?|crisis fragments?|breachstones?|simulacrums?/i;
+
+const FRAGMENT_NAME_RE =
+  /^(?:왕과의 알현|an audience with the king|그림자의 부름|call of the shadows|신성한 꽃|sacred bloom|탄원 파편|petition splinter|균열석|breachstone|복제된 영토|simulacrum|비겁한 운명|치명적인 운명|승리의 운명|cowardly fate|deadly fate|victorious fate|에스타준티의 우상|idol of estazunti|균열 파편|breach splinter|복제된 영토 파편|simulacrum splinter|룬 파편|runic splinter)$|성유물 보관실 열쇠|reliquary key/i;
+
+const OMEN_NAME_RE = /^omen of\b|의\s*징조$/i;
+
+const KNOWN_TABLET_BASE_RE =
+  /(?:의식|균열|환영|탐험|감독관)\s*선구자\s*(?:서판|석판)|선구자\s*(?:서판|석판)|(?:의식|균열|환영|탐험|감독관)\s*(?:서판|석판)|(?:Ritual|Breach|Delirium|Expedition|Overseer)\s+Precursor\s+Tablet|Precursor\s+Tablet|(?:Ritual|Breach|Delirium|Expedition|Overseer)\s+Tablet/i;
+
 function detectSpecialtyAndTradeCategory(
   rawText: string,
   parsed: NonNullable<ReturnType<typeof parsePoe2ItemText>>,
 ): {
   specialtyKind: TradeDraftSpecialtyKind;
   tradeCategory: string;
+  canonicalBaseType?: string;
   waystoneTier?: number;
   gemLevel?: number;
   gemQuality?: number;
@@ -832,6 +846,7 @@ function detectSpecialtyAndTradeCategory(
   const normalized = itemCopyForParsing(rawText.replace(/\r\n/g, '\n').trim());
   const cls = parsed.itemClass;
   const base = parsed.baseType;
+  const name = parsed.name;
 
   if (
     /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?)/im.test(normalized) ||
@@ -849,16 +864,27 @@ function detectSpecialtyAndTradeCategory(
     };
   }
 
-  if (/서판|석판|tablets?/i.test(cls) || /선구자\s*(?:서판|석판)|Precursor Tablet/i.test(normalized)) {
-    return { specialtyKind: 'tablet', tradeCategory: 'map.tablet' };
+  if (/서판|석판|tablets?/i.test(cls) || KNOWN_TABLET_BASE_RE.test(normalized)) {
+    const canonicalBase =
+      parsed.rarity === 'Magic'
+        ? base.match(KNOWN_TABLET_BASE_RE)?.[0]?.trim()
+        : base.trim() || undefined;
+    return {
+      specialtyKind: 'tablet',
+      tradeCategory: 'map.tablet',
+      ...(canonicalBase ? { canonicalBaseType: canonicalBase } : {}),
+    };
   }
 
   if (/주얼|jewels?/i.test(cls) || /(?:루비|에메랄드|사파이어|다이아몬드|시간을 잃은).*주얼|\b(?:Ruby|Emerald|Sapphire|Diamond|Time-Lost)\b/i.test(base)) {
     return { specialtyKind: 'jewel', tradeCategory: 'jewel' };
   }
 
-  if (/스킬 젬|보조 젬|정신력 젬|skill gems?|support gems?|spirit gems?/i.test(cls)) {
-    const lvM = normalized.match(/^(?:레벨|Level)\s*:\s*(\d+)/im);
+  if (/스킬 젬|보조 젬|정신력 젬|미가공.*젬|skill gems?|support gems?|spirit gems?|uncut.*gems?/i.test(cls)) {
+    const isUncut = /미가공.*젬|uncut\s+(?:skill|spirit|support)\s+gem/i.test(`${cls} ${name} ${base}`);
+    const lvM =
+      normalized.match(/^(?:레벨|Level)\s*:\s*(\d+)/im) ??
+      (isUncut ? normalized.match(/^(?:아이템 레벨|Item Level)\s*:\s*(\d+)/im) : null);
     const qM = normalized.match(/^(?:퀄리티|Quality)\s*:\s*\+?(\d+)%/im);
     const gemLevel = lvM ? Number(lvM[1]) : undefined;
     const gemQuality = qM ? Number(qM[1]) : undefined;
@@ -880,11 +906,28 @@ function detectSpecialtyAndTradeCategory(
     return { specialtyKind: 'charm', tradeCategory: 'accessory.charm' };
   }
 
+  if (FRAGMENT_CLASS_RE.test(cls) || FRAGMENT_NAME_RE.test(name.trim()) || FRAGMENT_NAME_RE.test(base.trim())) {
+    return { specialtyKind: 'fragment', tradeCategory: '' };
+  }
+
   if (
     parsed.rarity === 'Currency' ||
-    /화폐|룬|영혼 핵|징조|촉매|에센스|currency|runes?|soul cores?|omens?|catalysts?|essences?/i.test(cls)
+    /화폐|룬|영혼 핵|징조|촉매|기폭제|에센스|정수|우상|합금|단조 각인|currency|runes?|soul cores?|omens?|catalysts?|essences?|idols?|alloys?|forgemarks?/i.test(
+      cls,
+    ) ||
+    OMEN_NAME_RE.test(name.trim()) ||
+    OMEN_NAME_RE.test(base.trim())
   ) {
-    return { specialtyKind: 'currency', tradeCategory: '' };
+    const isUncut = /미가공.*젬|uncut\s+(?:skill|spirit|support)\s+gem/i.test(`${name} ${base}`);
+    const lvM = isUncut
+      ? normalized.match(/^(?:레벨|Level|아이템 레벨|Item Level)\s*:\s*(\d+)/im)
+      : null;
+    const gemLevel = lvM ? Number(lvM[1]) : undefined;
+    return {
+      specialtyKind: 'currency',
+      tradeCategory: '',
+      ...(gemLevel && Number.isFinite(gemLevel) ? { gemLevel } : {}),
+    };
   }
 
   return {
@@ -934,14 +977,26 @@ export function parseItemForTradeQuery(
   const skipAutoIlvl =
     specialty.specialtyKind === 'waystone' ||
     specialty.specialtyKind === 'currency' ||
+    specialty.specialtyKind === 'fragment' ||
     specialty.specialtyKind === 'gem' ||
     specialty.specialtyKind === 'tablet' ||
     specialty.specialtyKind === 'jewel' ||
     parsed.rarity === 'Unique';
 
+  const effectiveBaseType = specialty.canonicalBaseType ?? parsed.baseType;
+  const autoMatchBase =
+    (specialty.specialtyKind === 'equipment' && parsed.rarity === 'Normal' && Boolean(effectiveBaseType)) ||
+    (specialty.specialtyKind === 'tablet' && Boolean(specialty.canonicalBaseType));
+  const autoIlvlMin =
+    !skipAutoIlvl && parsed.itemLevelKnown && parsed.itemLevel >= 75
+      ? parsed.rarity === 'Normal' && parsed.itemLevel >= 81
+        ? parsed.itemLevel
+        : parsed.itemLevel - 2
+      : 0;
+
   const draft: TradeItemQueryDraft = {
     itemName: parsed.name,
-    baseType: parsed.baseType,
+    baseType: effectiveBaseType,
     itemClass: parsed.itemClass,
     category: parsed.category,
     tradeCategory: specialty.tradeCategory,
@@ -952,7 +1007,7 @@ export function parseItemForTradeQuery(
     ...(specialty.gemSockets ? { gemSockets: specialty.gemSockets } : {}),
     rarity: parsed.rarity,
     ilvl: parsed.itemLevelKnown ? parsed.itemLevel : 0,
-    ilvlMin: !skipAutoIlvl && parsed.itemLevelKnown && parsed.itemLevel >= 75 ? parsed.itemLevel - 2 : 0,
+    ilvlMin: autoIlvlMin,
     itemCorrupted: parsed.corrupted,
     corrupted: parsed.corrupted ? 'yes' : 'any',
     itemSockets: Math.max(parsed.sockets, defences.sockets ?? 0),
@@ -960,7 +1015,7 @@ export function parseItemForTradeQuery(
     securableOnly,
     rollMarginPct,
     matchByName: parsed.rarity === 'Unique',
-    matchByBaseType: false,
+    matchByBaseType: autoMatchBase,
     mods,
     pseudoTotals,
     equipmentFilters: {
@@ -990,6 +1045,7 @@ export function parseItemForTradeQuery(
     (mods.filter((m) => m.enabled).length >= 4 ||
       specialty.specialtyKind === 'waystone' ||
       specialty.specialtyKind === 'currency' ||
+      specialty.specialtyKind === 'fragment' ||
       specialty.specialtyKind === 'gem' ||
       parsed.rarity === 'Unique')
   ) {
@@ -1156,6 +1212,34 @@ export function buildPoeStashPriceNote(
   return `~${mode} ${clean} ${currency}`;
 }
 
+/**
+ * Formats a PoE2 stash tab buyout note for exchange/stackable items.
+ * PoE stash notes price each unit in a stack unless formatted as a bulk ratio (`N/M`),
+ * so multi-unit stacks generate a per-unit note (or `total/stack` ratio when unit < 1 Ex).
+ */
+export function buildStackablePoeStashPriceNote(params: {
+  unitEx: number;
+  stackSize?: number | null;
+  divineRate: number;
+  preferDivine: boolean;
+  isDivineOrbSelf?: boolean;
+  mode?: 'b/o' | 'price';
+}): string {
+  const { unitEx, stackSize, divineRate, preferDivine, isDivineOrbSelf = false, mode = 'b/o' } = params;
+  const safeUnitEx = Number.isFinite(unitEx) && unitEx > 0 ? unitEx : 1;
+  const hasStack = typeof stackSize === 'number' && Number.isFinite(stackSize) && stackSize > 1;
+  const unitAsDiv = !isDivineOrbSelf && preferDivine && divineRate > 0 && safeUnitEx >= divineRate * 0.7;
+  if (unitAsDiv) {
+    return buildPoeStashPriceNote(safeUnitEx / divineRate, 'divine', mode);
+  }
+  if (hasStack && safeUnitEx < 1) {
+    const stackInt = Math.floor(stackSize);
+    const totalExInt = Math.max(1, Math.round(safeUnitEx * stackInt));
+    return `~${mode} ${totalExInt}/${stackInt} exalted`;
+  }
+  return buildPoeStashPriceNote(safeUnitEx, 'exalted', mode);
+}
+
 export function serializeTrade2QueryPayload(
   draft: TradeItemQueryDraft,
   options: { maxPrice?: number; priceCurrency?: 'exalted' | 'divine' } = {},
@@ -1197,7 +1281,11 @@ export function serializeTrade2QueryPayload(
     if (draft.baseType && draft.baseType !== draft.itemName) {
       query.type = draft.baseType;
     }
-  } else if (draft.specialtyKind === 'currency' || draft.specialtyKind === 'gem') {
+  } else if (
+    draft.specialtyKind === 'currency' ||
+    draft.specialtyKind === 'fragment' ||
+    draft.specialtyKind === 'gem'
+  ) {
     const exactType = draft.baseType || draft.itemName;
     if (exactType) query.type = exactType;
   } else if (draft.matchByBaseType && draft.baseType) {

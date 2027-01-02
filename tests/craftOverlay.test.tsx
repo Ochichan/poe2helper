@@ -2,6 +2,12 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
+  classifyQuickValueTier,
+  computeRitualTributeEfficiency,
+  resolveExchangeMarketQuote,
+  resolveUniqueNameCandidates,
+} from '../src/engine/exchangeMarketLookup';
+import {
   OVERLAY_SAMPLE_SCENARIOS,
   alignComparisonItems,
   computePriceDistribution,
@@ -19,6 +25,7 @@ import { withRawText } from '../src/engine/pobItemText';
 import {
   applySmartModPreset,
   buildPoeStashPriceNote,
+  buildStackablePoeStashPriceNote,
   buildRelaxedQuerySteps,
   countActiveDraftFilters,
   parseItemForTradeQuery,
@@ -39,6 +46,7 @@ import {
   clearTrade2QueryCacheForTests,
   searchAndFetchTrade2Listings,
 } from '../src/services/trade2Client';
+import { mergeMarketPrices } from '../src/services/marketRates';
 import { DEFAULT_CRAFT_OVERLAY_STATUS, type CraftOverlayStatus } from '../src/services/nativeBridge';
 import { mergeReleaseCraftDb } from '../src/services/pob2DataLoader';
 import type { TradeStatDictionaryPayload } from '../src/services/tradeStatDictionary';
@@ -596,5 +604,330 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
     expect(byIlvlDesc[0].ilvl).toBeGreaterThanOrEqual(byIlvlDesc[byIlvlDesc.length - 1].ilvl);
     const metrics = extractListingMetrics(coat.sampleListings[0], makeStubStore().marketRates);
     expect(metrics.goldFeeLabelKo).toBe('4.2k G');
+  });
+
+  it('resolves Ritual Omens, Fragments, Uncut Gems, White Bases, Ritual Tablets, Korean Uniques, and Tribute efficiency cleanly', () => {
+    // 1. mergeMarketPrices preserves craftPriceDetails for non-curated Ritual items (all Omens/Fragments)
+    const liveRates = mergeMarketPrices(
+      makeStubStore().marketRates,
+      'Conquerors of Wraeclast',
+      new Map([
+        ['divine orb', 112],
+        ['chaos orb', 14.5],
+        ['omen of whittling', 420],
+        ['omen of light', 95],
+        ['omen of sinistral exaltation', 68],
+        ['an audience with the king', 310],
+        ['petition splinter', 3.2],
+        ['sacred bloom', 180],
+        ['uncut skill gem (level 20)', 145],
+      ]),
+      'poe.ninja test',
+      new Map([
+        ['divine orb', { priceEx: 112, change24h: 2.1, trend: [108, 112] }],
+        ['omen of whittling', { priceEx: 420, change24h: 9.1, trend: [380, 405, 420] }],
+        ['omen of light', { priceEx: 95, change24h: -3.4, trend: [102, 98, 95] }],
+        ['petition splinter', { priceEx: 3.2, change24h: 4.5, trend: [3.0, 3.2] }],
+      ]),
+    );
+    expect(liveRates.craftPriceDetails?.['omen of light']).toMatchObject({
+      change24h: -3.4,
+      trend: [102, 98, 95],
+    });
+
+    // 2. Official Korean & legacy Korean Omens (including Rarity: Normal) resolve instant exchange quotes + query.type
+    const omenKoRaw = [
+      '아이템 종류: 징조',
+      '아이템 희귀도: 화폐',
+      '절사의 징조',
+      '--------',
+      '중첩 크기: 1/10',
+      '--------',
+      '소지품에 활성화되어 있을 때 카오스 오브가 가장 낮은 레벨의 속성을 제거함',
+    ].join('\n');
+    const omenDraft = parseItemForTradeQuery(omenKoRaw, { defaultFilterPreset: 'smart' })!;
+    expect(omenDraft.specialtyKind).toBe('currency');
+    expect(omenDraft.mods.every((m) => !m.enabled)).toBe(true);
+    expect(serializeTrade2QueryPayload(omenDraft).query.type).toBe('절사의 징조');
+
+    const omenView = parseComparisonItem(omenKoRaw, { db: DB })!;
+    const omenSpec = detectAppraisalItemSpecialty(omenKoRaw, omenView, liveRates);
+    expect(omenSpec.kind).toBe('currency_or_gem');
+    if (omenSpec.kind === 'currency_or_gem') {
+      expect(omenSpec.subKindKo).toBe('의식 징조');
+      expect(omenSpec.isExchangeBulkItem).toBe(true);
+      expect(omenSpec.isLiveQuote).toBe(true);
+      expect(omenSpec.unitEx).toBe(420);
+      expect(omenSpec.change24h).toBe(9.1);
+      expect(omenSpec.trendPoints).toEqual([380, 405, 420]);
+    }
+
+    // Non-curated Omen (`빛의 징조` -> `Omen of Light`) with Rarity: Normal still resolves via exchangeItems10 + craftPrices
+    // and keeps description lines as Special (never aligned/tiered as gear Prefix/Suffix mods)
+    const lightOmenRaw = '아이템 종류: 징조\n아이템 희귀도: 일반\n빛의 징조\n--------\n소지품에 활성화되어 있을 때 최대 생명력 +30';
+    const lightOmenParsed = parseComparisonItem(lightOmenRaw, { db: DB });
+    expect(lightOmenParsed).not.toBeNull();
+    expect(lightOmenParsed!.mods.every((m) => m.side === 'Special' && m.tier === null)).toBe(true);
+    const lightOmenSpec = detectAppraisalItemSpecialty(
+      lightOmenRaw,
+      lightOmenParsed,
+      liveRates,
+    );
+    expect(lightOmenSpec.kind).toBe('currency_or_gem');
+    if (lightOmenSpec.kind === 'currency_or_gem') {
+      expect(lightOmenSpec.subKindKo).toBe('의식 징조');
+      expect(lightOmenSpec.unitEx).toBe(95);
+      expect(lightOmenSpec.change24h).toBe(-3.4);
+    }
+
+    // Fresh GGG Official Currency Exchange takes priority when within recent hours
+    const freshNowMs = 1796860800 * 1000 + 3600 * 1000;
+    const gggExchangeSample = {
+      league: 'Conquerors of Wraeclast',
+      hour: 1796860800,
+      quotes: {},
+      markets: {
+        'Metadata/Items/Currency/OmenOnChaosLowestLevelMod': {
+          nameEn: 'Omen of Whittling',
+          nameKo: '절사의 징조',
+          priceEx: 445,
+          minEx: 430,
+          maxEx: 460,
+          volume: 38,
+          exVolume: 16910,
+        },
+      },
+    };
+    const gggQuote = resolveExchangeMarketQuote({
+      name: '절사의 징조',
+      marketRates: liveRates,
+      league: 'Conquerors of Wraeclast',
+      craftExchange: gggExchangeSample,
+      nowMs: freshNowMs,
+    });
+    expect(gggQuote).toMatchObject({
+      priceEx: 445,
+      sourceKind: 'ggg_exchange',
+      isLive: true,
+      minEx: 430,
+      maxEx: 460,
+      tradedVolume: 38,
+    });
+
+    // Historical (stale) GGG hour must NOT override live marketRates or claim isLive offline
+    const staleNowMs = 1796860800 * 1000 + 12 * 3600 * 1000;
+    const liveOverStaleQuote = resolveExchangeMarketQuote({
+      name: '절사의 징조',
+      marketRates: liveRates,
+      league: 'Conquerors of Wraeclast',
+      craftExchange: gggExchangeSample,
+      nowMs: staleNowMs,
+    });
+    expect(liveOverStaleQuote).toMatchObject({
+      priceEx: 420,
+      sourceKind: 'live_market',
+      isLive: true,
+    });
+    const staleFallbackQuote = resolveExchangeMarketQuote({
+      name: '절사의 징조',
+      marketRates: null,
+      league: 'Conquerors of Wraeclast',
+      craftExchange: gggExchangeSample,
+      nowMs: staleNowMs,
+    });
+    expect(staleFallbackQuote).toMatchObject({
+      priceEx: 445,
+      sourceKind: 'snapshot',
+      isLive: false,
+    });
+
+    // Non-omen equipment containing the word `징조`/`Omen` must remain equipment
+    const omenSceptreRaw = '아이템 종류: 셉터\n아이템 희귀도: 희귀\n빛나는 손\n징조의 셉터\n--------\n아이템 레벨: 80';
+    const omenSceptreDraft = parseItemForTradeQuery(omenSceptreRaw, { defaultFilterPreset: 'smart' })!;
+    expect(omenSceptreDraft.specialtyKind).toBe('equipment');
+    expect(omenSceptreDraft.tradeCategory).toBe('weapon.sceptre');
+
+    // 3. Map Fragments / Invitations / Splinters (`왕과의 알현`, `탄원 파편`) never fall back to blank equipment query
+    const audienceRaw = '아이템 종류: 지도 조각\n아이템 희귀도: 일반\n왕과의 알현\n--------\n허무의 핵심으로 이동';
+    const audienceDraft = parseItemForTradeQuery(audienceRaw, { defaultFilterPreset: 'smart' })!;
+    expect(audienceDraft.specialtyKind).toBe('fragment');
+    expect(audienceDraft.ilvlMin).toBe(0);
+    expect(audienceDraft.mods.every((m) => !m.enabled)).toBe(true);
+    expect(serializeTrade2QueryPayload(audienceDraft).query.type).toBe('왕과의 알현');
+    const audienceSpec = detectAppraisalItemSpecialty(
+      audienceRaw,
+      parseComparisonItem(audienceRaw, { db: DB }),
+      liveRates,
+    );
+    expect(audienceSpec.kind).toBe('currency_or_gem');
+    if (audienceSpec.kind === 'currency_or_gem') {
+      expect(audienceSpec.subKindKo).toBe('초대장 · 지도 조각');
+      expect(audienceSpec.unitEx).toBe(310);
+      expect(audienceSpec.isExchangeBulkItem).toBe(true);
+    }
+
+    const splinterRaw = '아이템 종류: 지도 조각\n아이템 희귀도: 화폐\n탄원 파편\n--------\n중첩 크기: 45/300';
+    const splinterSpec = detectAppraisalItemSpecialty(
+      splinterRaw,
+      parseComparisonItem(splinterRaw, { db: DB }),
+      liveRates,
+    );
+    expect(splinterSpec.kind).toBe('currency_or_gem');
+    if (splinterSpec.kind === 'currency_or_gem') {
+      expect(splinterSpec.unitEx).toBe(3.2);
+      expect(splinterSpec.stackSize).toBe(45);
+      expect(splinterSpec.stackEx).toBe(144);
+    }
+
+    // 4. Uncut Gem level synthesis resolves `미가공 스킬 젬` + `레벨: 20` strictly by gem level
+    //    even if a generic `Uncut Skill Gem` row exists in marketRates.items
+    const ratesWithGenericUncut = {
+      ...liveRates,
+      items: [
+        {
+          id: 'uncut-skill-gem-generic',
+          category: 'currency' as const,
+          nameKo: '미가공 스킬 젬',
+          nameEn: 'Uncut Skill Gem',
+          priceEx: 5,
+          change24h: 0,
+          trend: [5, 5],
+          volumeLevel: '보통' as const,
+        },
+        ...liveRates.items,
+      ],
+    };
+    const uncutGemRaw = '아이템 종류: 미가공 스킬 젬\n아이템 희귀도: 화폐\n미가공 스킬 젬\n--------\n레벨: 20';
+    const uncutSpec = detectAppraisalItemSpecialty(
+      uncutGemRaw,
+      parseComparisonItem(uncutGemRaw, { db: DB }),
+      ratesWithGenericUncut,
+    );
+    expect(uncutSpec.kind).toBe('currency_or_gem');
+    if (uncutSpec.kind === 'currency_or_gem') {
+      expect(uncutSpec.subKindKo).toBe('미가공 젬');
+      expect(uncutSpec.isExchangeBulkItem).toBe(true);
+      expect(uncutSpec.unitEx).toBe(145);
+    }
+    expect(
+      resolveExchangeMarketQuote({
+        name: '미가공 스킬 젬',
+        gemLevel: 12,
+        marketRates: ratesWithGenericUncut,
+      }),
+    ).toBeNull();
+
+    // 5. Normal (white) crafting base auto-locks baseType & exact ilvl (81+) for Trade2 search
+    const whiteBaseRaw = '아이템 종류: 목걸이\n아이템 희귀도: 일반\n스텔라 목걸이\n--------\n아이템 레벨: 82\n--------\n모든 능력치 +7 (implicit)';
+    const whiteDraft = parseItemForTradeQuery(whiteBaseRaw, { defaultFilterPreset: 'smart' })!;
+    expect(whiteDraft.specialtyKind).toBe('equipment');
+    expect(whiteDraft.matchByBaseType).toBe(true);
+    expect(whiteDraft.ilvlMin).toBe(82);
+    const whitePayload = serializeTrade2QueryPayload(whiteDraft);
+    expect(whitePayload.query.type).toBe('스텔라 목걸이');
+    expect((whitePayload.query.filters as { misc_filters?: { filters?: { ilvl?: { min?: number } } } }).misc_filters?.filters?.ilvl?.min).toBe(82);
+
+    // 6. Magic Ritual Tablet strips magic affixes to exact base type and parses Ritual strategy tag
+    const magicTabletRaw = [
+      '아이템 종류: 서판',
+      '아이템 희귀도: 마법',
+      '풍요로운 의식 서판',
+      '--------',
+      '남은 사용 횟수: 10',
+      '--------',
+      '의식 제단의 공물 비용 12% 감소',
+    ].join('\n');
+    const tabletDraft = parseItemForTradeQuery(magicTabletRaw, { defaultFilterPreset: 'smart' })!;
+    expect(tabletDraft.specialtyKind).toBe('tablet');
+    expect(tabletDraft.tradeCategory).toBe('map.tablet');
+    expect(tabletDraft.baseType).toBe('의식 서판');
+    expect(tabletDraft.matchByBaseType).toBe(true);
+    expect(serializeTrade2QueryPayload(tabletDraft).query.type).toBe('의식 서판');
+    const tabletSpec = detectAppraisalItemSpecialty(
+      magicTabletRaw,
+      parseComparisonItem(magicTabletRaw, { db: DB }),
+      liveRates,
+    );
+    expect(tabletSpec.kind).toBe('waystone');
+    if (tabletSpec.kind === 'waystone') {
+      expect(tabletSpec.isTablet).toBe(true);
+      expect(tabletSpec.strategyTags).toContain('의식');
+      expect(tabletSpec.remainingUses).toBe(10);
+    }
+
+    // 7. Korean Unique names map to canonical English poe.ninja keys via launchUniqueNames.json
+    expect(resolveUniqueNameCandidates('별의 보석')).toContain('astramentis');
+    expect(resolveUniqueNameCandidates('허무의 산물')).toContain('from nothing');
+    expect(resolveUniqueNameCandidates('어둠 저항')).toContain('against the darkness');
+
+    // 8. Quick Value Tier & Ritual Tribute Efficiency
+    expect(classifyQuickValueTier(420, 112)?.labelKo).toBe('신성급');
+    expect(classifyQuickValueTier(60, 112)?.labelKo).toBe('고가');
+    expect(classifyQuickValueTier(20, 112)?.labelKo).toBe('중가');
+    expect(classifyQuickValueTier(3, 112)?.labelKo).toBe('소액');
+    const eff = computeRitualTributeEfficiency(420, 4200);
+    expect(eff).toMatchObject({
+      exPer1kTribute: 100,
+      deferCostEstimate: 630,
+      verdictKo: '최우선 구매/유예',
+      tone: 'gold',
+    });
+
+    // 8b. Stackable-item stash buyout notes price per unit (or explicit bulk ratio when unit < 1 Ex)
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 3.2,
+        stackSize: 45,
+        divineRate: 112,
+        preferDivine: true,
+      }),
+    ).toBe('~b/o 3 exalted');
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 0.25,
+        stackSize: 40,
+        divineRate: 112,
+        preferDivine: true,
+      }),
+    ).toBe('~b/o 10/40 exalted');
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 224,
+        stackSize: 3,
+        divineRate: 112,
+        preferDivine: true,
+      }),
+    ).toBe('~b/o 2 divine');
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 112,
+        stackSize: 5,
+        divineRate: 112,
+        preferDivine: true,
+        isDivineOrbSelf: true,
+      }),
+    ).toBe('~b/o 112 exalted');
+
+    // 9. SSR render on macOS with Ritual Omen & 1-line Normal Base
+    const macStatus: CraftOverlayStatus = {
+      ...DEFAULT_CRAFT_OVERLAY_STATUS,
+      open: true,
+      visible: true,
+      platform: 'macos',
+    };
+    const omenHtml = renderToStaticMarkup(
+      <CraftOverlayView initialDb={DB} initialStatus={macStatus} initialRawText={omenKoRaw} />,
+    );
+    expect(omenHtml).toContain('의식 징조');
+    expect(omenHtml).toContain('신성급');
+    expect(omenHtml).toContain('공물 효율');
+    expect(omenHtml).toContain('공식 거래소 실매물도 조회');
+    expect(omenHtml).toContain('⌘V 붙여넣기');
+
+    const whiteBaseHtml = renderToStaticMarkup(
+      <CraftOverlayView initialDb={DB} initialStatus={macStatus} initialRawText={whiteBaseRaw} />,
+    );
+    expect(whiteBaseHtml).toContain('베이스: 스텔라 목걸이');
+    expect(whiteBaseHtml).toContain('고정');
   });
 });

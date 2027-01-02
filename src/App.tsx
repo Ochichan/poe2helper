@@ -94,10 +94,15 @@ function Workspace() {
   const selectCraftRef = useRef(selectCraftWorkbench);
   selectCraftRef.current = selectCraftWorkbench;
 
-  // Share live market rates, GGG exchange quotes, and selected league with the craft overlay window without mutating STORAGE_KEY from overlay.
+  // Share live market rates, GGG exchange quotes, unique snapshot, and selected league with the craft overlay window without mutating STORAGE_KEY from overlay.
   useEffect(() => {
-    saveCraftOverlayMarketSnapshot(store.selectedLeague, store.marketRates, store.craftExchange);
-  }, [store.selectedLeague, store.marketRates, store.craftExchange]);
+    saveCraftOverlayMarketSnapshot(
+      store.selectedLeague,
+      store.marketRates,
+      store.craftExchange,
+      store.uniqueMarketSnapshot,
+    );
+  }, [store.selectedLeague, store.marketRates, store.craftExchange, store.uniqueMarketSnapshot]);
 
   // Handle handoff actions requested from the secondary Craft Overlay window (simulator / guide / AI coach).
   useEffect(() => {
