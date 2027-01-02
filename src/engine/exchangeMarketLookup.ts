@@ -189,31 +189,98 @@ function buildExchangeCandidateKeys(
     }
   };
 
-  addKey(rawName);
-  if (rawBaseType && rawBaseType !== rawName) addKey(rawBaseType);
-
   // Uncut Gem level synthesis (PoE 2 clipboard copies `미가공 스킬 젬` + `레벨: 20`,
   // while poe.ninja / exchangeItems10 indexes `Uncut Skill Gem (Level 20)`).
+  // Match strictly by exact gem level so generic or wrong-level rows never shadow it.
   if (gemLevel && Number.isFinite(gemLevel) && gemLevel > 0) {
     const lv = Math.floor(gemLevel);
     const combined = `${rawName} ${rawBaseType ?? ''}`.toLowerCase();
     if (/미가공\s*스킬\s*젬|uncut\s+skill\s+gem/i.test(combined)) {
       addKey(`Uncut Skill Gem (Level ${lv})`);
       addKey(`미가공 스킬 젬 (${lv}레벨)`);
-    } else if (/미가공\s*정신력\s*젬|uncut\s+spirit\s+gem/i.test(combined)) {
+      return [...keys];
+    }
+    if (/미가공\s*정신력\s*젬|uncut\s+spirit\s+gem/i.test(combined)) {
       addKey(`Uncut Spirit Gem (Level ${lv})`);
       addKey(`미가공 정신력 젬 (${lv}레벨)`);
-    } else if (/미가공\s*보조\s*젬|uncut\s+support\s+gem/i.test(combined)) {
+      return [...keys];
+    }
+    if (/미가공\s*보조\s*젬|uncut\s+support\s+gem/i.test(combined)) {
       addKey(`Uncut Support Gem (Level ${lv})`);
       addKey(`미가공 보조 젬 (${lv}레벨)`);
+      return [...keys];
     }
   }
+
+  addKey(rawName);
+  if (rawBaseType && rawBaseType !== rawName) addKey(rawBaseType);
 
   return [...keys];
 }
 
 function isExaltedBaseKey(key: string): boolean {
   return key === 'exalted orb' || key === 'exalted' || key === '엑잘티드 오브' || key === '엑잘';
+}
+
+const CRAFT_EXCHANGE_LIVE_MAX_AGE_SEC = 3 * 3600;
+const CRAFT_EXCHANGE_FUTURE_SKEW_SEC = 300;
+
+/**
+ * Returns true only when a GGG hourly Currency Exchange snapshot represents a recent
+ * completed hour (within the last 3 hours), preventing historical hours picked in
+ * `ExchangeHistoryPanel` from masquerading as live prices or suppressing Trade2 lookups.
+ */
+function isFreshCraftExchangeHour(hour: number | null | undefined, nowMs: number = Date.now()): boolean {
+  if (typeof hour !== 'number' || !Number.isFinite(hour) || hour <= 0) return false;
+  const nowSec = Math.floor(nowMs / 1000);
+  return hour <= nowSec + CRAFT_EXCHANGE_FUTURE_SKEW_SEC && nowSec - hour <= CRAFT_EXCHANGE_LIVE_MAX_AGE_SEC;
+}
+
+function matchCraftExchangeQuote(
+  craftExchange: ExchangeHour,
+  candidateSet: Set<string>,
+  isLive: boolean,
+): ResolvedExchangeQuote | null {
+  const sourceKind: ExchangeQuoteSourceKind = isLive ? 'ggg_exchange' : 'snapshot';
+  const sourceLabelKo = isLive ? 'GGG 공식 환전소' : 'GGG 과거 시간대 참고 시세';
+  for (const market of Object.values(craftExchange.markets ?? {})) {
+    if (!market || !Number.isFinite(market.priceEx) || market.priceEx <= 0) continue;
+    const enKey = normalizeLookupKey(market.nameEn ?? '');
+    const koKey = normalizeLookupKey(market.nameKo ?? '');
+    if ((enKey && candidateSet.has(enKey)) || (koKey && candidateSet.has(koKey))) {
+      return {
+        priceEx: Math.round(market.priceEx * 100) / 100,
+        isLive,
+        sourceKind,
+        sourceLabelKo,
+        matchedNameEn: market.nameEn || null,
+        change24h: null,
+        trendPoints: [],
+        minEx: market.minEx,
+        maxEx: market.maxEx,
+        tradedVolume: market.volume,
+      };
+    }
+  }
+  for (const [quoteName, quote] of Object.entries(craftExchange.quotes ?? {})) {
+    if (!quote || !Number.isFinite(quote.priceEx) || quote.priceEx <= 0) continue;
+    const qKey = normalizeLookupKey(quoteName);
+    if (qKey && candidateSet.has(qKey)) {
+      return {
+        priceEx: Math.round(quote.priceEx * 100) / 100,
+        isLive,
+        sourceKind,
+        sourceLabelKo,
+        matchedNameEn: EN_CANONICAL_EXCHANGE.get(qKey) ?? quoteName,
+        change24h: null,
+        trendPoints: [],
+        minEx: quote.minEx,
+        maxEx: quote.maxEx,
+        tradedVolume: quote.volume,
+      };
+    }
+  }
+  return null;
 }
 
 /**
@@ -227,8 +294,9 @@ export function resolveExchangeMarketQuote(params: {
   marketRates?: MarketRatesPayload | null;
   craftExchange?: ExchangeHour | null;
   league?: string;
+  nowMs?: number;
 }): ResolvedExchangeQuote | null {
-  const { name, baseType, gemLevel, marketRates, craftExchange, league } = params;
+  const { name, baseType, gemLevel, marketRates, craftExchange, league, nowMs } = params;
   const candidates = buildExchangeCandidateKeys(name, baseType, gemLevel);
   if (candidates.length === 0) return null;
   const candidateSet = new Set(candidates);
@@ -248,119 +316,92 @@ export function resolveExchangeMarketQuote(params: {
   }
 
   const targetLeague = (league ?? marketRates?.league ?? '').trim().toLowerCase();
+  const craftExchangeMatchesLeague = Boolean(
+    craftExchange && (!targetLeague || craftExchange.league.trim().toLowerCase() === targetLeague),
+  );
+  const craftExchangeFresh =
+    craftExchangeMatchesLeague && isFreshCraftExchangeHour(craftExchange!.hour, nowMs);
 
-  // 1. Official GGG hourly Currency Exchange quote (if active for this league)
-  if (
-    craftExchange &&
-    (!targetLeague || craftExchange.league.trim().toLowerCase() === targetLeague)
-  ) {
-    for (const market of Object.values(craftExchange.markets ?? {})) {
-      if (!market || !Number.isFinite(market.priceEx) || market.priceEx <= 0) continue;
-      const enKey = normalizeLookupKey(market.nameEn ?? '');
-      const koKey = normalizeLookupKey(market.nameKo ?? '');
-      if ((enKey && candidateSet.has(enKey)) || (koKey && candidateSet.has(koKey))) {
-        return {
-          priceEx: Math.round(market.priceEx * 100) / 100,
-          isLive: true,
-          sourceKind: 'ggg_exchange',
-          sourceLabelKo: 'GGG 공식 환전소',
-          matchedNameEn: market.nameEn || null,
-          change24h: null,
-          trendPoints: [],
-          minEx: market.minEx,
-          maxEx: market.maxEx,
-          tradedVolume: market.volume,
-        };
-      }
-    }
-    for (const [quoteName, quote] of Object.entries(craftExchange.quotes ?? {})) {
-      if (!quote || !Number.isFinite(quote.priceEx) || quote.priceEx <= 0) continue;
-      const qKey = normalizeLookupKey(quoteName);
-      if (qKey && candidateSet.has(qKey)) {
-        return {
-          priceEx: Math.round(quote.priceEx * 100) / 100,
-          isLive: true,
-          sourceKind: 'ggg_exchange',
-          sourceLabelKo: 'GGG 공식 환전소',
-          matchedNameEn: EN_CANONICAL_EXCHANGE.get(qKey) ?? quoteName,
-          change24h: null,
-          trendPoints: [],
-          minEx: quote.minEx,
-          maxEx: quote.maxEx,
-          tradedVolume: quote.volume,
-        };
-      }
-    }
+  // 1. Fresh official GGG hourly Currency Exchange quote (only if within recent hours)
+  if (craftExchangeFresh && craftExchange) {
+    const freshGggQuote = matchCraftExchangeQuote(craftExchange, candidateSet, true);
+    if (freshGggQuote) return freshGggQuote;
   }
 
-  if (!marketRates) return null;
-  const ratesLive = Boolean(marketRates.isLive);
-  const sourceKind: ExchangeQuoteSourceKind = ratesLive ? 'live_market' : 'snapshot';
-  const sourceLabelKo = ratesLive ? '화폐 거래소 즉시 시세' : '오프라인 참고 시세';
+  if (marketRates) {
+    const ratesLive = Boolean(marketRates.isLive);
+    const sourceKind: ExchangeQuoteSourceKind = ratesLive ? 'live_market' : 'snapshot';
+    const sourceLabelKo = ratesLive ? '화폐 거래소 즉시 시세' : '오프라인 참고 시세';
 
-  // 2. Live/snapshot `marketRates.items` (includes curated + expanded rows, with stripped Korean display notes)
-  for (const row of marketRates.items ?? []) {
-    if (!Number.isFinite(row.priceEx) || row.priceEx <= 0) continue;
-    const enKey = normalizeLookupKey(row.nameEn ?? '');
-    const koKey = normalizeLookupKey(row.nameKo ?? '');
-    const koStripped = normalizeLookupKey(stripMarketDisplayNote(row.nameKo ?? ''));
-    if (
-      (enKey && candidateSet.has(enKey)) ||
-      (koKey && candidateSet.has(koKey)) ||
-      (koStripped && candidateSet.has(koStripped))
-    ) {
-      return {
-        priceEx: row.priceEx,
-        isLive: ratesLive,
-        sourceKind,
-        sourceLabelKo,
-        matchedNameEn: row.nameEn ?? (enKey ? EN_CANONICAL_EXCHANGE.get(enKey) ?? null : null),
-        change24h: typeof row.change24h === 'number' && Number.isFinite(row.change24h) ? row.change24h : null,
-        trendPoints: Array.isArray(row.trend) ? row.trend : [],
-        volumeLevel: row.volumeLevel,
-      };
-    }
-  }
-
-  // 3. Full `marketRates.craftPrices` map (covers ALL poe.ninja / poe2scout Ritual Omens, Fragments,
-  //    Essences, Catalysts, Runes, Soul Cores, Uncut Gems, Idols, Alloys, and Forgemarks)
-  const craftPrices = marketRates.craftPrices;
-  const craftDetails = marketRates.craftPriceDetails;
-  if (craftPrices) {
-    // Fast direct lookup first (keys from `mergeMarketPrices` are normalized lowercase)
-    for (const key of candidates) {
-      const direct = craftPrices[key];
-      if (typeof direct === 'number' && Number.isFinite(direct) && direct > 0) {
-        const detail = craftDetails?.[key];
+    // 2. Live/snapshot `marketRates.items` (includes curated + expanded rows, with stripped Korean display notes)
+    for (const row of marketRates.items ?? []) {
+      if (!Number.isFinite(row.priceEx) || row.priceEx <= 0) continue;
+      const enKey = normalizeLookupKey(row.nameEn ?? '');
+      const koKey = normalizeLookupKey(row.nameKo ?? '');
+      const koStripped = normalizeLookupKey(stripMarketDisplayNote(row.nameKo ?? ''));
+      if (
+        (enKey && candidateSet.has(enKey)) ||
+        (koKey && candidateSet.has(koKey)) ||
+        (koStripped && candidateSet.has(koStripped))
+      ) {
         return {
-          priceEx: Math.round(direct * 100) / 100,
+          priceEx: row.priceEx,
           isLive: ratesLive,
           sourceKind,
           sourceLabelKo,
-          matchedNameEn: EN_CANONICAL_EXCHANGE.get(key) ?? key,
+          matchedNameEn: row.nameEn ?? (enKey ? EN_CANONICAL_EXCHANGE.get(enKey) ?? null : null),
+          change24h: typeof row.change24h === 'number' && Number.isFinite(row.change24h) ? row.change24h : null,
+          trendPoints: Array.isArray(row.trend) ? row.trend : [],
+          volumeLevel: row.volumeLevel,
+        };
+      }
+    }
+
+    // 3. Full `marketRates.craftPrices` map (covers ALL poe.ninja / poe2scout Ritual Omens, Fragments,
+    //    Essences, Catalysts, Runes, Soul Cores, Uncut Gems, Idols, Alloys, and Forgemarks)
+    const craftPrices = marketRates.craftPrices;
+    const craftDetails = marketRates.craftPriceDetails;
+    if (craftPrices) {
+      // Fast direct lookup first (keys from `mergeMarketPrices` are normalized lowercase)
+      for (const key of candidates) {
+        const direct = craftPrices[key];
+        if (typeof direct === 'number' && Number.isFinite(direct) && direct > 0) {
+          const detail = craftDetails?.[key];
+          return {
+            priceEx: Math.round(direct * 100) / 100,
+            isLive: ratesLive,
+            sourceKind,
+            sourceLabelKo,
+            matchedNameEn: EN_CANONICAL_EXCHANGE.get(key) ?? key,
+            change24h: typeof detail?.change24h === 'number' && Number.isFinite(detail.change24h) ? detail.change24h : null,
+            trendPoints: Array.isArray(detail?.trend) ? detail.trend : [],
+            volumeLevel: detail?.volumeLevel,
+          };
+        }
+      }
+      // Case-insensitive fallback if a caller injected mixed-case `craftPrices` keys
+      for (const [rawKey, rawPrice] of Object.entries(craftPrices)) {
+        if (typeof rawPrice !== 'number' || !Number.isFinite(rawPrice) || rawPrice <= 0) continue;
+        const norm = normalizeLookupKey(rawKey);
+        if (!norm || !candidateSet.has(norm)) continue;
+        const detail = craftDetails?.[norm] ?? craftDetails?.[rawKey];
+        return {
+          priceEx: Math.round(rawPrice * 100) / 100,
+          isLive: ratesLive,
+          sourceKind,
+          sourceLabelKo,
+          matchedNameEn: EN_CANONICAL_EXCHANGE.get(norm) ?? rawKey,
           change24h: typeof detail?.change24h === 'number' && Number.isFinite(detail.change24h) ? detail.change24h : null,
           trendPoints: Array.isArray(detail?.trend) ? detail.trend : [],
           volumeLevel: detail?.volumeLevel,
         };
       }
     }
-    // Case-insensitive fallback if a caller injected mixed-case `craftPrices` keys
-    for (const [rawKey, rawPrice] of Object.entries(craftPrices)) {
-      if (typeof rawPrice !== 'number' || !Number.isFinite(rawPrice) || rawPrice <= 0) continue;
-      const norm = normalizeLookupKey(rawKey);
-      if (!norm || !candidateSet.has(norm)) continue;
-      const detail = craftDetails?.[norm] ?? craftDetails?.[rawKey];
-      return {
-        priceEx: Math.round(rawPrice * 100) / 100,
-        isLive: ratesLive,
-        sourceKind,
-        sourceLabelKo,
-        matchedNameEn: EN_CANONICAL_EXCHANGE.get(norm) ?? rawKey,
-        change24h: typeof detail?.change24h === 'number' && Number.isFinite(detail.change24h) ? detail.change24h : null,
-        trendPoints: Array.isArray(detail?.trend) ? detail.trend : [],
-        volumeLevel: detail?.volumeLevel,
-      };
-    }
+  }
+
+  // 4. Historical (stale) `craftExchange` fallback — reference only (`isLive: false`), never overrides live marketRates.
+  if (craftExchangeMatchesLeague && !craftExchangeFresh && craftExchange) {
+    return matchCraftExchangeQuote(craftExchange, candidateSet, false);
   }
 
   return null;

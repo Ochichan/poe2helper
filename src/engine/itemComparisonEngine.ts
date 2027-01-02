@@ -575,6 +575,36 @@ function buildTierBadge(side: ComparisonModSide, tier: number | null): string | 
  * Parse a Korean or English PoE 2 item copy into a clean, tooltip-ready comparison object
  * enriched with exact CraftDb 1.0 tiers (`P1`, `S1`, roll%) and Trade2 draft filter bindings.
  */
+const OMEN_ITEM_CLASS_RE = /^(?:아이템 종류|Item Class)\s*:\s*(?:징조|Omens?)/im;
+const OMEN_NAME_RE = /^omen of\b|의\s*징조$/i;
+const FRAGMENT_ITEM_CLASS_RE =
+  /^(?:아이템 종류|Item Class)\s*:\s*(?:지도 조각|보스 열쇠|최종 보스 열쇠|초대장|보관실 열쇠|유물 열쇠|성유물 보관실|파편|Map Fragments?|Pinnacle Keys?|Vault Keys?|Reliquary Keys?|Invitations?|Splinters?|Crisis Fragments?|Breachstones?|Simulacrums?)/im;
+const FRAGMENT_NAME_RE =
+  /^(?:왕과의 알현|an audience with the king|그림자의 부름|call of the shadows|신성한 꽃|sacred bloom|탄원 파편|petition splinter|균열석|breachstone|복제된 영토|simulacrum|비겁한 운명|치명적인 운명|승리의 운명|cowardly fate|deadly fate|victorious fate|에스타준티의 우상|idol of estazunti|균열 파편|breach splinter|복제된 영토 파편|simulacrum splinter|룬 파편|runic splinter)$|성유물 보관실 열쇠|reliquary key/i;
+const UNCUT_GEM_NAME_RE = /미가공\s*(?:스킬|정신력|보조)\s*젬|uncut\s+(?:skill|spirit|support)\s+gem/i;
+const GEM_ITEM_CLASS_RE =
+  /^(?:아이템 종류|Item Class)\s*:\s*(?:스킬 젬|보조 젬|정신력 젬|미가공.*젬|Skill Gems?|Support Gems?|Spirit Gems?|Uncut.*Gems?)/im;
+const CURRENCY_EXTRA_ITEM_CLASS_RE =
+  /^(?:아이템 종류|Item Class)\s*:\s*(?:화폐|중첩 가능 화폐|룬|영혼 핵|촉매|기폭제|에센스|정수|우상|합금|단조 각인|Stackable Currency|Currency|Runes?|Soul Cores?|Catalysts?|Essences?|Idols?|Alloys?|Forgemarks?)/im;
+
+function classifyNonGearExchangeItem(rawText: string, name: string, baseType: string, rarity: string) {
+  const trimmedName = name.trim();
+  const trimmedBase = baseType.trim();
+  const isOmenItem =
+    OMEN_ITEM_CLASS_RE.test(rawText) || OMEN_NAME_RE.test(trimmedName) || OMEN_NAME_RE.test(trimmedBase);
+  const isFragmentItem =
+    FRAGMENT_ITEM_CLASS_RE.test(rawText) || FRAGMENT_NAME_RE.test(trimmedName) || FRAGMENT_NAME_RE.test(trimmedBase);
+  const isUncutGem = UNCUT_GEM_NAME_RE.test(`${trimmedName} ${trimmedBase}`);
+  const isGemClass = GEM_ITEM_CLASS_RE.test(rawText) || isUncutGem;
+  const isCurrencyClass =
+    rarity === 'Currency' ||
+    isOmenItem ||
+    isFragmentItem ||
+    isGemClass ||
+    CURRENCY_EXTRA_ITEM_CLASS_RE.test(rawText);
+  return { trimmedName, trimmedBase, isOmenItem, isFragmentItem, isUncutGem, isGemClass, isCurrencyClass };
+}
+
 export function parseComparisonItem(
   rawText: string,
   options: {
@@ -639,11 +669,10 @@ export function parseComparisonItem(
   let hasDesecrated = false;
   let hasCrafted = false;
 
+  const exchangeKind = classifyNonGearExchangeItem(trimmed, parsed.name, parsed.baseType, parsed.rarity);
   const isNonGearSpecialty =
-    parsed.rarity === 'Currency' ||
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?|화폐|중첩 가능 화폐|스킬 젬|보조 젬|정신력 젬|룬|영혼 핵|서판|Stackable Currency|Currency|Skill Gems?|Support Gems?|Spirit Gems?|Runes?|Soul Cores?|Tablets?)/im.test(
-      trimmed,
-    ) ||
+    exchangeKind.isCurrencyClass ||
+    /^(?:아이템 종류|Item Class)\s*:\s*(?:경로석|Waystones?|서판|석판|Tablets?)/im.test(trimmed) ||
     /(?:경로석 등급|Waystone Tier)\s*:\s*\d+/im.test(trimmed);
 
   rawLines.forEach(({ rawLine, kind }, idx) => {
@@ -1493,37 +1522,8 @@ export function detectAppraisalItemSpecialty(
   }
 
   // 2. Currency / Omen / Map Fragment / Invitation / Splinter / Skill Gem / Rune / Soul Core
-  const trimmedName = item.name.trim();
-  const trimmedBase = item.baseType.trim();
-  const isOmenItem =
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:징조|Omens?)/im.test(normalized) ||
-    /^omen of\b|의\s*징조$/i.test(trimmedName) ||
-    /^omen of\b|의\s*징조$/i.test(trimmedBase);
-  const isFragmentItem =
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:지도 조각|보스 열쇠|최종 보스 열쇠|초대장|보관실 열쇠|유물 열쇠|성유물 보관실|파편|Map Fragments?|Pinnacle Keys?|Vault Keys?|Reliquary Keys?|Invitations?|Splinters?|Crisis Fragments?|Breachstones?|Simulacrums?)/im.test(
-      normalized,
-    ) ||
-    /^(?:왕과의 알현|an audience with the king|그림자의 부름|call of the shadows|신성한 꽃|sacred bloom|탄원 파편|petition splinter|균열석|breachstone|복제된 영토|simulacrum|비겁한 운명|치명적인 운명|승리의 운명|cowardly fate|deadly fate|victorious fate|에스타준티의 우상|idol of estazunti|균열 파편|breach splinter|복제된 영토 파편|simulacrum splinter|룬 파편|runic splinter)$|성유물 보관실 열쇠|reliquary key/i.test(
-      trimmedName,
-    ) ||
-    /^(?:왕과의 알현|an audience with the king|그림자의 부름|call of the shadows|신성한 꽃|sacred bloom|탄원 파편|petition splinter|균열석|breachstone|복제된 영토|simulacrum|비겁한 운명|치명적인 운명|승리의 운명|cowardly fate|deadly fate|victorious fate|에스타준티의 우상|idol of estazunti|균열 파편|breach splinter|복제된 영토 파편|simulacrum splinter|룬 파편|runic splinter)$|성유물 보관실 열쇠|reliquary key/i.test(
-      trimmedBase,
-    );
-  const isUncutGem = /미가공\s*(?:스킬|정신력|보조)\s*젬|uncut\s+(?:skill|spirit|support)\s+gem/i.test(
-    `${trimmedName} ${trimmedBase}`,
-  );
-  const isGemClass =
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:스킬 젬|보조 젬|정신력 젬|미가공.*젬|Skill Gems?|Support Gems?|Spirit Gems?|Uncut.*Gems?)/im.test(
-      normalized,
-    ) || isUncutGem;
-  const isCurrencyClass =
-    item.rarity === 'Currency' ||
-    isOmenItem ||
-    isFragmentItem ||
-    isGemClass ||
-    /^(?:아이템 종류|Item Class)\s*:\s*(?:화폐|중첩 가능 화폐|룬|영혼 핵|촉매|기폭제|에센스|정수|우상|합금|단조 각인|Stackable Currency|Currency|Runes?|Soul Cores?|Catalysts?|Essences?|Idols?|Alloys?|Forgemarks?)/im.test(
-      normalized,
-    );
+  const { trimmedName, trimmedBase, isOmenItem, isFragmentItem, isUncutGem, isGemClass, isCurrencyClass } =
+    classifyNonGearExchangeItem(normalized, item.name, item.baseType, item.rarity);
   if (isCurrencyClass) {
     const stackMatch = normalized.match(/(?:중첩 크기|Stack Size)\s*:\s*(\d+)/im);
     const stackSize = stackMatch ? Number(stackMatch[1]) : null;

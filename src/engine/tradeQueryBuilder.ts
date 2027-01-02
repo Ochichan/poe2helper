@@ -1212,6 +1212,34 @@ export function buildPoeStashPriceNote(
   return `~${mode} ${clean} ${currency}`;
 }
 
+/**
+ * Formats a PoE2 stash tab buyout note for exchange/stackable items.
+ * PoE stash notes price each unit in a stack unless formatted as a bulk ratio (`N/M`),
+ * so multi-unit stacks generate a per-unit note (or `total/stack` ratio when unit < 1 Ex).
+ */
+export function buildStackablePoeStashPriceNote(params: {
+  unitEx: number;
+  stackSize?: number | null;
+  divineRate: number;
+  preferDivine: boolean;
+  isDivineOrbSelf?: boolean;
+  mode?: 'b/o' | 'price';
+}): string {
+  const { unitEx, stackSize, divineRate, preferDivine, isDivineOrbSelf = false, mode = 'b/o' } = params;
+  const safeUnitEx = Number.isFinite(unitEx) && unitEx > 0 ? unitEx : 1;
+  const hasStack = typeof stackSize === 'number' && Number.isFinite(stackSize) && stackSize > 1;
+  const unitAsDiv = !isDivineOrbSelf && preferDivine && divineRate > 0 && safeUnitEx >= divineRate * 0.7;
+  if (unitAsDiv) {
+    return buildPoeStashPriceNote(safeUnitEx / divineRate, 'divine', mode);
+  }
+  if (hasStack && safeUnitEx < 1) {
+    const stackInt = Math.floor(stackSize);
+    const totalExInt = Math.max(1, Math.round(safeUnitEx * stackInt));
+    return `~${mode} ${totalExInt}/${stackInt} exalted`;
+  }
+  return buildPoeStashPriceNote(safeUnitEx, 'exalted', mode);
+}
+
 export function serializeTrade2QueryPayload(
   draft: TradeItemQueryDraft,
   options: { maxPrice?: number; priceCurrency?: 'exalted' | 'divine' } = {},

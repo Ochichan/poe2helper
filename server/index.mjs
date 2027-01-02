@@ -49,6 +49,13 @@ const POE2SCOUT_EXTRA_CURRENCY_CATEGORIES = [
   'delirium',
   'expedition',
   'abyss',
+  'uncutgems',
+  'lineagesupportgems',
+  'idol',
+  'verisium',
+  'vaal',
+  'incursion',
+  'vaultkeys',
 ];
 const POE2SCOUT_UNIQUE_CATEGORIES = ['armour', 'weapon', 'accessory', 'jewel', 'flask', 'map', 'sanctum'];
 const DEFAULT_LEAGUE_OPTIONS = [

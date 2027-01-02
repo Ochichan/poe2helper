@@ -81,6 +81,7 @@ import {
 import {
   applySmartModPreset,
   buildPoeStashPriceNote,
+  buildStackablePoeStashPriceNote,
   buildRelaxedQuerySteps,
   countActiveDraftFilters,
   ensureTradeQueryStatDictionary,
@@ -1706,6 +1707,22 @@ export function ItemAppraisalOverlay({
           : divineRate > 0 && totalEx >= divineRate * 0.15
             ? `≈ ${formatCompactNumberKo(Math.round((totalEx / divineRate) * 100) / 100)} Div`
             : null;
+      const unitSaleNote = buildStackablePoeStashPriceNote({
+        unitEx: itemSpecialty.unitEx,
+        stackSize: itemSpecialty.stackSize,
+        divineRate,
+        preferDivine: currencyMode === 'divine',
+        isDivineOrbSelf,
+      });
+      const unitAsDiv =
+        !isDivineOrbSelf && currencyMode === 'divine' && divineRate > 0 && itemSpecialty.unitEx >= divineRate * 0.7;
+      const fastSellChipLabel = hasStack
+        ? unitAsDiv
+          ? `개당 ${formatCompactNumberKo(Math.round((itemSpecialty.unitEx / divineRate) * 10) / 10)}D`
+          : itemSpecialty.unitEx < 1
+            ? `묶음 ${Math.max(1, Math.round(itemSpecialty.unitEx * Math.floor(itemSpecialty.stackSize!)))}/${Math.floor(itemSpecialty.stackSize!)}Ex`
+            : `개당 ${Math.max(1, Math.round(itemSpecialty.unitEx))}Ex`
+        : undefined;
       return {
         currency: curr,
         estEx: totalEx,
@@ -1717,6 +1734,7 @@ export function ItemAppraisalOverlay({
         fastSellNum: val,
         mainText: formatCompactNumberKo(val),
         fastSellText: formatCompactNumberKo(val),
+        fastSellChipLabel,
         rangeMin: rangeMinVal !== null ? formatCompactNumberKo(rangeMinVal) : null,
         rangeMax: rangeMaxVal !== null ? formatCompactNumberKo(rangeMaxVal) : null,
         count: itemSpecialty.tradedVolume ?? 0,
@@ -1724,8 +1742,8 @@ export function ItemAppraisalOverlay({
         confidenceReasonsKo: itemSpecialty.isLiveQuote
           ? ['화폐 거래소(알바/poe.ninja) 즉시 단가 · Trade2 API 미소모 (Enter로 일반 매물도 조회 가능)']
           : ['오프라인 참고 시세입니다. 실시간 시세를 갱신하거나 Enter로 거래소 실매물을 조회하세요.'],
-        fastSellNote: buildPoeStashPriceNote(val, curr),
-        fairSellNote: buildPoeStashPriceNote(val, curr),
+        fastSellNote: unitSaleNote,
+        fairSellNote: unitSaleNote,
         copyLine: `${myItemView?.name ?? itemSpecialty.subKindKo} 즉시 시세 ≈ ${val} ${asDiv ? 'Div' : 'Ex'}${hasStack ? ` (${itemSpecialty.stackSize}개 합계)` : ''}`,
       };
     }
@@ -2002,7 +2020,7 @@ export function ItemAppraisalOverlay({
   // GGG ToS 3.30.0 Compliant: explicit focused Cmd+V / Ctrl+V inside the overlay window
   // bridges macOS WKWebView NonactivatingPanel where DOM `paste` does not fire on non-editable divs.
   const handleRootKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.defaultPrevented || !store.isDesktop) return;
+    if (e.repeat || e.defaultPrevented || !store.isDesktop) return;
     const target = e.target as HTMLElement | null;
     const tag = target?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
@@ -3249,7 +3267,8 @@ export function ItemAppraisalOverlay({
                             {copiedPrice === 'fast' ? <Check size={10} /> : <Tag size={10} />}
                             {copiedPrice === 'fast'
                               ? '복사됨'
-                              : `급처 ${priceHero.fastSellText}${priceHero.currency === 'divine' ? 'D' : 'Ex'}`}
+                              : (priceHero.fastSellChipLabel ??
+                                `급처 ${priceHero.fastSellText}${priceHero.currency === 'divine' ? 'D' : 'Ex'}`)}
                           </button>
                           {priceHero.fairSellNote !== priceHero.fastSellNote && (
                             <button

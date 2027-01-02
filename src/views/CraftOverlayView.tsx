@@ -110,6 +110,8 @@ export function CraftOverlayView({
       : loadWebPreviewOverlayStatus();
   });
   const [ctx, setCtx] = useState(() => readPersistedOverlayContext());
+  const latestCtxRef = useRef(ctx);
+  latestCtxRef.current = ctx;
   const [db, setDb] = useState<CraftDb | null>(initialDb ?? null);
   const [dbError, setDbError] = useState<string>('');
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
@@ -378,24 +380,42 @@ export function CraftOverlayView({
 
   const handleRefreshOverlayMarket = useCallback(async () => {
     if (!isDesktop || refreshingMarket) return;
+    const requestCtx = latestCtxRef.current;
+    const requestLeague = requestCtx.selectedLeague;
+    const requestCraftExchange = requestCtx.craftExchange;
     setRefreshingMarket(true);
     try {
       const [liveRates, liveUniques] = await Promise.all([
-        fetchStandaloneDesktopMarketRates(ctx.selectedLeague, ctx.marketRates, { force: true }),
-        fetchUniqueMarketSnapshot(ctx.selectedLeague, { force: true }).catch(() => null),
+        fetchStandaloneDesktopMarketRates(requestLeague, requestCtx.marketRates, { force: true }),
+        fetchUniqueMarketSnapshot(requestLeague, { force: true }).catch(() => null),
       ]);
-      const nextRates = liveRates?.isLive ? liveRates : ctx.marketRates;
-      const nextUniques = liveUniques?.isLive ? liveUniques : ctx.uniqueMarketSnapshot;
-      saveCraftOverlayMarketSnapshot(ctx.selectedLeague, nextRates, ctx.craftExchange, nextUniques);
-      setCtx((prev) => ({
-        ...prev,
-        marketRates: nextRates,
-        uniqueMarketSnapshot: nextUniques,
-      }));
+      const current = latestCtxRef.current;
+      // Ignore stale response if the user switched leagues while refresh was in flight.
+      if (current.selectedLeague !== requestLeague) return;
+      const nextRates = liveRates?.isLive ? liveRates : current.marketRates;
+      const nextUniques = liveUniques?.isLive ? liveUniques : current.uniqueMarketSnapshot;
+      // Preserve a newer craftExchange synced while in flight; otherwise clear the old override
+      // so the freshly fetched live rates immediately take effect.
+      const exchangeUpdatedMidFlight = current.craftExchange !== requestCraftExchange;
+      const nextCraftExchange = exchangeUpdatedMidFlight
+        ? current.craftExchange
+        : liveRates?.isLive
+          ? null
+          : current.craftExchange;
+      saveCraftOverlayMarketSnapshot(requestLeague, nextRates, nextCraftExchange, nextUniques);
+      setCtx((prev) => {
+        if (prev.selectedLeague !== requestLeague) return prev;
+        return {
+          ...prev,
+          marketRates: nextRates,
+          craftExchange: prev.craftExchange !== requestCraftExchange ? prev.craftExchange : nextCraftExchange,
+          uniqueMarketSnapshot: nextUniques,
+        };
+      });
       setNotice({
         tone: liveRates?.isLive ? 'jade' : 'gold',
         text: liveRates?.isLive
-          ? `화폐·징조·고유 실시간 시세를 갱신했습니다 (${ctx.selectedLeague})`
+          ? `화폐·징조·고유 실시간 시세를 갱신했습니다 (${requestLeague})`
           : '외부 시세 API 응답이 없어 현재 스냅샷을 유지합니다.',
       });
     } catch (err) {
@@ -406,7 +426,7 @@ export function CraftOverlayView({
     } finally {
       setRefreshingMarket(false);
     }
-  }, [ctx.craftExchange, ctx.marketRates, ctx.selectedLeague, ctx.uniqueMarketSnapshot, isDesktop, refreshingMarket]);
+  }, [isDesktop, refreshingMarket]);
 
   // Connect live PoB2 precise engine inside the overlay whenever an item is appraised or build/craft tabs are active.
   const pobPreciseEnabled = !initialDb && Boolean(rawText.trim() || activeTab === 'build' || activeTab === 'craft');

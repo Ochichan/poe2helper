@@ -25,6 +25,7 @@ import { withRawText } from '../src/engine/pobItemText';
 import {
   applySmartModPreset,
   buildPoeStashPriceNote,
+  buildStackablePoeStashPriceNote,
   buildRelaxedQuerySteps,
   countActiveDraftFilters,
   parseItemForTradeQuery,
@@ -662,10 +663,14 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
     }
 
     // Non-curated Omen (`빛의 징조` -> `Omen of Light`) with Rarity: Normal still resolves via exchangeItems10 + craftPrices
-    const lightOmenRaw = '아이템 종류: 징조\n아이템 희귀도: 일반\n빛의 징조\n--------\n소지품에 활성화되어 있을 때';
+    // and keeps description lines as Special (never aligned/tiered as gear Prefix/Suffix mods)
+    const lightOmenRaw = '아이템 종류: 징조\n아이템 희귀도: 일반\n빛의 징조\n--------\n소지품에 활성화되어 있을 때 최대 생명력 +30';
+    const lightOmenParsed = parseComparisonItem(lightOmenRaw, { db: DB });
+    expect(lightOmenParsed).not.toBeNull();
+    expect(lightOmenParsed!.mods.every((m) => m.side === 'Special' && m.tier === null)).toBe(true);
     const lightOmenSpec = detectAppraisalItemSpecialty(
       lightOmenRaw,
-      parseComparisonItem(lightOmenRaw, { db: DB }),
+      lightOmenParsed,
       liveRates,
     );
     expect(lightOmenSpec.kind).toBe('currency_or_gem');
@@ -675,27 +680,30 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       expect(lightOmenSpec.change24h).toBe(-3.4);
     }
 
-    // GGG Official Currency Exchange takes priority when active for the same league
+    // Fresh GGG Official Currency Exchange takes priority when within recent hours
+    const freshNowMs = 1796860800 * 1000 + 3600 * 1000;
+    const gggExchangeSample = {
+      league: 'Conquerors of Wraeclast',
+      hour: 1796860800,
+      quotes: {},
+      markets: {
+        'Metadata/Items/Currency/OmenOnChaosLowestLevelMod': {
+          nameEn: 'Omen of Whittling',
+          nameKo: '절사의 징조',
+          priceEx: 445,
+          minEx: 430,
+          maxEx: 460,
+          volume: 38,
+          exVolume: 16910,
+        },
+      },
+    };
     const gggQuote = resolveExchangeMarketQuote({
       name: '절사의 징조',
       marketRates: liveRates,
       league: 'Conquerors of Wraeclast',
-      craftExchange: {
-        league: 'Conquerors of Wraeclast',
-        hour: 1796860800,
-        quotes: {},
-        markets: {
-          'Metadata/Items/Currency/OmenOnChaosLowestLevelMod': {
-            nameEn: 'Omen of Whittling',
-            nameKo: '절사의 징조',
-            priceEx: 445,
-            minEx: 430,
-            maxEx: 460,
-            volume: 38,
-            exVolume: 16910,
-          },
-        },
-      },
+      craftExchange: gggExchangeSample,
+      nowMs: freshNowMs,
     });
     expect(gggQuote).toMatchObject({
       priceEx: 445,
@@ -704,6 +712,33 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       minEx: 430,
       maxEx: 460,
       tradedVolume: 38,
+    });
+
+    // Historical (stale) GGG hour must NOT override live marketRates or claim isLive offline
+    const staleNowMs = 1796860800 * 1000 + 12 * 3600 * 1000;
+    const liveOverStaleQuote = resolveExchangeMarketQuote({
+      name: '절사의 징조',
+      marketRates: liveRates,
+      league: 'Conquerors of Wraeclast',
+      craftExchange: gggExchangeSample,
+      nowMs: staleNowMs,
+    });
+    expect(liveOverStaleQuote).toMatchObject({
+      priceEx: 420,
+      sourceKind: 'live_market',
+      isLive: true,
+    });
+    const staleFallbackQuote = resolveExchangeMarketQuote({
+      name: '절사의 징조',
+      marketRates: null,
+      league: 'Conquerors of Wraeclast',
+      craftExchange: gggExchangeSample,
+      nowMs: staleNowMs,
+    });
+    expect(staleFallbackQuote).toMatchObject({
+      priceEx: 445,
+      sourceKind: 'snapshot',
+      isLive: false,
     });
 
     // Non-omen equipment containing the word `징조`/`Omen` must remain equipment
@@ -744,12 +779,29 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       expect(splinterSpec.stackEx).toBe(144);
     }
 
-    // 4. Uncut Gem level synthesis resolves `미가공 스킬 젬` + `레벨: 20` against `uncut skill gem (level 20)`
+    // 4. Uncut Gem level synthesis resolves `미가공 스킬 젬` + `레벨: 20` strictly by gem level
+    //    even if a generic `Uncut Skill Gem` row exists in marketRates.items
+    const ratesWithGenericUncut = {
+      ...liveRates,
+      items: [
+        {
+          id: 'uncut-skill-gem-generic',
+          category: 'currency' as const,
+          nameKo: '미가공 스킬 젬',
+          nameEn: 'Uncut Skill Gem',
+          priceEx: 5,
+          change24h: 0,
+          trend: [5, 5],
+          volumeLevel: '보통' as const,
+        },
+        ...liveRates.items,
+      ],
+    };
     const uncutGemRaw = '아이템 종류: 미가공 스킬 젬\n아이템 희귀도: 화폐\n미가공 스킬 젬\n--------\n레벨: 20';
     const uncutSpec = detectAppraisalItemSpecialty(
       uncutGemRaw,
       parseComparisonItem(uncutGemRaw, { db: DB }),
-      liveRates,
+      ratesWithGenericUncut,
     );
     expect(uncutSpec.kind).toBe('currency_or_gem');
     if (uncutSpec.kind === 'currency_or_gem') {
@@ -757,6 +809,13 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       expect(uncutSpec.isExchangeBulkItem).toBe(true);
       expect(uncutSpec.unitEx).toBe(145);
     }
+    expect(
+      resolveExchangeMarketQuote({
+        name: '미가공 스킬 젬',
+        gemLevel: 12,
+        marketRates: ratesWithGenericUncut,
+      }),
+    ).toBeNull();
 
     // 5. Normal (white) crafting base auto-locks baseType & exact ilvl (81+) for Trade2 search
     const whiteBaseRaw = '아이템 종류: 목걸이\n아이템 희귀도: 일반\n스텔라 목걸이\n--------\n아이템 레벨: 82\n--------\n모든 능력치 +7 (implicit)';
@@ -813,6 +872,41 @@ describe('Phase 2 Craft Overlay — shortcuts, sync, comparison engine, and rewo
       verdictKo: '최우선 구매/유예',
       tone: 'gold',
     });
+
+    // 8b. Stackable-item stash buyout notes price per unit (or explicit bulk ratio when unit < 1 Ex)
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 3.2,
+        stackSize: 45,
+        divineRate: 112,
+        preferDivine: true,
+      }),
+    ).toBe('~b/o 3 exalted');
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 0.25,
+        stackSize: 40,
+        divineRate: 112,
+        preferDivine: true,
+      }),
+    ).toBe('~b/o 10/40 exalted');
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 224,
+        stackSize: 3,
+        divineRate: 112,
+        preferDivine: true,
+      }),
+    ).toBe('~b/o 2 divine');
+    expect(
+      buildStackablePoeStashPriceNote({
+        unitEx: 112,
+        stackSize: 5,
+        divineRate: 112,
+        preferDivine: true,
+        isDivineOrbSelf: true,
+      }),
+    ).toBe('~b/o 112 exalted');
 
     // 9. SSR render on macOS with Ritual Omen & 1-line Normal Base
     const macStatus: CraftOverlayStatus = {
